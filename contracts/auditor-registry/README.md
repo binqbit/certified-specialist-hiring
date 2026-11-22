@@ -1,6 +1,6 @@
-# Auditor registry
+# Audit contract
 
-`auditor_registry` is a Concordium contract for auditors to publish their rates, for independent publishers to curate lists, and for clients to quote a panel from the list their specialist trusts. Each marketplace instance pins the registry address and module reference. Initialize the registry with an empty parameter. [Build both contracts and run the local Wasm tests](../marketplace/README.md#build-and-test-locally)
+The audit contract registers reviewers, quotes panels and decides binary questions for other Concordium contracts. It owns cases, individual reports, voting rounds and final verdicts. Each consuming contract selects the audit instance and controls its own records and funds. The Concordium contract identifier remains `auditor_registry` for existing registry callers. A new instance starts with an empty initialization parameter. [Build both contracts and run the local Wasm tests](../marketplace/README.md#build-and-test-locally)
 
 ## Registration and lists
 
@@ -20,4 +20,22 @@ The specialist selects one exact list revision in the offer. The client selects 
 
 Every auditor quotes three fees in micro-CCD. For each main reviewer, add their first-round fee and their repeat-round fee. For the fallback, add only their fallback fee. The result is the arbitration budget each party must cover before work begins. A published zero rate is allowed. The registry takes no custody of funds.
 
-The quote records the list reference, ordered members, threshold, fallback, each auditor's terms revision, rates and terms digest, both panel-round totals and the full budget. The marketplace records the full quote and checks the buyer's expected digest on submission. The specialist confirms the same stored terms. Selection records the parties' agreement on who could hear a future dispute. Case acceptance, evidence access, votes and payments require later case handling. [Booking and quote digest](../marketplace/README.md#binding-the-panel-to-a-booking)
+The quote records the list reference, ordered members, threshold, fallback, each auditor's terms revision, rates and terms digest, both panel-round totals and the full budget. The marketplace records the full quote and checks the buyer's expected digest on submission. The specialist confirms the same stored terms. The agreed snapshot supplies the panel for the case even if reviewers later change their rates or close to new work. [Booking and quote digest](../marketplace/README.md#binding-the-panel-to-a-booking)
+
+## Opening a case from another contract
+
+A consuming contract calls `openCase(OpenCase)` with a local ID, a commitment to the subject/version, a question hash, an evidence hash, the two parties, the agreed panel and four review windows. It authorizes the opening in its own domain. The audit contract takes the caller's contract address from the chain and returns `CaseKey {consumer, id}`. Two applications can independently use the same local ID. A second opening under the same key rejects. The consuming contract can recover the existing question with `viewCase` after losing a transaction receipt.
+
+Each question commits to the exact yes/no proposition and disputed clause. Parties and reviewers exchange original material privately. On chain, the parties' identities, membership, votes and hashes are public. Reading a case or a hash grants no access to the underlying file.
+
+| Audit entry point | Authorized action |
+| --- | --- |
+| `respondCase` | The respondent records the hash of their response during the response window. |
+| `submitReview` | A named main reviewer submits one answer and a nonzero report hash per round. Choices are `Yes`, `No` and `Insufficient`. |
+| `submitFallback` | The agreed fallback arbitrator submits a binary decision and their report hash during the fallback window. |
+| `agreeSettlement`, `withdrawSettlement` | Either party may propose terms or counter with a different digest. The proposer may withdraw a pending offer. A matching endorsement by the other party settles the case before a verdict. |
+| `viewCase`, `viewReview`, `viewVerdict` | Anyone can read the effective phase and case history, a specific auditor's submitted review for a given round, or the final verdict from this contract. |
+
+Window lengths are positive millisecond durations supplied by the consumer under its agreed policy. The case first allows time for the respondent. In each panel round, K matching answers from the original N decide the question immediately. The repeat round starts with fresh vote counts. If everyone reports without reaching K, the case moves to the next phase as soon as the last report is recorded. A missed deadline also advances the phase, and a late reader sees the phase evaluated at chain time. At the exact deadline, the next window applies. After a second inconclusive round only the fallback may decide. If the fallback also misses their window, the case remains unresolved and the parties may still settle it.
+
+A final `AuditVerdict` identifies the full case key, subject, question, binary answer and its source (panel round or fallback account). The audit contract emits `VerdictIssued`. `viewVerdict` returns `None` for cases without a verdict, including settlements. Read `viewCase` to distinguish open, unresolved, settled or absent cases. Each consumer interprets the decision under its own agreement and controls its payments. [Shared case types](../../crates/auditor-interface/src/cases.rs)

@@ -4,6 +4,9 @@ use auditor_registry::*;
 use concordium_smart_contract_testing::*;
 use concordium_std::{Deserial, Serial};
 
+#[path = "cases/mod.rs"]
+mod cases;
+
 const fn account(id: u8) -> AccountAddress {
     AccountAddress([id; 32]).get_alias_unchecked(0)
 }
@@ -19,6 +22,23 @@ const SIGNER: Signer = Signer::with_one_key();
 struct Registry {
     chain: Chain,
     address: ContractAddress,
+}
+
+fn init_registry(chain: &mut Chain, module: ModuleReference) -> ContractAddress {
+    chain
+        .contract_init(
+            SIGNER,
+            PUBLISHER,
+            Energy::from(500_000),
+            InitContractPayload {
+                mod_ref: module,
+                init_name: OwnedContractName::new_unchecked("init_auditor_registry".into()),
+                param: OwnedParameter::empty(),
+                amount: Amount::zero(),
+            },
+        )
+        .expect("initialize auditor registry")
+        .contract_address
 }
 
 impl Registry {
@@ -47,20 +67,7 @@ impl Registry {
                 module_load_v1(module_path).expect("load auditor registry Wasm"),
             )
             .expect("deploy auditor registry");
-        let address = chain
-            .contract_init(
-                SIGNER,
-                PUBLISHER,
-                Energy::from(500_000),
-                InitContractPayload {
-                    mod_ref: module.module_reference,
-                    init_name: OwnedContractName::new_unchecked("init_auditor_registry".into()),
-                    param: OwnedParameter::empty(),
-                    amount: Amount::zero(),
-                },
-            )
-            .expect("initialize auditor registry")
-            .contract_address;
+        let address = init_registry(&mut chain, module.module_reference);
         Self { chain, address }
     }
 
