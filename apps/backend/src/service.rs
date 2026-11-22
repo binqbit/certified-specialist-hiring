@@ -208,7 +208,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
                 dir.join("index.html").is_file(),
                 "CSH_WEB_DIR has no index.html"
             );
-            router = router.fallback_service(tower_http::services::ServeDir::new(dir));
+            router = router.fallback_service(crate::web::files(dir));
         }
     }
     let router = router.layer(middleware::from_fn_with_state(state, measure));

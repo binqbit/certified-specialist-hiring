@@ -31,6 +31,7 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 ENV CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_BUILD_JOBS=4
 COPY Cargo.toml Cargo.lock ./
 COPY apps/backend/ apps/backend/
+COPY apps/web/site/routes.json apps/web/site/
 COPY crates/ crates/
 COPY contracts/ contracts/
 COPY services/ services/

@@ -74,3 +74,26 @@ test('footer connects the directory, public policy, qualifications and private w
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('My workspace');
   await expect(page.getByRole('button', { name: 'Open workspace' })).toBeVisible();
 });
+
+test('unknown web paths, API endpoints and missing assets return HTTP 404', async ({ request }) => {
+  for (const path of ['/missing-page', '/offers/sample-data-quality/unknown', '/api/missing-endpoint', '/assets/missing.js']) {
+    const response = await request.get(path, { headers: { Accept: 'text/html' } });
+    expect(response.status(), path).toBe(404);
+  }
+});
+
+test('page aliases redirect to the clean path with its original query', async ({ request }) => {
+  for (const [alias, canonical] of [
+    ['/directory', '/'],
+    ['/index.html', '/'],
+    ['/workspace/offers/', '/workspace/offers'],
+    ['/privacy', '/privacy/'],
+    ['/terms/index.html', '/terms/'],
+    ['/how-it-works/index.html', '/how-it-works/'],
+  ]) {
+    const query = '?source=a%2Fb&source=second';
+    const response = await request.head(alias + query, { maxRedirects: 0 });
+    expect(response.status(), alias).toBe(308);
+    expect(response.headers().location).toBe(canonical + query);
+  }
+});

@@ -1,5 +1,6 @@
 import contact from './contact.json' with { type: 'json' };
 import { documents } from './content.mjs';
+import routes from './routes.json' with { type: 'json' };
 
 function escape(value) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')
@@ -92,8 +93,9 @@ function documentHtml(slug, doc) {
 // The same HTML is served by Vite locally and by ServeDir in a release, including with JavaScript disabled.
 export function sitePages() {
   const pages = new Map();
-  for (const [slug, doc] of Object.entries(documents)) {
-    pages.set('/' + slug + '/', documentHtml(slug, doc));
+  for (const path of routes.articles) {
+    const slug = path.slice(1, -1);
+    pages.set(path, documentHtml(slug, documents[slug]));
   }
   return {
     name: 'certified-public-pages',
@@ -103,8 +105,7 @@ export function sitePages() {
     configureServer(server) {
       server.middlewares.use((request, response, next) => {
         if (request.method !== 'GET' && request.method !== 'HEAD') return next();
-        const pathname = request.url.split('?')[0].replace(/\/index\.html$/, '/');
-        const body = pages.get(pathname.endsWith('/') ? pathname : pathname + '/');
+        const body = pages.get(request.url.split('?', 1)[0]);
         if (!body) return next();
         response.setHeader('Content-Type', 'text/html; charset=utf-8');
         response.end(request.method === 'HEAD' ? undefined : body);

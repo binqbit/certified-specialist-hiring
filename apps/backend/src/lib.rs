@@ -5,6 +5,7 @@ mod identity;
 mod market;
 mod metrics;
 mod service;
+mod web;
 
 use std::{env, process::ExitCode};
 

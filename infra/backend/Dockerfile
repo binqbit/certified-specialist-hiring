@@ -21,13 +21,14 @@ COPY contracts/ contracts/
 COPY crates/ crates/
 COPY services/ services/
 COPY apps/backend/ apps/backend/
+COPY apps/web/site/routes.json apps/web/site/
 # The workspace release settings optimize for the size of the on-chain modules.
 ENV CARGO_PROFILE_RELEASE_OPT_LEVEL=3 CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 ENV CARGO_BUILD_JOBS=4
 # Restored sources may predate cached workspace objects. Recompile local crates on a changed build context.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/workspace/target,sharing=locked \
-    find apps/backend contracts crates services -exec touch {} + && \
+    find apps/backend apps/web/site contracts crates services -exec touch {} + && \
     cargo build --locked --release -p backend --bins && \
     mkdir -p /opt/bin && cp target/release/api target/release/worker /opt/bin/ && strip /opt/bin/api /opt/bin/worker
 

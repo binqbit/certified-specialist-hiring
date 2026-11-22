@@ -1,0 +1,18 @@
+{
+  "workspace": [
+    "/",
+    "/guide",
+    "/workspace",
+    "/workspace/briefs",
+    "/workspace/offers",
+    "/workspace/proposals",
+    "/offers/:id",
+    "/offers/:id/edit",
+    "/briefs/:id",
+    "/briefs/:id/edit",
+    "/proposals/:id",
+    "/proposals/:id/quote",
+    "/share/:id"
+  ],
+  "articles": ["/how-it-works/", "/privacy/", "/terms/"]
+}
