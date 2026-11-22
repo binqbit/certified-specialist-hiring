@@ -166,15 +166,7 @@ fn current_terms(state: &State, account: AccountAddress) -> Option<AuditorTerms>
         .map(|r| *r)
 }
 
-fn quote_member(
-    state: &State,
-    list: &AuditorList,
-    account: AccountAddress,
-) -> Result<AuditorQuote, RegistryError> {
-    ensure!(
-        list.members.binary_search(&account).is_ok(),
-        RegistryError::InvalidPanel
-    );
+fn quote_member(state: &State, account: AccountAddress) -> Result<AuditorQuote, RegistryError> {
     let terms = current_terms(state, account).ok_or(RegistryError::UnknownAuditor)?;
     ensure!(terms.active, RegistryError::AuditorUnavailable);
     Ok(AuditorQuote {
@@ -203,16 +195,26 @@ fn quote_panel(ctx: &ReceiveContext, host: &Host<State>) -> Result<PanelQuote, R
     );
     let state = host.state();
     let candidates = state.lists.get(&list).ok_or(RegistryError::UnknownList)?;
+    let member_index = |account: &AccountAddress| {
+        candidates
+            .members
+            .binary_search(account)
+            .map_err(|_| RegistryError::InvalidPanel)
+    };
     let fallback_account = canonical(input.fallback);
-    let mut seen = collections::BTreeSet::new();
-    seen.insert(fallback_account);
+    let mut selected = [false; MAX_LIST_MEMBERS];
     let mut members = Vec::with_capacity(count);
     let mut first_round_fee = Amount::zero();
     let mut repeat_round_fee = Amount::zero();
-    for selected in input.members {
-        let account = canonical(selected);
-        ensure!(seen.insert(account), RegistryError::InvalidPanel);
-        let quoted = quote_member(state, &candidates, account)?;
+    for member in input.members {
+        let account = canonical(member);
+        let index = member_index(&account)?;
+        ensure!(
+            !selected[index] && account != fallback_account,
+            RegistryError::InvalidPanel
+        );
+        selected[index] = true;
+        let quoted = quote_member(state, account)?;
         first_round_fee = first_round_fee
             .checked_add(quoted.fees.first_round)
             .ok_or(RegistryError::ArithmeticOverflow)?;
@@ -221,7 +223,8 @@ fn quote_panel(ctx: &ReceiveContext, host: &Host<State>) -> Result<PanelQuote, R
             .ok_or(RegistryError::ArithmeticOverflow)?;
         members.push(quoted);
     }
-    let fallback = quote_member(state, &candidates, fallback_account)?;
+    member_index(&fallback_account)?;
+    let fallback = quote_member(state, fallback_account)?;
     let arbitration_budget = first_round_fee
         .checked_add(repeat_round_fee)
         .and_then(|total| total.checked_add(fallback.fees.fallback))
@@ -312,5 +315,10 @@ fn view_list(
 )]
 fn has_list(ctx: &ReceiveContext, host: &Host<State>) -> Result<bool, RegistryError> {
     let list = parameter::<ListRef>(ctx.parameter_cursor())?.canonical();
-    Ok(host.state().lists.get(&list).is_some())
+    let state = host.state();
+    let Some(latest) = state.latest_lists.get(&list.key) else {
+        return Ok(false);
+    };
+    // The current revision was written atomically with its list. Older revisions can have gaps.
+    Ok(list.revision == *latest || (list.revision < *latest && state.lists.get(&list).is_some()))
 }

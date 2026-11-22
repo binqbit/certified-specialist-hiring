@@ -289,7 +289,7 @@ fn publishers_have_independent_lists_and_cannot_replace_prior_versions() {
         .update(PUBLISHER, "publishList", &publication(7, 1, &[AUDITOR_C]))
         .unwrap();
     let publisher_alias = PUBLISHER.get_alias_unchecked(15);
-    let mut next = publication(5, 2, &[AUDITOR_C, FALLBACK]);
+    let mut next = publication(5, 3, &[AUDITOR_C, FALLBACK]);
     next.name = "Updated review team".into();
     let result = registry
         .update(publisher_alias, "publishList", &next)
@@ -297,7 +297,7 @@ fn publishers_have_independent_lists_and_cannot_replace_prior_versions() {
     registry.assert_event(
         &result,
         RegistryEvent::ListPublished {
-            list: list_ref(PUBLISHER, 5, 2),
+            list: list_ref(PUBLISHER, 5, 3),
         },
     );
     rejected(
@@ -311,7 +311,7 @@ fn publishers_have_independent_lists_and_cannot_replace_prior_versions() {
             vec![AUDITOR_A, AUDITOR_B],
         ),
         (
-            list_ref(PUBLISHER, 5, 2),
+            list_ref(PUBLISHER, 5, 3),
             next.name.as_str(),
             vec![AUDITOR_C, FALLBACK],
         ),
@@ -337,10 +337,14 @@ fn publishers_have_independent_lists_and_cannot_replace_prior_versions() {
             })
         );
     }
-    assert!(!registry
-        .view::<bool>("hasList", &list_ref(OTHER_PUBLISHER, 5, 2))
-        .unwrap());
-    for (publisher, tip) in [(PUBLISHER, 2), (OTHER_PUBLISHER, 1)] {
+    for missing in [
+        list_ref(PUBLISHER, 5, 2),
+        list_ref(OTHER_PUBLISHER, 5, 2),
+        list_ref(OTHER_PUBLISHER, 7, 1),
+    ] {
+        assert!(!registry.view::<bool>("hasList", &missing).unwrap());
+    }
+    for (publisher, tip) in [(PUBLISHER, 3), (OTHER_PUBLISHER, 1)] {
         assert_eq!(
             registry
                 .view::<Option<u64>>("viewListRevision", &ListKey { publisher, id: 5 })
@@ -526,6 +530,16 @@ fn unavailable_auditors_in_either_role_stop_new_quotes() {
             registry.view::<PanelQuote>("quotePanel", &choice),
             RegistryError::AuditorUnavailable,
         );
+        let overlapping_roles = PanelSelection {
+            members: vec![account],
+            threshold: 1,
+            fallback: account.get_alias_unchecked(15),
+            list: choice.list,
+        };
+        rejected(
+            registry.view::<PanelQuote>("quotePanel", &overlapping_roles),
+            RegistryError::InvalidPanel,
+        );
         registry
             .update(account, "setAuditor", &terms(3, 8))
             .unwrap();
@@ -596,7 +610,7 @@ fn panel_size_limit_accepts_distinct_members_at_the_boundary() {
     registry
         .update(FALLBACK, "setAuditor", &terms(1, 3))
         .unwrap();
-    let members = list_members[..33].to_vec();
+    let members = list_members.iter().rev().take(33).copied().collect();
     list_members.push(FALLBACK);
     registry
         .update(PUBLISHER, "publishList", &publication(8, 1, &list_members))
