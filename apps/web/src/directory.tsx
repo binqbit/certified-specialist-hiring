@@ -226,9 +226,9 @@ export function Directory({
         </div>
         <div className="hero-image">
           <img
-            src="/studio.webp"
-            width="1080"
-            height="720"
+            src="/credential-calendar.webp"
+            width="816"
+            height="620"
             alt=""
             fetchPriority="high"
           />
