@@ -184,6 +184,10 @@ fn invalid_or_duplicate_claims_and_contract_senders_preserve_the_previous_profil
     )
     .unwrap();
     assert_eq!(read(&f, SPECIALIST), Some(limit_profile));
+    let cleared = profile(3, vec![]);
+    f.call(SPECIALIST, "setMyQualifications", Amount::zero(), &cleared)
+        .unwrap();
+    assert_eq!(read(&f, SPECIALIST), Some(cleared));
 }
 
 #[test]

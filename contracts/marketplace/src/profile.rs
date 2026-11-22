@@ -67,17 +67,25 @@ fn set_my_qualifications(
     let revision = profile.revision;
     let state = host.state_mut();
     ensure!(
-        profile.claims.len() <= MAX_CLAIMS
-            && revision
-                > state
-                    .profiles
-                    .get(&specialist)
-                    .map_or(0, |last| last.revision),
+        profile.claims.len() <= MAX_CLAIMS && revision > 0,
         ContractError::InvalidProfile
     );
-    let mut seen = collections::BTreeSet::new();
+    // A portfolio can contain up to 16 long verification URLs. Keep one entry
+    // handle so replacing it does not decode the entire old portfolio twice.
+    let entry = state.profiles.entry(specialist);
+    if let Entry::Occupied(last) = &entry {
+        ensure!(
+            revision > last.get_ref().revision,
+            ContractError::InvalidProfile
+        );
+    }
+    // At most 16 references are sorted; the published claims keep their order.
+    let mut seen = Vec::with_capacity(profile.claims.len());
     for claim in &profile.claims {
-        ensure!(seen.insert(claim), ContractError::InvalidProfile);
+        let Err(position) = seen.binary_search(&claim) else {
+            return Err(ContractError::InvalidProfile);
+        };
+        seen.insert(position, claim);
         match claim {
             QualificationClaim::Web3Id { qualification } => {
                 ensure!(
@@ -97,7 +105,12 @@ fn set_my_qualifications(
             }
         }
     }
-    let _ = state.profiles.insert(specialist, profile);
+    match entry {
+        Entry::Vacant(new) => {
+            new.insert(profile);
+        }
+        Entry::Occupied(mut old) => old.modify(|value| *value = profile),
+    }
     logger.log(&Event::ProfileQualificationsSet {
         specialist,
         revision,
