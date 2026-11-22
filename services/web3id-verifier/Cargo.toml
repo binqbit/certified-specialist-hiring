@@ -1,0 +1,28 @@
+[package]
+name = "web3id-verifier"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = "=0.7.9"
+concordium-rust-sdk = "=10.0.0"
+concordium-std = "=11.0.0"
+ed25519-dalek = { version = "=2.2.0", features = ["rand_core"] }
+hex = "0.4"
+marketplace = { path = "../../contracts/marketplace" }
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros","rt-multi-thread","net","time"] }
+tonic = { version = "0.12", features = ["tls-webpki-roots"] }
+tower-http = { version = "0.6", features = ["fs"] }
+zeroize = "1"
+
+[dev-dependencies]
+auditor-interface = { path = "../../crates/auditor-interface" }
+chrono = "0.4"
+concordium-smart-contract-testing = "=5.0.0"
+sha2 = "0.10"
+tower = {version = "0.5", features = ["util"]}

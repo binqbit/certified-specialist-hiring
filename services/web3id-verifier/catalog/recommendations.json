@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "specialties": [
+    {
+      "id": "cloud-foundations",
+      "title": "Cloud foundations",
+      "recommendations": [
+        {
+          "programmeId": "CLF-C02",
+          "programmeIdKind": "exam",
+          "title": "AWS Certified Cloud Practitioner",
+          "issuer": "Amazon Web Services",
+          "sourceUrl": "https://docs.aws.amazon.com/aws-certification/latest/cloud-practitioner-02/",
+          "verificationUrl": "https://aws.amazon.com/certification/certification-digital-badges/",
+          "rationale": "For introductory AWS engagements, the exam covers cloud concepts, security, billing and support.",
+          "policyPins": []
+        },
+        {
+          "programmeId": "AZ-900",
+          "programmeIdKind": "exam",
+          "title": "Microsoft Certified: Azure Fundamentals",
+          "issuer": "Microsoft",
+          "sourceUrl": "https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/",
+          "verificationUrl": "https://learn.microsoft.com/en-us/credentials/certifications/cred-share-validate",
+          "rationale": "For Azure orientation and governance workshops, the assessment covers core Azure services and management tools.",
+          "policyPins": []
+        }
+      ]
+    },
+    {
+      "id": "kubernetes-administration",
+      "title": "Kubernetes administration",
+      "recommendations": [
+        {
+          "programmeId": "CKA",
+          "programmeIdKind": "certification",
+          "title": "Certified Kubernetes Administrator",
+          "issuer": "The Linux Foundation and Cloud Native Computing Foundation",
+          "sourceUrl": "https://training.linuxfoundation.org/certification/certified-Kubernetes-administrator-cka/",
+          "verificationUrl": "https://training.linuxfoundation.org/certification/verify/",
+          "rationale": "For Kubernetes cluster operations, CKA uses a performance-based assessment of administrative skills.",
+          "policyPins": []
+        }
+      ]
+    },
+    {
+      "id": "scrum-facilitation",
+      "title": "Scrum facilitation",
+      "recommendations": [
+        {
+          "programmeId": "PSM I",
+          "programmeIdKind": "certification",
+          "title": "Professional Scrum Master I",
+          "issuer": "Scrum.org",
+          "sourceUrl": "https://www.scrum.org/assessments/professional-scrum-master-i-certification",
+          "verificationUrl": "https://www.scrum.org/certification-list",
+          "rationale": "For Scrum team facilitation, PSM I assesses knowledge of Scrum and the accountabilities of a Scrum Master.",
+          "policyPins": []
+        }
+      ]
+    }
+  ]
+}
