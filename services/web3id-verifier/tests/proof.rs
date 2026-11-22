@@ -115,3 +115,48 @@ fn rejects_altered_credential_sets_disclosures_and_missing_holder_signature() {
     proofs.pop();
     invalid(&edited);
 }
+
+#[test]
+#[ignore = "cross-stack test: install the pinned tests/wallet npm dependencies and run with --ignored"]
+fn js_wallet_prover_answers_the_booking_statement_for_the_native_verifier() {
+    use serde_json::json;
+    use std::{
+        path::Path,
+        process::{Command, Stdio},
+    };
+    let expected = policy();
+    let global = GlobalContext::generate_size("JS prover interoperability".into(), 1);
+    let issuer = SigningKey::generate(&mut rand::thread_rng());
+    let holder = SigningKey::generate(&mut rand::thread_rng());
+    let credential = proof_fixture::issue(&global, &expected, &issuer, &holder);
+    let fixture = json!({
+        "challenge": hex::encode(expected.challenge), "network": expected.network,
+        "registry": {"index": expected.registry.index.to_string(), "subindex": expected.registry.subindex.to_string()},
+        "credentialType": expected.credential_type, "holder": hex::encode(holder.verifying_key().as_bytes()),
+        "globalContext": global, "credential": {
+            "type": "web3Issuer", "signer": hex::encode(holder.to_bytes()),
+            "signature": hex::encode(credential.signature.to_bytes()),
+            "values": credential.values, "randomness": credential.randomness,
+        }
+    });
+    let mut node = Command::new("node")
+        .arg("test-interop/prove.mjs")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wallet"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("Node.js 24");
+    serde_json::to_writer(node.stdin.take().unwrap(), &fixture).unwrap();
+    let output = node.wait_with_output().unwrap();
+    assert!(output.status.success(), "JS SDK proof generation failed");
+    let presentation =
+        serde_json::from_slice(&output.stdout).expect("parse JS wallet presentation bytes");
+    let verified = proof::verify(
+        &presentation,
+        &expected,
+        &global,
+        issuer.verifying_key().into(),
+    )
+    .unwrap();
+    assert_eq!(verified, holder.verifying_key().to_bytes());
+}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verify a booking qualification</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#163035;background:#f4f7f5}
+main{max-width:43rem;margin:8vh auto;padding:1.5rem}h1{font-size:2rem}
+label,dt{display:block;font-weight:600}input{box-sizing:border-box;width:100%;padding:.65rem;margin:.5rem 0}
+button{padding:.65rem .9rem;margin:.4rem .5rem .4rem 0;cursor:pointer}dd{margin:.2rem 0 1rem;overflow-wrap:anywhere}
+p{line-height:1.5;overflow-wrap:anywhere}
+</style></head><body><main>
+<h1>Verify a booking qualification</h1>
+<form id="lookup"><label for="request">Booking request ID</label><input id="request" required pattern="[a-fA-F0-9]{64}" maxlength="64" autocomplete="off" spellcheck="false">
+<button>Review request</button></form>
+<section id="review" hidden><dl id="details"></dl>
+<p>The verifier will receive the qualification code and the specialist account recorded by the issuer.</p>
+<button id="prove">Prove qualification in Wallet</button>
+<button id="confirm" disabled>Confirm booking and deposit</button>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+</main><script type="module" src="/src/main.ts"></script></body></html>
