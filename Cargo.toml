@@ -1,5 +1,5 @@
 [workspace]
-members = ["contracts/marketplace"]
+members = ["contracts/marketplace", "contracts/auditor-registry", "crates/auditor-interface"]
 resolver = "2"
 
 [profile.release]
