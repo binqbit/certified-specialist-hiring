@@ -7,4 +7,5 @@ Certified Specialist Hiring is a marketplace for hiring qualified specialists th
 - [Concept](docs/concept.md): the problem, the people involved, and the role of Concordium.
 - [How It Works](docs/how-it-works.md): from the first request to delivery, payment, and dispute resolution.
 - [Architecture](docs/architecture.md): how the agents, smart contract, and private services work together.
+- [Booking contract](contracts/marketplace/README.md) covers the Concordium ABI and local integration tests.
 - [Documentation index](docs/README.md)
