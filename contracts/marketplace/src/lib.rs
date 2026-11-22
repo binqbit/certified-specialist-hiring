@@ -148,18 +148,6 @@ fn submit_request(
         offer.enabled && offer.revision == terms.offer_revision,
         ContractError::InvalidOffer
     );
-    let last = host
-        .state()
-        .days
-        .get(&DayKey {
-            specialist: terms.specialist,
-            day: terms.last_day,
-        })
-        .ok_or(ContractError::InvalidCalendar)?;
-    ensure!(
-        last.starts_at < terms.deadline && terms.deadline <= last.ends_at,
-        ContractError::InvalidCalendar
-    );
     ensure!(
         amount
             == terms

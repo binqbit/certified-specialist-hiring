@@ -7,6 +7,25 @@ use ed25519_dalek::SigningKey;
 use marketplace::*;
 
 #[test]
+fn a_deadline_on_an_unpublished_day_can_use_earlier_capacity() {
+    let mut fixture = Fixture::new();
+    fixture.set_day(FIRST_DAY, 60);
+    let terms = fixture.terms(FIRST_DAY + 2, 60);
+    let id = fixture.submit(BUYER, 1, terms);
+    let proof = fixture.confirm_params(id, 1);
+    fixture.confirm(&proof);
+    assert_eq!(
+        fixture.request(id).allocations,
+        [Allocation {
+            day: FIRST_DAY,
+            ordinary_minutes: 60,
+            overtime_minutes: 0
+        }]
+    );
+    assert_eq!(fixture.day(FIRST_DAY).free_minutes, 0);
+}
+
+#[test]
 fn allocates_backwards_and_keeps_committed_capacity_when_days_close() {
     let mut fixture = Fixture::new();
     fixture.set_day(FIRST_DAY, 480);

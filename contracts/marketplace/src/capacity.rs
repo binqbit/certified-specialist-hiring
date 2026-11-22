@@ -1,6 +1,8 @@
 use super::*;
 
 pub(super) const MAX_WINDOW_DAYS: u32 = 366;
+const DAY_MS: u64 = 86_400_000;
+const MAX_UTC_OFFSET_MS: u64 = 14 * 3_600_000;
 
 #[receive(
     contract = "marketplace",
@@ -23,11 +25,11 @@ fn set_day_availability(
     };
     // The caller supplies the UTC boundaries of this local civil date.
     // The date ordinal constrains them even when adjacent dates are unpublished.
-    let nominal_start = u64::from(input.day) * 86_400_000;
-    let nominal_end = nominal_start + 86_400_000;
+    let nominal_start = u64::from(input.day) * DAY_MS;
+    let nominal_end = nominal_start + DAY_MS;
     ensure!(
-        input.starts_at.timestamp_millis().abs_diff(nominal_start) <= 14 * 3_600_000
-            && input.ends_at.timestamp_millis().abs_diff(nominal_end) <= 14 * 3_600_000
+        input.starts_at.timestamp_millis().abs_diff(nominal_start) <= MAX_UTC_OFFSET_MS
+            && input.ends_at.timestamp_millis().abs_diff(nominal_end) <= MAX_UTC_OFFSET_MS
             && input.starts_at < input.ends_at
             && ctx.metadata().slot_time() < input.ends_at,
         ContractError::InvalidCalendar
@@ -99,6 +101,22 @@ pub(super) fn plan(
     overtime: &[Overtime],
 ) -> Result<Vec<Allocation>, ContractError> {
     let specialist = terms.specialist;
+    // An unpublished deadline day has zero ordinary capacity. Its local UTC
+    // boundaries may be unknown even when earlier days can cover the work.
+    let deadline_day = state.days.get(&DayKey {
+        specialist,
+        day: terms.last_day,
+    });
+    let valid_deadline = match deadline_day {
+        Some(day) => day.starts_at < terms.deadline && terms.deadline <= day.ends_at,
+        None => {
+            let nominal = u64::from(terms.last_day) * DAY_MS;
+            let deadline = terms.deadline.timestamp_millis();
+            deadline > nominal.saturating_sub(MAX_UTC_OFFSET_MS)
+                && deadline <= nominal + DAY_MS + MAX_UTC_OFFSET_MS
+        }
+    };
+    ensure!(valid_deadline, ContractError::InvalidCalendar);
     ensure!(
         overtime.len() <= (terms.last_day - terms.first_day + 1) as usize
             && overtime.windows(2).all(|pair| pair[0].day < pair[1].day),
