@@ -12,4 +12,4 @@ Use Rust 1.99.1 with the `wasm32v1-none` target, cargo-concordium 5.0.0, Bash, c
 bash tests/fixtures/cis4/rebuild.sh
 ```
 
-The script builds in a temporary directory and compares the rebuilt module byte for byte with `credential-registry.wasm.v1`. Its SHA-256 is `dc66a89dff11d9335e85fa3c2788dcbca843e26a99a4aa13065c765422c3264f`.
+The script builds in a temporary directory and compares the rebuilt module byte for byte with `credential-registry.wasm.v1`. Rust embeds dependency source paths in panic locations, so the script maps the local Cargo registry path to the prefix recorded in the original binary. You can use the default Cargo home or set `CARGO_HOME` to a different directory. The fixture's SHA-256 is `dc66a89dff11d9335e85fa3c2788dcbca843e26a99a4aa13065c765422c3264f`.

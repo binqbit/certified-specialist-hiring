@@ -14,7 +14,7 @@ The first build downloads the pinned toolchains and locked dependencies. It comp
 
 Look for `local_credential_booking_and_audit ... ok` in the Rust results. This scenario verifies an issuer-backed Web3 ID proof, funds and confirms a booking, sends the dispute through both audit rounds, and reads the verdict from the audit contract. It checks the work price and both deposits are still held by the marketplace. Other tests cover revocation before confirmation, rollback, and interoperability between the JavaScript prover and Rust verifier. The command exits with the test result after the wallet adapter and certification catalogue checks finish.
 
-Run the same command again to test edits. Docker reuses build layers. Each contract scenario initializes fresh accounts, balances and contract instances in Concordium’s local Wasm engine. The public testnet and Browser Wallet flow is a separate verification step. [Concordium integration testing](https://docs.concordium.com/en/mainnet/how-to/smart-contracts/integration-test-contract.html)
+Run the same command again to test edits. To replay the existing image offline, run `docker compose up --no-build --pull never --exit-code-from test test`. Each contract scenario initializes fresh accounts, balances and contract instances in Concordium’s local Wasm engine. The public testnet and Browser Wallet flow is a separate verification step. [Concordium integration testing](https://docs.concordium.com/en/mainnet/how-to/smart-contracts/integration-test-contract.html)
 
 The stopped container retains the build outputs. For example, to copy the marketplace module and schema into the checkout, then remove the test container, run the following commands.
 
@@ -25,7 +25,7 @@ docker compose cp test:/workspace/target/concordium/marketplace.schema.bin targe
 docker compose down
 ```
 
-The audit module and schema are in the same directory as `audit.wasm.v1` and `audit.schema.bin`.
+The audit module and schema are in the same directory as `audit.wasm.v1` and `audit.schema.bin`. Use the module reference from the exact artifact you deploy. A native build under a different Cargo home can embed different dependency paths and produce a different module hash with the same ABI.
 
 ## Docs
 
