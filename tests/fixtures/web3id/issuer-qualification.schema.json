@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "ProfessionalQualification",
+  "description": "A qualification awarded by an issuer to the holder of a specific Concordium specialist account.",
+  "type": "object",
+  "properties": {
+    "credentialSubject": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "title": "Credential holder",
+          "type": "string",
+          "description": "The Web3 ID holder public-key DID returned by the wallet."
+        },
+        "attributes": {
+          "type": "object",
+          "properties": {
+            "qualificationCode": {
+              "title": "Qualification code",
+              "type": "string",
+              "description": "The issuer's qualification identifier.",
+              "minLength": 1,
+              "maxLength": 31,
+              "pattern": "^[a-zA-Z0-9._-]+$"
+            },
+            "specialistAccountPrefix": {
+              "title": "Specialist account (first half)",
+              "type": "string",
+              "description": "First 25 characters of the canonical Concordium account address.",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{25}$"
+            },
+            "specialistAccountSuffix": {
+              "title": "Specialist account (second half)",
+              "type": "string",
+              "description": "Remaining 25 characters of the canonical Concordium account address.",
+              "pattern": "^[1-9A-HJ-NP-Za-km-z]{25}$"
+            }
+          },
+          "required": ["qualificationCode", "specialistAccountPrefix", "specialistAccountSuffix"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["id", "attributes"]
+    }
+  },
+  "required": ["credentialSubject"]
+}

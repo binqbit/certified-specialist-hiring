@@ -4,6 +4,8 @@
 
 The specialist lists services, daily working capacity, rates, and any premiums for shorter delivery windows. They can close a day to new bookings without taking back hours already committed. The client can set qualification requirements, acceptable issuers, budget preferences, and the limits of their agent's authority. Auditors list their terms separately. The specialist supplies a trusted auditor list; the client chooses the panel from it. Both sides agree on its members, voting threshold, fees, and fallback before work starts.
 
+The marketplace recommends programmes by specialty. Specialists can also publish awards unique to their own practice. Before funding a request, the client or their agent can inspect the issuer, verification source and current registry evidence, then choose the exact Web3 ID policy to require. A profile entry is a claim by its owner. A booking-specific proof establishes that the specialist holds the required credential. [Qualifications and issuer verification](web3-id-credentials.md)
+
 ## 2. Turn the brief into a shortlist
 
 The client tells their agent what they need, how soon, and what they can spend. The agent estimates the effort, identifies relevant qualifications, and checks whether the request fits available capacity. Mandatory criteria are filters, not merely ranking signals. The agent explains what each credential covers and may suggest an optional filter or a later deadline. It does not secretly drop a requirement to find a match.

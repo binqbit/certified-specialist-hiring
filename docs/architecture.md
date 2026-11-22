@@ -10,6 +10,7 @@ flowchart LR
     Specialist[Specialist] --> SA[Specialist agent]
     CA --> Terms[Shared proposal and agreement]
     SA --> Terms
+    Wallet[Specialist Wallet] -->|Web3 ID proof for booking challenge| Verifier
     Issuer[Credential issuer] --> Cred[Concordium credential registry]
     Cred --> Verifier[Qualification verification]
     Verifier --> Terms
@@ -46,7 +47,11 @@ Read this diagram as a map of responsibilities, not as a sequence that every boo
 
 ## What changes state
 
+The marketplace publishes specialty recommendations with links to the awarding organizations. Specialists can display Web3 ID programmes or external awards in their own profiles. Buyers and agents can inspect those claims, compare current registry evidence with official issuer information and choose an independent programme. The buyer's funded request fixes that choice. [Qualification discovery](web3-id-credentials.md)
+
 On submission the contract records the full price and the client's dispute deposit as separate reserves. The request remains pending and uses no capacity. On specialist confirmation the contract checks authority, current credential status, available hours, and the specialist's own dispute deposit. One transaction reserves that deposit, allocates the hours, and confirms the booking. If a check fails, the request and its existing reserves stay as they were.
+
+The Rust verifier reads the selected award, issuer and schema at a finalized block. With the specialist's consent it verifies the wallet presentation and signs a short-lived authorization for the exact request. The marketplace reads the CIS-4 issuer, schema, holder entry and status again when confirming. [Web3 ID verification](../services/web3id-verifier/README.md)
 
 Later, proof of access starts review. Explicit acceptance, or an applicable settlement or ruling, determines the funds available for withdrawal. A status label, an agent response, and an actual withdrawal are separate events.
 

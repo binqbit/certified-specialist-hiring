@@ -23,7 +23,7 @@ The integration tests run both compiled contracts and the included upstream CIS-
 ## Booking lifecycle
 
 1. The specialist makes ordinary minutes available on specific days and publishes an offer revision naming a specific version of a trusted auditor list.
-2. The client submits a request against the current offer revision, selects the named reviewers, voting threshold and fallback, commits to their quoted rates and the agreement terms, and attaches the full work price plus the client's dispute deposit. The contract verifies ordinary capacity and records both amounts separately. The request is pending and the minutes remain available.
+2. The client submits a request against the current offer revision, selects the issuer and qualification they trust, the named reviewers, voting threshold and fallback, commits to their quoted rates and the agreement terms, and attaches the full work price plus the client's dispute deposit. The contract verifies ordinary capacity and records both amounts separately. The request is pending and the minutes remain available.
 3. The specialist confirms the same terms with the exact specialist deposit and a fresh attestation. The contract validates the actor, terms, time, attestation nonce, CIS-4 status, and current capacity, then reserves the minutes and the deposit together. A rejected update preserves the request, both client reserves, and capacity.
 4. The client may withdraw a pending request before it expires. At expiry, any account can close it. In this local release, either action returns the full work price and the client's dispute deposit to the client in the same transaction. The proposed dispute policy for a later deployment is a separate decision.
 
@@ -33,15 +33,18 @@ The same specialist can publish many days of availability. Each civil day has a 
 
 The Concordium contract name is `marketplace`. The build exports the schema for encoding parameters and decoding return values, events, and typed rejections. Amounts are integer micro-CCD. All timestamps are UTC milliseconds since the Unix epoch. Day keys count civil dates from 1970-01-01. The submitted day range is inclusive and limited to 366 days. Pending requests live for up to 48 hours from submission and expire by their delivery deadline.
 
-Initialization takes a `Config` with the network's 32-byte genesis hash, the CIS-4 contract address and its module reference, the expected 32-byte scope digest, and the verifier's Ed25519 public key, and the separate auditor registry's address and module reference. Set the network field to the genesis hash of the intended chain and keep the configuration alongside the marketplace module and instance addresses. Market operations use canonical account aliases (alias 0).
+Initialization takes a `Config` that pins the network genesis hash, verifier Ed25519 key, auditor registry address and auditor module reference. The qualification catalogue starts empty. Anyone can publish an immutable CIS-4 policy with its registry instance and module, issuer key, credential type, SHA-256 of the schema and qualification code. Publication checks the registry pins. The buyer decides which issuer has authority for their request. The policy ID is SHA-256 over the raw prefix `CSH:qualification:v1` followed by the Concordium ABI serialization of `QualificationPolicy`. Accounts use canonical aliases (alias 0).
 
 | Entry point | Parameter and authority |
 | --- | --- |
 | `setDayAvailability` | `DayAvailability` with the civil day, its UTC start and end, and free minutes. The specialist updates their own availability. |
 | `setOffer` | An increasing positive revision, an enabled flag and a trusted list reference (publisher, list ID, revision). Enabling an offer checks that this list version exists in the pinned auditor registry. The specialist updates their own offer. A new request must reference the latest enabled revision. Each pending request retains its submitted agreement. |
-| `submitRequest` | `SubmitRequest` contains a 32-byte request ID, 32-byte salt, the `Terms` and a `PanelSelection`. The client pays the price and their dispute deposit. The terms include the specialist, offer revision, agreement and policy commitments, day window, deadline, expiry, requested minutes, price, both dispute deposits and the buyer's expected panel digest. |
+| `submitRequest` | `SubmitRequest` contains a 32-byte request ID, 32-byte salt, the `Terms` and a `PanelSelection`. The client pays the price and their dispute deposit. The terms include the specialist, offer revision, agreement and policy commitments, day window, deadline, expiry, requested minutes, price, both dispute deposits, the expected panel digest and the qualification policy ID the buyer selected. |
 | `confirmRequest` | `ConfirmRequest` contains the ID, expected terms digest, verifier attestation, and dated overtime entries sorted by ascending day. An empty list uses ordinary minutes only. The specialist pays their dispute deposit and approves the exact stored request. |
 | `withdrawRequest` and `expireRequest` | The 32-byte request ID. Withdrawal requires the client. Expiry is permissionless at or after the request expiry. A booked request follows neither transition. |
+| `publishQualification` | Anyone can publish a policy matching a CIS-4 registry. Publishing the same policy again returns the same ID. |
+| `listQualifications` and `viewQualification` | Page through IDs in publication order with `{start,limit}` (1–32 per page), then read one policy by ID. |
+| `setMyQualifications` and `viewQualifications` | A specialist publishes or replaces their own portfolio with a higher revision. Up to 16 ordered claims may refer to published Web3 ID policies or to an external title, issuer and public verification URL. Anyone can read the profile. Clearing its current contents retains the revision and earlier transactions remain public. |
 | `viewConfig` | Returns the pinned configuration. |
 | `viewOffer` and `viewDay` | Read the current offer for an account or the free and reserved ordinary minutes for an account and civil day. |
 | `viewRequest` | Read the committed terms, terms digest, status, separate escrow balances, actual day allocations and the full quoted panel for a request ID. |
@@ -60,27 +63,26 @@ The request stores the quote at submission. Both parties can inspect the origina
 
 ## Credential verification
 
-The credential holder ID is the Ed25519 public key issued for the credential. The issuer establishes its link to the specialist's Concordium account. An off-chain verifier must check the Wallet presentation for the expected challenge, scope, issuer, and account binding before it signs the short-lived request attestation. At confirmation the marketplace checks the attestation and calls the configured registry's read-only `credentialStatus` entry point. Only `Active` can confirm a booking. The registry can revoke a credential and prevent new confirmations while earlier bookings retain their state. [CIS-4 status specification](https://proposals.concordium.com/CIS/cis-4.html#credentialstatus)
+The holder ID is the Ed25519 public key for this credential. The Rust verifier reads the booking's policy from finalized chain state and verifies a fresh original Web3 ID presentation. The issuer signs commitments to the qualification code and to the specialist's canonical account. The wallet proves these three attributes (the account uses two strings) for one booking challenge. The configured verifier signs the booking authorization only after verifying the cryptographic proof and active registry entry. [Rust verifier and local tests](../../services/web3id-verifier/README.md) · [Issuer onboarding](../../docs/web3-id-credentials.md)
 
-The marketplace pins the registry address, registry module reference, scope digest, and verifier key at initialization. Confirmation checks the registry instance's current module reference before reading credential status. That query requires Concordium Protocol 7 or later. Within the pinned module, the issuer controls credential issuance and revocation. The marketplace relies on the verifier to check the presentation and scope.
+At confirmation the marketplace verifies the signature, checks the current module of the selected registry and reads `credentialStatus`, `issuer`, `registryMetadata` and `credentialEntry` inside the payable transaction. It requires an active credential, the expected issuer key and credential type, the expected holder and exact schema hash in both registry and holder entry. A change or revocation between presentation and confirmation can therefore stop the booking. The node must support contract module reference queries (Protocol 7 or later). The contract trusts the configured verifier for the private attribute proofs. [CIS-4](https://proposals.concordium.com/CIS/cis-4.html)
 
-The terms digest is SHA-256 over the raw ASCII prefix `CSH:terms:v2` followed by the Concordium ABI encoding of the buyer's canonical account address followed by the immutable `Terms` with the specialist's canonical account address. The verifier should read the digest back from the request and cross-check its exact terms before issuing an attestation.
+The terms digest is SHA-256 over the raw ASCII prefix `CSH:terms:v3` followed by the Concordium ABI encoding of the buyer's canonical account address followed by the immutable `Terms` with the specialist's canonical account address. The verifier should read the digest back from the request and cross-check its exact terms before issuing an attestation.
 
-The verifier signs the exact bytes returned by `attestation_message` using Ed25519. Start with the ASCII bytes of `CSH:confirmRequest:v2` and append these fields in order using Concordium ABI serialization.
+The verifier signs the exact bytes returned by `attestation_message` using Ed25519. Start with the ASCII bytes of `CSH:confirmRequest:v3` and append these fields in order using Concordium ABI serialization.
 
 | Field | Wire encoding |
 | --- | --- |
 | Network genesis hash | 32 bytes |
 | Marketplace instance address | Index and subindex, both little-endian `u64` |
-| Registry instance address | Index and subindex, both little-endian `u64` |
-| Expected scope digest | 32 bytes |
+| Qualification policy ID | 32 bytes committing to registry, module, key, type, schema and qualification code |
 | Request ID | 32 bytes |
 | Terms digest | 32 bytes |
 | Credential holder public key | 32 bytes |
 | Attestation nonce | 32 bytes |
 | Attestation expiry | Little-endian `u64` timestamp in milliseconds |
 
-A portable test vector contains the serialized terms, signing bytes and signature. [Confirmation vector](../../tests/fixtures/confirmation-v2.json)
+A portable test vector contains the serialized terms, signing bytes and signature. [Confirmation vector](../../tests/fixtures/confirmation-v3.json)
 
 The domain prefix has no framing bytes or terminator. Sign the bytes directly, including the prefix. At confirmation, both the request and the attestation must still be valid. The attestation's expiry can be up to five minutes ahead of the chain clock. A successful confirmation consumes the nonce.
 
@@ -88,4 +90,4 @@ Use synthetic credentials in local tests. The holder ID appears in the confirmat
 
 ## Deployment scope
 
-This ABI targets a new marketplace instance. Clients using the stage-one ABI must switch to the new schema and v2 signing format. This increment covers panel selection, funding, qualification, and capacity for a booking. Local integration tests use disposable accounts and balances. Testnet transactions and Wallet presentations are outside this increment's verification. A confirmed booking holds all three reserves. A funded deployment needs the subsequent delivery, acceptance, and settlement path to close a confirmed booking.
+This ABI targets a new marketplace instance. Clients of earlier modules must use the matching marketplace schema and v3 signing format for this instance. This increment covers panel selection, funding, qualification, and capacity for a booking. Local integration tests use disposable accounts and balances. Testnet transactions and Wallet presentations are outside this increment's verification. A confirmed booking holds all three reserves. A funded deployment needs the subsequent delivery, acceptance, and settlement path to close a confirmed booking.
