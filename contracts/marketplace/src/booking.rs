@@ -1,4 +1,12 @@
 use super::*;
+use auditor_interface::AuditWindows;
+
+#[derive(Serialize, SchemaType, Clone, Debug)]
+pub struct SubmitAuditableRequest {
+    pub request: SubmitRequest,
+    pub policy_document: Digest,
+    pub windows: AuditWindows,
+}
 
 #[receive(
     contract = "marketplace",
@@ -54,13 +62,59 @@ fn submit_request(
     logger: &mut Logger,
     crypto: &CryptoPrimitives,
 ) -> Result<(), ContractError> {
+    let request = parameter(ctx.parameter_cursor())?;
+    fund_request(ctx, host, amount, logger, crypto, request)
+}
+
+#[receive(
+    contract = "marketplace",
+    name = "submitAuditableRequest",
+    parameter = "SubmitAuditableRequest",
+    error = "ContractError",
+    mutable,
+    payable,
+    enable_logger,
+    crypto_primitives
+)]
+fn submit_auditable_request(
+    ctx: &ReceiveContext,
+    host: &mut Host<State>,
+    amount: Amount,
+    logger: &mut Logger,
+    crypto: &CryptoPrimitives,
+) -> Result<(), ContractError> {
+    let input: SubmitAuditableRequest = parameter(ctx.parameter_cursor())?;
+    audit_cases::check_audit_policy(
+        crypto,
+        input.request.terms.policy_hash,
+        &input.policy_document,
+        &input.windows,
+    )?;
+    ensure!(
+        input
+            .windows
+            .deadline_from(input.request.terms.deadline)
+            .is_some(),
+        ContractError::AuditPolicyMismatch
+    );
+    fund_request(ctx, host, amount, logger, crypto, input.request)
+}
+
+fn fund_request(
+    ctx: &ReceiveContext,
+    host: &mut Host<State>,
+    amount: Amount,
+    logger: &mut Logger,
+    crypto: &CryptoPrimitives,
+    request: SubmitRequest,
+) -> Result<(), ContractError> {
     let buyer = sender(ctx)?;
     let SubmitRequest {
         id,
         salt,
         mut terms,
         panel,
-    } = parameter(ctx.parameter_cursor())?;
+    } = request;
     terms.specialist = canonical(terms.specialist);
     let mut identifier = Vec::from(&b"CSH:request:v1"[..]);
     identifier.extend_from_slice(&buyer.0);

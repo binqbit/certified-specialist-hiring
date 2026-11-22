@@ -1,20 +1,24 @@
 use super::*;
+use auditor_interface::{CaseKey, OpenCase};
 
-fn registry_view<T: Serial, R: Deserial>(
-    host: &Host<State>,
-    entrypoint: EntrypointName,
-    input: &T,
-) -> Result<R, ContractError> {
+fn pinned_registry(host: &Host<State>) -> Result<ContractAddress, ContractError> {
     let config = &host.state().config;
     let unavailable = ContractError::AuditorRegistryUnavailable;
     let module = host
         .contract_module_reference(config.auditor_registry)
         .map_err(|_| unavailable)?;
     ensure!(module == config.auditor_registry_module, unavailable);
-    let mut response = host
-        .invoke_contract_read_only(&config.auditor_registry, input, entrypoint, Amount::zero())
+    Ok(config.auditor_registry)
+}
+
+fn decode_response<R: Deserial>(
+    result: ReadOnlyCallContractResult<CallResponse>,
+    rejected: ContractError,
+) -> Result<R, ContractError> {
+    let unavailable = ContractError::AuditorRegistryUnavailable;
+    let mut response = result
         .map_err(|err| match err {
-            CallContractError::LogicReject { .. } => ContractError::InvalidPanel,
+            CallContractError::LogicReject { .. } => rejected,
             _ => unavailable,
         })?
         .ok_or(unavailable)?;
@@ -26,8 +30,25 @@ fn registry_view<T: Serial, R: Deserial>(
     Ok(value)
 }
 
+fn registry_view<T: Serial, R: Deserial>(
+    host: &Host<State>,
+    entrypoint: &'static str,
+    input: &T,
+) -> Result<R, ContractError> {
+    let address = pinned_registry(host)?;
+    decode_response(
+        host.invoke_contract_read_only(
+            &address,
+            input,
+            EntrypointName::new_unchecked(entrypoint),
+            Amount::zero(),
+        ),
+        ContractError::InvalidPanel,
+    )
+}
+
 pub(super) fn require_list(host: &Host<State>, list: &ListRef) -> Result<(), ContractError> {
-    let exists: bool = registry_view(host, EntrypointName::new_unchecked("hasList"), list)?;
+    let exists: bool = registry_view(host, "hasList", list)?;
     ensure!(exists, ContractError::InvalidOffer);
     Ok(())
 }
@@ -39,8 +60,7 @@ pub(super) fn booking_quote(
     terms: &Terms,
     selection: &PanelSelection,
 ) -> Result<PanelQuote, ContractError> {
-    let quote: PanelQuote =
-        registry_view(host, EntrypointName::new_unchecked("quotePanel"), selection)?;
+    let quote: PanelQuote = registry_view(host, "quotePanel", selection)?;
     for auditor in quote
         .members
         .iter()
@@ -70,4 +90,17 @@ pub(super) fn booking_quote(
         ContractError::InsufficientDisputeDeposit
     );
     Ok(quote)
+}
+
+pub(super) fn open_case(host: &mut Host<State>, case: &OpenCase) -> Result<CaseKey, ContractError> {
+    let address = pinned_registry(host)?;
+    let result = host
+        .invoke_contract(
+            &address,
+            case,
+            EntrypointName::new_unchecked("openCase"),
+            Amount::zero(),
+        )
+        .map(|(_, response)| response);
+    decode_response(result, ContractError::AuditCaseRejected)
 }

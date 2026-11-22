@@ -216,4 +216,7 @@ pub enum ContractError {
     InsufficientDisputeDeposit,
     InvalidQualification,
     InvalidProfile,
+    NotConfirmed,
+    AuditPolicyMismatch,
+    AuditCaseRejected,
 }

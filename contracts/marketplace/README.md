@@ -39,12 +39,14 @@ Initialization takes a `Config` that pins the network genesis hash, verifier Ed2
 | --- | --- |
 | `setDayAvailability` | `DayAvailability` with the civil day, its UTC start and end, and free minutes. The specialist updates their own availability. |
 | `setOffer` | An increasing positive revision, an enabled flag and a trusted list reference (publisher, list ID, revision). Enabling an offer checks that this list version exists in the pinned auditor registry. The specialist updates their own offer. A new request must reference the latest enabled revision. Each pending request retains its submitted agreement. |
+| `submitAuditableRequest` | Preferred for bookings that may require an audit. Checks the policy document commitment and all four review windows before accepting funds. Wraps the usual request in `SubmitAuditableRequest`. |
 | `submitRequest` | `SubmitRequest` contains a 32-byte request ID, 32-byte salt, the `Terms` and a `PanelSelection`. The client pays the price and their dispute deposit. The terms include the specialist, offer revision, agreement and policy commitments, day window, deadline, expiry, requested minutes, price, both dispute deposits, the expected panel digest and the qualification policy ID the buyer selected. |
 | `confirmRequest` | `ConfirmRequest` contains the ID, expected terms digest, verifier attestation, and dated overtime entries sorted by ascending day. An empty list uses ordinary minutes only. The specialist pays their dispute deposit and approves the exact stored request. |
 | `withdrawRequest` and `expireRequest` | The 32-byte request ID. Withdrawal requires the client. Expiry is permissionless at or after the request expiry. A booked request follows neither transition. |
 | `publishQualification` | Anyone can publish a policy matching a CIS-4 registry. Publishing the same policy again returns the same ID. |
 | `listQualifications` and `viewQualification` | Page through IDs in publication order with `{start,limit}` (1–32 per page), then read one policy by ID. |
 | `setMyQualifications` and `viewQualifications` | A specialist publishes or replaces their own portfolio with a higher revision. Up to 16 ordered claims may refer to published Web3 ID policies or to an external title, issuer and public verification URL. Anyone can read the profile. Clearing its current contents retains the revision and earlier transactions remain public. |
+| `openAuditCase` | A party to a confirmed booking submits the question, evidence and the committed policy parameters. Returns the case key from the pinned audit contract. |
 | `viewConfig` | Returns the pinned configuration. |
 | `viewOffer` and `viewDay` | Read the current offer for an account or the free and reserved ordinary minutes for an account and civil day. |
 | `viewRequest` | Read the committed terms, terms digest, status, separate escrow balances, actual day allocations and the full quoted panel for a request ID. |
@@ -59,7 +61,31 @@ Read the trusted list from the offer. Call `auditor_registry.quotePanel` with th
 
 Each party's deposit must cover the selected members' first-round fees, their repeat-round fees and the fallback's fee. The difference between that party's deposit and the quoted arbitration budget is its maximum compensation reserve. For example, if the panel totals 12 CCD for the first round and 8 CCD for the second, and the fallback quotes 5 CCD, the arbitration budget is 25 CCD. Deposits of 35 and 28 CCD cover compensation of up to 10 and 3 CCD respectively. These figures are reserves. Booking does not pay a reviewer.
 
-The request stores the quote at submission. Both parties can inspect the original list revision, accounts, threshold and individual terms through `viewRequest`. Confirmation approves this snapshot even if a publisher subsequently changes its list or a member changes availability. Actual assignment, voting and payout belong to dispute handling. [Auditor registry interface](../auditor-registry/README.md)
+The request stores the quote at submission. Both parties can inspect the original list revision, accounts, threshold and individual terms through `viewRequest`. Confirmation approves this snapshot even if a publisher subsequently changes its list or a member changes availability. For a confirmed booking, the marketplace passes this frozen panel to the audit contract. Assigned auditors send their reports and votes directly to that contract. [Audit contract interface](../auditor-registry/README.md)
+
+## Opening an audit case
+
+Before funding, agree on a policy document and four positive durations in milliseconds for the response, first round, repeat round and fallback. Set `Terms.policy_hash` to SHA-256 over the raw ASCII prefix `CSH:audit-policy:v1`, the 32-byte SHA-256 of the agreed policy document, then those four durations as consecutive little-endian unsigned 64-bit integers. Use `submitAuditableRequest({request, policy_document, windows})` with the same document digest and durations. This entry point checks that the complete schedule fits through the booking deadline plus the review windows, and then uses the ordinary funding logic. The stored terms and confirmation signature retain their v3 encoding.
+
+For example, a client using Node.js can compute the commitment before signing. Choose the window durations with the other party.
+
+```js
+import { createHash } from 'node:crypto';
+
+function auditPolicyHash(documentBytes, windows) {
+  const documentHash = createHash('sha256').update(documentBytes).digest();
+  const times = Buffer.alloc(32);
+  ['response_ms', 'first_ms', 'repeat_ms', 'fallback_ms'].forEach((name, i) => {
+    times.writeBigUInt64LE(BigInt(windows[name]), 8 * i);
+  });
+  return createHash('sha256').update('CSH:audit-policy:v1')
+    .update(documentHash).update(times).digest('hex');
+}
+```
+
+After confirmation either party calls `openAuditCase({id, question, evidence, policy_document, windows})`. The question hash identifies the private statement of the disputed clause and the exact yes/no determination being requested. The evidence hash commits to the private evidence package, including delivery or access receipts when available. The marketplace obtains the parties, agreed terms digest, panel, threshold and fallback from the booking and submits them to the pinned audit contract.
+
+The returned `CaseKey` identifies the marketplace instance and a case ID computed as SHA-256 of the raw ASCII prefix `CSH:audit-case:v1`, the 32-byte booking ID, and the 32-byte question commitment. Separate questions have independent verdicts. Either party can recover an existing case using this key. Opening additional questions does not increase the arbitration budget agreed at booking. Read `viewCase`, `viewReview` or `viewVerdict` directly on the audit contract at `Config.auditor_registry`. Opening or deciding a case leaves the booking's reserves in escrow. Existing v3 requests created through `submitRequest` can open a case when the supplied policy and windows match their original commitment. An unrelated opaque digest cannot authorize a new review schedule. Earlier modules must be addressed through their own schema and do not gain the new entry points.
 
 ## Credential verification
 
@@ -90,4 +116,4 @@ Use synthetic credentials in local tests. The holder ID appears in the confirmat
 
 ## Deployment scope
 
-This ABI targets a new marketplace instance. Clients of earlier modules must use the matching marketplace schema and v3 signing format for this instance. This increment covers panel selection, funding, qualification, and capacity for a booking. Local integration tests use disposable accounts and balances. Testnet transactions and Wallet presentations are outside this increment's verification. A confirmed booking holds all three reserves. A funded deployment needs the subsequent delivery, acceptance, and settlement path to close a confirmed booking.
+This ABI targets a new marketplace instance. Clients of earlier modules must use the matching marketplace schema and v3 signing format for this instance. This increment covers panel selection, funding, qualification, capacity and opening an audit case for a confirmed booking. Local integration tests use disposable accounts and balances. Testnet transactions and Wallet presentations are outside this increment's verification. A confirmed booking holds all three reserves. A funded deployment needs the subsequent delivery, acceptance, and settlement path to close a confirmed booking.

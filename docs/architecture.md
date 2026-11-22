@@ -16,8 +16,9 @@ flowchart LR
     Verifier --> Terms
     Verifier --> Contract[Concordium marketplace contract]
     Cred --> Contract
-    Auditors[Auditors and list publishers] --> Registry[Auditor registry]
-    Registry -->|List revision and panel quote| Contract
+    Auditors[Auditors and list publishers] --> Audit[Audit contract]
+    Audit -->|List revision and panel quote| Contract
+    Contract -->|Open case with agreed panel and policy| Audit
     Terms --> Contract
     Specialist --> Delivery[Private delivery service]
     Delivery --> Client
@@ -25,19 +26,20 @@ flowchart LR
     Terms --> Case[Private case workspace]
     Delivery --> Case
     Case --> Panel[Assigned auditors or fallback]
-    Panel --> Contract
+    Panel -->|Report and vote| Audit
+    Audit -->|Final verdict| Consumer[Buyer, specialist or consuming application]
 ```
 
-The implemented contracts cover the funded request, qualification check, confirmed hours, and the agreed auditor panel and rates. Delivery receipts, dispute decisions and payouts are later stages in the diagram.
+The marketplace owns bookings and escrow. The audit contract owns reviewer registration, lists, case proceedings and final verdicts. Anyone can read a verdict directly from the audit contract using the originating contract address and case ID. Delivery receipts and the allocation and withdrawal of funds after confirmation are later stages.
 
 | Component | What it controls | What it does not decide |
 | --- | --- | --- |
 | Client and specialist agents | Each applies its owner's private policies, proposes terms, and escalates when information or authority is missing. | The agents do not set a qualification standard by themselves, or acquire spending or signing authority by seeing a policy. |
 | Issuer and credential verification | The issuer issues or revokes a credential. Verification checks that it belongs to the specialist, comes from an accepted issuer, and covers the required work. | A credential is not a rating, a guarantee of quality, or a payment authorization. |
-| Auditor registry | Accounts publish their own tariffs and curate independent, versioned lists. The registry quotes the selected panel and fallback. The marketplace checks this quote when the client funds a request. | Assignment to a particular case, private evidence access and payouts require separate actions. |
-| Concordium marketplace contract | Records agreed commitments, checks current credential status at confirmation, allocates capacity, reserves funds, and records which party can withdraw an agreed amount. | The contract does not inspect a work file, read private policies, or decide whether the result is good. |
+| Audit contract | Registers auditors, quotes panels and handles cases opened by consumer contracts. It records responses and reports, counts votes for each round, validates fallback authority and publishes the final verdict. | The consuming application gives that ruling its business meaning and controls any funds. |
+| Concordium marketplace contract | Records agreed commitments, checks current credential status at confirmation, allocates capacity, holds funds, and opens an audit case against the terms of a confirmed booking. | The contract does not inspect a work file, read private policies, or decide whether the result is good. |
 | Private delivery | Grants the intended recipient access to the exact version and attests to that access in a receipt. | A receipt is not evidence of a download, approval, or quality. |
-| Private case workspace and independent reviewers | Keeps the agreed materials accessible to assigned reviewers. The agreed panel or fallback decides the case; the contract applies the authorized outcome. | The platform does not vote, and a reviewer cannot inspect an unrelated case. |
+| Private case workspace and independent reviewers | Keeps the agreed materials accessible to assigned reviewers. Reviewers send their findings to the audit contract. The files stay in the private workspace. | The platform does not vote, and a reviewer cannot inspect an unrelated case. |
 
 ## Where information goes
 
