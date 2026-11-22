@@ -4,6 +4,8 @@ The specialist proves an issuer-backed professional qualification for one pendin
 
 ## Local verification
 
+The [Docker Compose test environment](../../README.md#run-the-local-contract-environment) runs the full suite from a clean checkout, including JavaScript-to-Rust proof verification.
+
 Build the marketplace and auditor Wasm modules first using the [workspace build instructions](../../contracts/marketplace/README.md#build-and-test-locally). From the repository root run:
 
 ```sh

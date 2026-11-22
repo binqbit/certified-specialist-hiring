@@ -4,6 +4,8 @@ The contract reserves native CCD for a booking request and allocates the special
 
 ## Build and test locally
 
+To run the contracts, verifier and wallet tests together in Docker, use the [local contract environment](../../README.md#run-the-local-contract-environment).
+
 Install Rust through rustup. The repository toolchain file selects Rust 1.99.1 and the `wasm32v1-none` target. From the repository root, install the pinned Concordium CLI and build and test the contract.
 
 ```sh

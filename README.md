@@ -2,6 +2,31 @@
 
 Certified Specialist Hiring is a marketplace for hiring qualified specialists through agents. A client describes a task, budget, and deadline. Agents on both sides handle routine negotiation, and a verified professional credential can determine whether a booking goes ahead.
 
+## Run the local contract environment
+
+From a clean checkout, run this command with Docker Engine and the Compose plugin (or Docker Desktop in Linux container mode).
+
+```sh
+docker compose up --build --exit-code-from test test
+```
+
+The first build downloads the pinned toolchains and locked dependencies. It compiles the marketplace and audit Wasm modules and their ABI schemas, verifies the checksum of the upstream CIS-4 registry, and builds the wallet client against the generated marketplace schema. The test container then runs with networking disabled. It needs no wallet, keys, RPC endpoint or host Rust and Node.js installations.
+
+Look for `local_credential_booking_and_audit ... ok` in the Rust results. This scenario verifies an issuer-backed Web3 ID proof, funds and confirms a booking, sends the dispute through both audit rounds, and reads the verdict from the audit contract. It checks the work price and both deposits are still held by the marketplace. Other tests cover revocation before confirmation, rollback, and interoperability between the JavaScript prover and Rust verifier. The command exits with the test result after the wallet adapter and certification catalogue checks finish.
+
+Run the same command again to test edits. Docker reuses build layers. Each contract scenario initializes fresh accounts, balances and contract instances in Concordium’s local Wasm engine. The public testnet and Browser Wallet flow is a separate verification step. [Concordium integration testing](https://docs.concordium.com/en/mainnet/how-to/smart-contracts/integration-test-contract.html)
+
+The stopped container retains the build outputs. For example, to copy the marketplace module and schema into the checkout, then remove the test container, run the following commands.
+
+```sh
+mkdir -p target/concordium
+docker compose cp test:/workspace/target/concordium/marketplace.wasm.v1 target/concordium/
+docker compose cp test:/workspace/target/concordium/marketplace.schema.bin target/concordium/
+docker compose down
+```
+
+The audit module and schema are in the same directory as `audit.wasm.v1` and `audit.schema.bin`.
+
 ## Docs
 
 - [Concept](docs/concept.md): the problem, the people involved, and the role of Concordium.
