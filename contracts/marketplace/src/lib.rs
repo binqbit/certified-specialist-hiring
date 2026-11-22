@@ -180,14 +180,13 @@ fn submit_request(
         panel.list.canonical() == offer.trusted_list,
         ContractError::InvalidPanel
     );
-    ensure!(
-        host.state()
-            .qualifications
-            .get(&terms.qualification)
-            .is_some(),
-        ContractError::InvalidQualification
-    );
+    let qualification = host
+        .state()
+        .qualifications
+        .get(&terms.qualification)
+        .ok_or(ContractError::InvalidQualification)?;
     capacity::plan(host.state(), &terms, now, &[], |_| {})?;
+    credential::check_policy_registry(host, &qualification)?;
     let panel = auditors::booking_quote(host, crypto, buyer, &terms, &panel)?;
     let mut encoded_terms = Vec::from(&b"CSH:terms:v3"[..]);
     encoded_terms.extend(to_bytes(&(buyer, terms)));

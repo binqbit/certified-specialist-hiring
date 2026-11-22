@@ -28,7 +28,7 @@ flowchart LR
     Panel --> Contract
 ```
 
-Read this diagram as a map of responsibilities, not as a sequence that every booking follows. The client and specialist agents exchange permitted terms. The qualification verifier and registry support the booking check. Delivery goes privately to the client, and the marketplace contract records its verified access receipt. Only a disputed engagement goes to the case workspace and assigned reviewers.
+The implemented contracts cover the funded request, qualification check, confirmed hours, and the agreed auditor panel and rates. Delivery receipts, dispute decisions and payouts are later stages in the diagram.
 
 | Component | What it controls | What it does not decide |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Read this diagram as a map of responsibilities, not as a sequence that every boo
 
 The marketplace publishes specialty recommendations with links to the awarding organizations. Specialists can display Web3 ID programmes or external awards in their own profiles. Buyers and agents can inspect those claims, compare current registry evidence with official issuer information and choose an independent programme. The buyer's funded request fixes that choice. [Qualification discovery](web3-id-credentials.md)
 
-On submission the contract records the full price and the client's dispute deposit as separate reserves. The request remains pending and uses no capacity. On specialist confirmation the contract checks authority, current credential status, available hours, and the specialist's own dispute deposit. One transaction reserves that deposit, allocates the hours, and confirms the booking. If a check fails, the request and its existing reserves stay as they were.
+On submission the contract checks that the chosen issuer registry still matches the agreed module, issuer key, credential type and schema. It then records the full price and the client's dispute deposit as separate reserves. The request remains pending and uses no capacity. On specialist confirmation the contract checks authority, current credential status, available hours, and the specialist's own dispute deposit. One transaction reserves that deposit, allocates the hours, and confirms the booking. If a check fails, the request and its existing reserves stay as they were.
 
 The Rust verifier reads the selected award, issuer and schema at a finalized block. With the specialist's consent it verifies the wallet presentation and signs a short-lived authorization for the exact request. The marketplace reads the CIS-4 issuer, schema, holder entry and status again when confirming. [Web3 ID verification](../services/web3id-verifier/README.md)
 

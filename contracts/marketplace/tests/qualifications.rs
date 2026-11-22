@@ -304,6 +304,44 @@ fn publish_schema(f: &mut Fixture, hash: Option<Digest>) {
 }
 
 #[test]
+fn funding_requires_the_selected_registry_to_still_match_the_published_policy() {
+    let mut f = Fixture::new();
+    f.set_day(FIRST_DAY, 60);
+    let input = f.request_params(BUYER, 1, f.terms(FIRST_DAY, 60));
+    let initial_day = f.day(FIRST_DAY);
+    let policy_id = f.qualification;
+    let policy = f.policy.clone();
+
+    publish_schema(&mut f, Some([0x55; 32]));
+    let buyer_before = f.account_balance(BUYER);
+    let error = f
+        .call(BUYER, "submitRequest", INITIAL_PAYMENT, &input)
+        .unwrap_err();
+    assert_eq!(
+        f.account_balance(BUYER),
+        buyer_before - error.transaction_fee
+    );
+    assert_rejected(error, ContractError::InvalidQualification);
+    assert_eq!(f.balance(), Amount::zero());
+    assert_eq!(f.day(FIRST_DAY), initial_day);
+    assert_rejected(
+        f.view::<Request>("viewRequest", &input.id).unwrap_err(),
+        ContractError::RequestNotFound,
+    );
+    assert_eq!(
+        f.view::<Option<QualificationPolicy>>("viewQualification", &policy_id)
+            .unwrap(),
+        Some(policy.clone())
+    );
+
+    publish_schema(&mut f, Some(policy.schema_hash));
+    f.call(BUYER, "submitRequest", INITIAL_PAYMENT, &input)
+        .unwrap();
+    assert_eq!(f.request(input.id).status, RequestStatus::Pending);
+    assert_eq!(f.balance(), INITIAL_PAYMENT);
+}
+
+#[test]
 fn confirmation_rechecks_the_issuer_schema_after_attestation_and_can_retry_the_same_nonce() {
     let mut f = Fixture::new();
     f.set_day(FIRST_DAY, 60);
