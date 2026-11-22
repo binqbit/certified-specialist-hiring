@@ -59,6 +59,6 @@ npm --prefix tests/e2e ci
 python3 tests/backend/check.py --browser
 ```
 
-The suite starts disposable Compose projects, tests concurrent writes and access checks, restores the database, and opens Chromium in separate client, specialist and observer sessions. Set `CSH_CHROMIUM_PATH` to use an existing Chromium executable. For frontend development, run `npm --prefix apps/web ci`, then `npm --prefix apps/web run dev` against the default local backend at port 8080. Theme variables and responsive layouts live in `apps/web/src/style.css`.
+The suite starts disposable Compose projects, tests concurrent writes and access checks, restores the database, and opens Chromium in separate client, specialist and observer sessions. Set `CSH_CHROMIUM_PATH` to use an existing Chromium executable. For frontend development, run `npm --prefix apps/web ci`, then `npm --prefix apps/web run dev` against the default local backend at port 8080. Set `CSH_DEV_API_ORIGIN` to target another local API. The dev proxy preserves the browser’s Host header for same-origin session and upload checks. Theme variables and responsive layouts live in `apps/web/src/style.css`.
 
 The local contract profile executes the workspace funding payload against the marketplace, audit and CIS-4 Wasm modules and checks Web3 ID proof interoperability. Public Testnet confirmation requires a separate run with an issued credential, wallet consent and funded accounts. [Run the local contract environment](../README.md#run-the-local-contract-environment)
