@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { ChevronRight, FileText, Handshake, Store } from 'lucide-react';
 import { useQuery } from './api';
 import type { Actor, Brief, Offer, Proposal } from './api';
+import { ProfilePhoto } from './ProfilePhoto';
 import {
   ccd,
   dateLabel,
@@ -24,9 +25,11 @@ const SpecialistSetup = lazy(() =>
 export function Workspace({
   actor,
   tab,
+  refreshProfile,
 }: {
   actor: Actor;
   tab: 'briefs' | 'proposals' | 'offers';
+  refreshProfile: () => Promise<void>;
 }) {
   const tabs = [
     { id: 'briefs', label: 'Briefs', icon: FileText },
@@ -59,6 +62,7 @@ export function Workspace({
         <ProposalList actor={actor} />
       ) : (
         <div className="stack">
+          <ProfilePhoto actor={actor} onSaved={refreshProfile} />
           <OfferList actor={actor} />
           <Suspense fallback={<Loading />}>
             <SpecialistSetup actor={actor} />

@@ -279,10 +279,15 @@ main {
   min-width: 0;
   max-width: 16rem;
 }
-.account-button span {
+.account-button .account-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.account-button .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
 }
 .site-footer {
   border-top: 1px solid var(--line);
@@ -615,6 +620,7 @@ select option {
   min-width: 0;
 }
 .avatar {
+  overflow: hidden;
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -626,6 +632,12 @@ select option {
   font-weight: 670;
   background: #164648;
   color: #a6f4d9;
+}
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .avatar.small {
   width: 33px;
@@ -1361,7 +1373,7 @@ dialog::backdrop {
     padding-inline: 0;
     justify-content: center;
   }
-  .account-button.signed-in span {
+  .account-button.signed-in .account-label {
     display: none;
   }
   .hero {

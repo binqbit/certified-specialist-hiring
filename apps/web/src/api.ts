@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export interface Actor {
   id: string;
   name: string;
+  avatarUrl: string | null;
 }
 export interface Session {
   actor: Actor | null;
@@ -19,6 +20,7 @@ export interface Offer {
   id: string;
   ownerId: string;
   ownerName: string;
+  ownerAvatarUrl: string | null;
   title: string;
   specialty: string;
   description: string;
@@ -92,7 +94,8 @@ export async function api<T>(
   headers.set('Accept', 'application/json');
   if (init.method && init.method !== 'GET') {
     headers.set('X-CSH-Request', '1');
-    if (init.body) headers.set('Content-Type', 'application/json');
+    if (init.body && !headers.has('Content-Type'))
+      headers.set('Content-Type', 'application/json');
   }
   if (actor) headers.set('X-CSH-Actor', actor);
   const response = await fetch('/api' + path, {

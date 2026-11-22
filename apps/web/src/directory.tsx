@@ -111,9 +111,11 @@ function Programmes() {
 }
 function OfferCard({
   offer,
+  avatarUrl,
   queryString,
 }: {
   offer: Offer;
+  avatarUrl: string | null;
   queryString: string;
 }) {
   const offerPath = '/offers/' + offer.id + queryString;
@@ -125,7 +127,7 @@ function OfferCard({
       </h3>
       <p className="card-description">{offer.description}</p>
       <div className="card-owner">
-        <Avatar name={offer.ownerName} small />
+        <Avatar name={offer.ownerName} src={avatarUrl} small />
         <div>
           <span className="owner">{offer.ownerName}</span>
           <span className="credential-count">
@@ -315,6 +317,9 @@ export function Directory({
               <OfferCard
                 key={o.id}
                 offer={o}
+                avatarUrl={
+                  actor?.id === o.ownerId ? actor.avatarUrl : o.ownerAvatarUrl
+                }
                 queryString={params.size ? '?' + params.toString() : ''}
               />
             ))}
@@ -397,7 +402,10 @@ export function OfferDetail({
             </div>
             <h1 id="service-title">{o.title}</h1>
             <div className="service-specialist">
-              <Avatar name={o.ownerName} />
+              <Avatar
+                name={o.ownerName}
+                src={own ? actor.avatarUrl : o.ownerAvatarUrl}
+              />
               <div>
                 <strong>{o.ownerName}</strong>
                 {o.ownerId.startsWith('local:') && <small>Local account</small>}

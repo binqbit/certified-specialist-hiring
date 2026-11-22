@@ -17,6 +17,59 @@
 .workspace-home .listing {
   margin-top: 24px;
 }
+.profile-photo {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 16px;
+  margin-top: 22px;
+  padding-block: 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-photo > .avatar {
+  width: 58px;
+  height: 58px;
+  font-size: 19px;
+}
+.photo-description h2 {
+  font-size: 20px;
+}
+.photo-description p,
+.photo-controls small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.photo-description p {
+  margin: 4px 0 0;
+}
+.photo-controls {
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+}
+.photo-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.photo-actions .button.text {
+  min-height: 40px;
+}
+.photo-status,
+.profile-photo .error-box {
+  grid-column: 2 / -1;
+}
+.photo-status {
+  color: var(--muted);
+  font-size: 13px;
+}
+.photo-status:empty {
+  position: absolute;
+}
+.profile-photo + .listing {
+  margin-top: 0;
+}
 .workspace-home .listing .section-head {
   padding-bottom: 12px;
 }
@@ -285,6 +338,17 @@ main:has(> .work-record) {
   margin: 2px 0 0;
 }
 @media (max-width: 760px) {
+  .profile-photo {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .photo-controls {
+    grid-column: 1 / -1;
+    justify-items: start;
+  }
+  .photo-status,
+  .profile-photo .error-box {
+    grid-column: 1 / -1;
+  }
   .record-lead,
   .record-evidence,
   .setup-forms {

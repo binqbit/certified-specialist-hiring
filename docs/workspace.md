@@ -12,6 +12,12 @@ Start the backend stack, then open the specialist directory. Rust serves the Rea
 
 Compose enables five synthetic local accounts and seeds three sample services. Anyone with access to the loopback workspace can choose any of those accounts. Use synthetic content for this profile. Data persists in the PostgreSQL volume, including changes to the visibility of a sample offer. To use the public directory without persona sign-in, set `CSH_LOCAL_PERSONAS=false` and leave the wallet settings unset. The directory then shows published services belonging to real accounts.
 
+## Specialist profile photo
+
+Sign in and open **My workspace → My offers → Profile photo**. Choose **Upload photo** to publish a JPEG, PNG or WebP image up to 5 MiB. The image can be up to 8192 pixels per side and 24 megapixels in total. The server crops the centre to a square, respects camera orientation and stores a 256 × 256 WebP thumbnail in PostgreSQL. It discards the original file and its metadata.
+
+The same photo appears beside the specialist’s name across their public offers. Use **Change photo** to replace it or **Remove photo** to return to initials. Photo changes apply to the account independently of offer revisions, agreements and on-chain qualifications.
+
 ## Wallet sign-in and booking
 
 Wallet sign-in requires a Testnet node, a configured public origin and Concordium Wallet for Web. Booking also requires a deployed marketplace and audit contract, a published qualification policy, an issued credential in the specialist’s wallet, and a matching Web3 ID verifier. Set the following environment variables on the host before starting or updating the Compose stack.

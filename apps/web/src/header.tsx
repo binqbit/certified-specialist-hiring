@@ -8,7 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Actor } from './api';
-import { link } from './ui';
+import { Avatar, link } from './ui';
 
 export function Header({
   actor,
@@ -148,8 +148,12 @@ export function Header({
               openAccount();
             }}
           >
-            <UserCircle2 size={18} />
-            <span>{actor?.name || 'Sign in'}</span>
+            {actor ? (
+              <Avatar name={actor.name} src={actor.avatarUrl} />
+            ) : (
+              <UserCircle2 size={18} />
+            )}
+            <span className="account-label">{actor?.name || 'Sign in'}</span>
           </button>
         </div>
       </div>

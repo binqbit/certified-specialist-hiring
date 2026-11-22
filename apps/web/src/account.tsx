@@ -43,6 +43,10 @@ export function useSession() {
     setError('');
     channel.current?.postMessage('changed');
   }
+  function refreshProfile() {
+    channel.current?.postMessage('profile-changed');
+    return refresh();
+  }
   useEffect(() => {
     void refresh();
     const bus =
@@ -50,8 +54,8 @@ export function useSession() {
         ? null
         : new BroadcastChannel('certified-workspace-session');
     channel.current = bus;
-    const onChange = () => {
-      set(undefined);
+    const onChange = (event: MessageEvent) => {
+      if (event.data !== 'profile-changed') set(undefined);
       void refresh();
     };
     const onFocus = () => {
@@ -138,6 +142,7 @@ export function useSession() {
     session: walletActor && walletActor !== checkedWallet ? undefined : session,
     error,
     refresh,
+    refreshProfile,
     accept,
   };
 }
@@ -249,7 +254,7 @@ export function AccountDialog({
                     disabled={!!busy}
                     onClick={() => handle(a.id)}
                   >
-                    <Avatar name={a.name} small />
+                    <Avatar name={a.name} src={a.avatarUrl} small />
                     <span>
                       <strong>{a.name}</strong>
                       <small>

@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ArrowLeft,
@@ -207,11 +207,19 @@ export function initials(name: string) {
     .join('')
     .toUpperCase();
 }
+function AvatarImage({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed
+    ? initials(name)
+    : <img src={src} alt="" onError={() => setFailed(true)} />;
+}
 export function Avatar({
   name,
+  src,
   small = false,
 }: {
   name: string;
+  src?: string | null;
   small?: boolean;
 }) {
   const color = [...name].reduce((n, c) => n + c.charCodeAt(0), 0) % 5;
@@ -220,7 +228,7 @@ export function Avatar({
       aria-hidden="true"
       className={'avatar tone-' + color + (small ? ' small' : '')}
     >
-      {initials(name)}
+      {src ? <AvatarImage key={src} src={src} name={name} /> : initials(name)}
     </span>
   );
 }

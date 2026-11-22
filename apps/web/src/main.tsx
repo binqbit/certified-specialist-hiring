@@ -145,6 +145,7 @@ function App() {
     page = (
       <Workspace
         actor={actor}
+        refreshProfile={auth.refreshProfile}
         tab={id === 'proposals' || id === 'offers' ? id : 'briefs'}
       />
     );
