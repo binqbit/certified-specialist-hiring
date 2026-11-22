@@ -11,7 +11,6 @@ import {
   Empty,
   ErrorBox,
   GoLink,
-  link,
   Loading,
   Status,
 } from './ui';
@@ -48,7 +47,7 @@ export function Workspace({
         {tabs.map((t) => (
           <a
             key={t.id}
-            href={link('/workspace/' + t.id)}
+            href={'/workspace/' + t.id}
             aria-current={tab === t.id ? 'page' : undefined}
           >
             <t.icon size={16} />
@@ -85,7 +84,7 @@ function Row({
 }) {
   return (
     <li>
-      <a href={link(to)}>
+      <a href={to}>
         <div>
           <strong>{title}</strong>
           <small>{meta}</small>
@@ -194,7 +193,7 @@ function ProposalList({ actor }: { actor: Actor }) {
         <Empty
           title="No shared proposals yet"
           action={
-            <GoLink kind="secondary" to="/directory">
+            <GoLink kind="secondary" to="/">
               Browse directory
             </GoLink>
           }

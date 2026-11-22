@@ -11,7 +11,7 @@ export const documents = {
           'Browse published services by specialty, hourly rate or issuer. Each offer describes the work and links to the qualifications the specialist chose to list.',
           'Open the issuer’s source to see who awarded a qualification and what it covers. The qualification guide suggests programmes to explore. You choose which issuers and qualifications you trust for your brief.',
         ],
-        links: [['/#/directory', 'Browse specialists'], ['/#/guide', 'Open the qualification guide']],
+        links: [['/', 'Browse specialists'], ['/guide', 'Open the qualification guide']],
       },
       {
         id: 'brief', title: 'Share a brief',

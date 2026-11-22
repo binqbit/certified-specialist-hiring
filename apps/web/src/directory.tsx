@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import './service-detail.css';
 import {
   ArrowDownAZ,
@@ -16,6 +16,7 @@ import {
 import type { Actor, Brief, Offer } from './api';
 import { useQuery } from './api';
 import { ChoiceField } from './ChoiceField';
+import { go } from './navigation';
 import { PortfolioPanel } from './portfolio';
 import {
   Avatar,
@@ -24,7 +25,6 @@ import {
   Empty,
   ErrorBox,
   GoLink,
-  link,
   Loading,
   Qualifications,
   Specialty,
@@ -127,7 +127,7 @@ function OfferCard({
     <article className="offer-card">
       <Specialty value={offer.specialty} />
       <h3>
-        <a href={link(offerPath)}>{offer.title}</a>
+        <a href={offerPath}>{offer.title}</a>
       </h3>
       <p className="card-description">{offer.description}</p>
       <div className="card-owner">
@@ -155,40 +155,28 @@ function OfferCard({
     </article>
   );
 }
-function directoryParams() {
-  return new URLSearchParams(location.hash.split('?')[1]);
-}
-
 export function Directory({
   requireSignIn,
   actor,
+  params,
 }: {
   requireSignIn: (path: string) => void;
   actor: Actor | null;
+  params: URLSearchParams;
 }) {
   const all = useQuery<Offer[]>('/offers');
-  const [params, setParams] = useState(directoryParams);
-  useEffect(() => {
-    const onNavigate = () => setParams(directoryParams());
-    window.addEventListener('hashchange', onNavigate);
-    return () => window.removeEventListener('hashchange', onNavigate);
-  }, []);
   const search = params.get('q') || '';
   const specialty = params.get('specialty') || '';
   const sort = params.get('sort') === 'rate' ? 'rate' : 'name';
   const brief = actor ? params.get('brief') || undefined : undefined;
-  function filter(q: string, s: string, o: string) {
-    const next = new URLSearchParams();
-    if (brief) next.set('brief', brief);
-    if (q) next.set('q', q);
-    if (s) next.set('specialty', s);
-    if (o !== 'name') next.set('sort', o);
-    history.replaceState(
-      null,
-      '',
-      link('/directory' + (next.size ? '?' + next.toString() : '')),
-    );
-    setParams(next);
+  function filter(search: string, specialty: string, sort: string) {
+    const next = new URLSearchParams(params);
+    const filters = { q: search, specialty, sort: sort === 'name' ? '' : sort };
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    go('/' + (next.size ? '?' + next.toString() : ''), { replace: true });
   }
   const records = all.data || [];
   const specialties = new Set(records.map((r) => r.specialty));
@@ -362,7 +350,7 @@ function SelectedBrief({ id, actor }: { id: string; actor: Actor }) {
       <span>
         Choosing a specialist for <strong>{q.data.title}</strong>
       </span>
-      <a href={link('/briefs/' + q.data.id)} className="text-link">
+      <a href={'/briefs/' + q.data.id} className="text-link">
         View brief
       </a>
     </div>
@@ -372,16 +360,17 @@ export function OfferDetail({
   id,
   actor,
   requireSignIn,
+  params,
 }: {
   id: string;
   actor: Actor | null;
   requireSignIn: (path: string) => void;
+  params: URLSearchParams;
 }) {
-  const directoryParams = new URLSearchParams(location.hash.split('?')[1]);
+  const directoryParams = new URLSearchParams(params);
   if (!actor) directoryParams.delete('brief');
   const directoryPath =
-    '/directory' +
-    (directoryParams.size ? '?' + directoryParams.toString() : '');
+    '/' + (directoryParams.size ? '?' + directoryParams.toString() : '');
   const brief = directoryParams.get('brief');
   const query = brief ? '?brief=' + encodeURIComponent(brief) : '';
   const q = useQuery<Offer>('/offers/' + id, actor?.id);

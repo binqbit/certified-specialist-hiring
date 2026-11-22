@@ -12,7 +12,8 @@ import { Share } from './share';
 import { Workspace } from './workspace';
 import { ProposalView } from './proposals';
 import { AccountDialog, useSession } from './account';
-import { Empty, ErrorBox, go, GoLink, Loading } from './ui';
+import { Empty, ErrorBox, GoLink, Loading } from './ui';
+import { currentRoute, followWorkspaceLink, go, migrateLegacyLink } from './navigation';
 import type { Session } from './api';
 
 const environmentSlot = document.getElementById('workspace-environment');
@@ -21,30 +22,38 @@ const workspaceTitles = new Map([
   ['proposals', 'Shared proposals'],
   ['offers', 'My service offers'],
 ]);
-function readRoute() {
-  return location.hash.slice(1) || '/directory';
-}
+migrateLegacyLink();
+
 function App() {
-  const [route, setRoute] = useState(readRoute);
+  const [route, setRoute] = useState(currentRoute);
   const [modal, setModal] = useState(false);
   const [target, setTarget] = useState('');
   const contentRef = useRef<HTMLElement>(null);
   const auth = useSession();
   const actor = auth.session?.actor || null;
   useEffect(() => {
+    let lastPath = location.pathname;
     const changed = () => {
-      setRoute(readRoute());
+      migrateLegacyLink();
+      setRoute(currentRoute());
+      if (lastPath === location.pathname) return;
+      lastPath = location.pathname;
       contentRef.current?.focus({ preventScroll: true });
       window.scrollTo({ top: 0 });
     };
+    document.addEventListener('click', followWorkspaceLink);
+    window.addEventListener('popstate', changed);
     window.addEventListener('hashchange', changed);
-    return () => window.removeEventListener('hashchange', changed);
+    return () => {
+      document.removeEventListener('click', followWorkspaceLink);
+      window.removeEventListener('popstate', changed);
+      window.removeEventListener('hashchange', changed);
+    };
   }, []);
-  const [path, query = ''] = route.split('?');
-  const args = new URLSearchParams(query);
+  const { pathname: path, searchParams: args } = new URL(route, location.origin);
   const [group, id, mode, extra] = path.split('/').slice(1);
   const directory =
-    group === 'directory' ||
+    path === '/' ||
     (group === 'offers' && !!id && id !== 'new' && !mode);
   const workspace =
     ['workspace', 'offers', 'briefs', 'proposals', 'share'].includes(group) &&
@@ -85,7 +94,7 @@ function App() {
     setModal(false);
     if (data.actor && target && target !== route) go(target);
     else if (switched && workspace)
-      go(data.actor ? '/workspace' : '/directory');
+      go(data.actor ? '/workspace' : '/');
     else if (data.actor && !actor && workspace) {
       requestAnimationFrame(() =>
         contentRef.current?.focus({ preventScroll: true }),
@@ -95,8 +104,8 @@ function App() {
   }
   const partsValid = !extra && (!id || /^[A-Za-z0-9_-]+$/.test(id));
   let page;
-  if (partsValid && group === 'directory' && !id)
-    page = <Directory requireSignIn={requireSignIn} actor={actor} />;
+  if (path === '/')
+    page = <Directory requireSignIn={requireSignIn} actor={actor} params={args} />;
   else if (partsValid && group === 'guide' && !id)
     page = (
       <>
@@ -114,12 +123,12 @@ function App() {
       </>
     );
   else if (partsValid && group === 'offers' && id && id !== 'new' && !mode)
-    page = <OfferDetail id={id} actor={actor} requireSignIn={requireSignIn} />;
+    page = <OfferDetail id={id} actor={actor} requireSignIn={requireSignIn} params={args} />;
   else if (!partsValid || !workspace)
     page = (
       <Empty
         title="Page unavailable"
-        action={<GoLink to="/directory">Browse directory</GoLink>}
+        action={<GoLink to="/">Browse directory</GoLink>}
       />
     );
   else if (auth.error)
@@ -169,7 +178,7 @@ function App() {
     page = (
       <Empty
         title="Page unavailable"
-        action={<GoLink to="/directory">Browse directory</GoLink>}
+        action={<GoLink to="/">Browse directory</GoLink>}
       />
     );
   return (

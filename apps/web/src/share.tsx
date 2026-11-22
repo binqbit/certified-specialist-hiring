@@ -9,6 +9,7 @@ import {
   FolderOpen,
   LockKeyhole,
 } from 'lucide-react';
+import { go } from './navigation';
 import { useQuery, useWrite } from './api';
 import type { Actor, Brief, Offer, Proposal } from './api';
 import { ChoiceField } from './ChoiceField';
@@ -18,9 +19,7 @@ import {
   dateLabel,
   Empty,
   ErrorBox,
-  go,
   GoLink,
-  link,
   Loading,
 } from './ui';
 
@@ -102,7 +101,7 @@ export function Share({
               })),
             ]}
           />
-          <a className="text-link spaced" href={link(create)}>
+          <a className="text-link spaced" href={create}>
             Create another brief <ArrowRight size={14} />
           </a>
           {b && (

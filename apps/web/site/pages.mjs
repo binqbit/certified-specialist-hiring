@@ -14,7 +14,7 @@ export function footerHtml(slug) {
   return `<footer class="site-footer">
     <div class="shell footer-inner">
       <div class="footer-identity">
-        <a class="footer-brand" href="/#/directory" aria-label="Certified directory">
+        <a class="footer-brand" href="/" aria-label="Certified directory">
           <img src="/certified-mark.svg" alt="" width="34" height="34">Certified
         </a>
         <span class="footer-meta">© ${new Date().getUTCFullYear()} Certified</span>
@@ -22,9 +22,9 @@ export function footerHtml(slug) {
       </div>
       <nav class="footer-links" aria-labelledby="footer-market">
         <h2 id="footer-market">Marketplace</h2>
-        <a href="/#/directory">Specialist directory</a>
-        <a href="/#/guide">Qualification guide</a>
-        <a href="/#/workspace">My workspace</a>
+        <a href="/">Specialist directory</a>
+        <a href="/guide">Qualification guide</a>
+        <a href="/workspace">My workspace</a>
       </nav>
       <nav class="footer-links" aria-labelledby="footer-help">
         <h2 id="footer-help">Help</h2>
@@ -66,14 +66,14 @@ function documentHtml(slug, doc) {
   <a class="skip" href="#content">Skip to content</a>
   <header>
     <div class="shell topbar">
-      <a class="brand" href="/#/directory">
+      <a class="brand" href="/">
         <img src="/certified-mark.svg" width="40" height="40" alt="">
         <span>Certified<small>Specialist hiring</small></span>
       </a>
     </div>
   </header>
   <main id="content" class="shell" tabindex="-1">
-    <a class="back" href="/#/directory"><span aria-hidden="true">←</span> Specialist directory</a>
+    <a class="back" href="/"><span aria-hidden="true">←</span> Specialist directory</a>
     <div class="intro">
       <h1>${escape(doc.title)}</h1>
       <p>${escape(doc.intro)}</p>

@@ -13,13 +13,9 @@ import {
 } from 'lucide-react';
 import type { Offer, Proposal, Qualification } from './api';
 
-export const link = (path: string) => '#' + path;
-export function go(path: string) {
-  window.location.hash = path;
-}
 export function Back({ to, children }: { to: string; children: ReactNode }) {
   return (
-    <a className="back" href={link(to)}>
+    <a className="back" href={to}>
       <ArrowLeft size={16} />
       {children}
     </a>
@@ -35,7 +31,7 @@ export function GoLink({
   kind?: 'primary' | 'secondary' | 'text';
 }) {
   return (
-    <a href={link(to)} className={'button ' + kind}>
+    <a href={to} className={'button ' + kind}>
       {children}
       <ArrowRight size={16} />
     </a>
@@ -278,7 +274,7 @@ export function Qualifications({ offer }: { offer: Offer }) {
       ) : (
         <p>No qualifications listed.</p>
       )}
-      <a className="service-guide-link" href={link('/guide')}>
+      <a className="service-guide-link" href="/guide">
         <BookOpen size={15} />
         Qualification guide
         <ArrowRight size={14} />

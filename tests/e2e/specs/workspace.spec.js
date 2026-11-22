@@ -130,9 +130,15 @@ test('directory search, issuer sources and qualification guide are usable on a n
   await page.getByRole('banner').getByRole('link', { name: /^Certified/ }).click();
   await expect(search).toHaveValue('');
   await expect(page.getByRole('combobox', { name: 'Specialty' })).toContainText('All specialties');
+  await expect(page).toHaveURL('/');
   await page.goBack();
   await expect(search).toHaveValue('ISTQB');
   await expect(page.getByRole('combobox', { name: 'Specialty' })).toContainText('Data quality');
+  await expect(page).toHaveURL(url => url.pathname === '/' && !url.hash &&
+    url.searchParams.get('q') === 'ISTQB' && url.searchParams.get('specialty') === 'Data quality');
+  await page.goForward();
+  await expect(page).toHaveURL('/');
+  await expect(search).toHaveValue('');
   const menu = page.getByRole('button', { name: /navigation/i });
   const guide = page.getByRole('link', { name: 'Qualifications', exact: true });
   await expect(guide).toBeHidden();
@@ -188,7 +194,7 @@ test('booking form requires an explicit fallback auditor and retains the full ad
     await route.fulfill({ status: 409, json: { error: 'Fixture ends at funding review.' } });
   });
   await page.setViewportSize({ width: 320, height: 650 });
-  await page.goto('/#/proposals/' + id);
+  await page.goto('/proposals/' + id);
   await page.getByRole('checkbox', { name: member }).check();
   await page.getByLabel(/Votes required/).fill('1');
   await page.getByLabel(/Dispute policy/).fill('Review both reports.');

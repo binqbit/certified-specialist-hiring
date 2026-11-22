@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { message, useQuery, useWrite } from './api';
+import { go } from './navigation';
 import type { Actor, Offer, Qualification } from './api';
 import { PortfolioPicker } from './portfolio';
 import {
@@ -9,8 +10,6 @@ import {
   ErrorBox,
   Field,
   Fields,
-  go,
-  link,
   Loading,
   micros,
   MoneyInput,
@@ -242,7 +241,7 @@ export function OfferForm({
           </ErrorBox>
         )}
         <div className="form-actions">
-          <a className="button secondary" href={link('/workspace/offers')}>
+          <a className="button secondary" href="/workspace/offers">
             Cancel
           </a>
           <button className="button primary" disabled={change.busy}>

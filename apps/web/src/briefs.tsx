@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { message, useQuery, useWrite } from './api';
 import type { Actor, Brief } from './api';
+import { go } from './navigation';
 import {
   Back,
   ccd,
@@ -10,9 +11,7 @@ import {
   ErrorBox,
   Field,
   Fields,
-  go,
   GoLink,
-  link,
   Loading,
   micros,
   MoneyInput,
@@ -81,7 +80,7 @@ export function BriefView({
               <dd>{dateLabel(b.deadline)}</dd>
             </dl>
             <div className="record-controls">
-              <GoLink to={'/directory?brief=' + encodeURIComponent(b.id)}>
+              <GoLink to={'/?brief=' + encodeURIComponent(b.id)}>
                 Find a specialist
               </GoLink>
               <GoLink kind="secondary" to={'/briefs/' + b.id + '/edit'}>
@@ -107,9 +106,7 @@ export function BriefForm({
 }) {
   const change = useWrite(actor);
   const [inputError, setInputError] = useState('');
-  const returnId = new URLSearchParams(location.hash.split('?')[1]).get(
-    'proposal',
-  );
+  const returnId = new URLSearchParams(location.search).get('proposal');
   const returnProposal =
     saved && returnId && /^[A-Za-z0-9_-]+$/.test(returnId)
       ? '/proposals/' + returnId
@@ -239,7 +236,7 @@ export function BriefForm({
           </ErrorBox>
         )}
         <div className="form-actions">
-          <a className="button secondary" href={link(back)}>
+          <a className="button secondary" href={back}>
             Cancel
           </a>
           <button className="button primary" disabled={change.busy}>

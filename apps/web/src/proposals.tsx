@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, FileText, History, LockKeyhole } from 'lucide-react';
+import { go } from './navigation';
 import type { Actor, Brief, Proposal, Terms } from './api';
 import { message, useQuery, useWrite } from './api';
 import {
@@ -13,9 +14,7 @@ import {
   ErrorBox,
   Field,
   Fields,
-  go,
   GoLink,
-  link,
   Loading,
   micros,
   MoneyInput,
@@ -154,7 +153,7 @@ function QuoteForm({
           </ErrorBox>
         )}
         <div className="form-actions">
-          <a className="button secondary" href={link('/proposals/' + p.id)}>
+          <a className="button secondary" href={'/proposals/' + p.id}>
             Cancel
           </a>
           <button className="button primary" disabled={change.busy}>
@@ -204,12 +203,12 @@ function BudgetDecision({
         )}
         <a
           className="text-link"
-          href={link(
+          href={
             '/briefs/' +
               brief.id +
               '/edit?proposal=' +
-              encodeURIComponent(p.id),
-          )}
+              encodeURIComponent(p.id)
+          }
         >
           Edit private budget
         </a>

@@ -1,6 +1,6 @@
 # Marketplace workspace
 
-Start the backend stack, then open the specialist directory. Rust serves the React application and JSON API at the same origin. The browser stores the session in an HTTP-only cookie. PostgreSQL holds private briefs, published and draft service offers, invitations and quote revisions. [Start the stack](../README.md#run-the-marketplace-workspace) · [Open the directory](http://127.0.0.1:8080)
+Start the backend stack, then open the specialist directory at `/`. Its URL keeps the active search, specialty and sort order so you can share a filtered view. The qualification guide is at `/guide` and the private workspace is at `/workspace`. Rust serves the React application and JSON API at the same origin. The browser stores the session in an HTTP-only cookie. PostgreSQL holds private briefs, published and draft service offers, invitations and quote revisions. [Start the stack](../README.md#run-the-marketplace-workspace) · [Open the directory](http://127.0.0.1:8080)
 
 ## Public information
 

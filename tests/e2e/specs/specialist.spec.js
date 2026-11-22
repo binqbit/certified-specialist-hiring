@@ -83,7 +83,7 @@ test('wallet workspace previews the published list and rejects a different encod
     }
     await route.fulfill({ json });
   });
-  await page.goto('/#/workspace/offers');
+  await page.goto('/workspace/offers');
   await page.getByLabel('List publisher').fill(publisher);
   await page.getByLabel('Published list ID').fill('7');
   await page.getByRole('button', { name: 'Review offer update' }).click();
