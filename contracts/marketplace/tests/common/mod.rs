@@ -102,7 +102,7 @@ impl MetadataUrl {
     fn registry() -> Self {
         Self {
             url: "https://example.invalid/certification.json".into(),
-            hash: None,
+            hash: Some([5; 32]),
         }
     }
 }
@@ -117,6 +117,21 @@ struct RegistryInit {
     issuer_key: PublicKeyEd25519,
     #[concordium(size_length = 1)]
     revocation_keys: Vec<PublicKeyEd25519>,
+}
+
+pub fn registry_parameters(
+    issuer_account: Option<AccountAddress>,
+    issuer_key: PublicKeyEd25519,
+    credential_type: &str,
+) -> impl Serial {
+    RegistryInit {
+        issuer_metadata: MetadataUrl::registry(),
+        credential_type: credential_type.to_owned(),
+        schema: MetadataUrl::registry(),
+        issuer_account,
+        issuer_key,
+        revocation_keys: vec![],
+    }
 }
 
 #[derive(Serialize)]
@@ -153,16 +168,14 @@ pub struct Fixture {
     pub address: ContractAddress,
     pub config: Config,
     pub holder: PublicKeyEd25519,
-    registry: ContractAddress,
+    pub qualification: Digest,
+    pub policy: QualificationPolicy,
+    pub registry: ContractAddress,
     verifier: SigningKey,
 }
 
 impl Fixture {
     pub fn new() -> Self {
-        Self::with_registry_module(None)
-    }
-
-    pub fn with_registry_module(expected_registry_module: Option<ModuleReference>) -> Self {
         let mut chain = Chain::new_with_time(start_of(FIRST_DAY));
         for account in [ISSUER, BUYER, SPECIALIST, OTHER_BUYER, AUDITOR, FALLBACK] {
             chain.create_account(Account::new(account, Amount::from_ccd(100)));
@@ -173,16 +186,11 @@ impl Fixture {
             &mut chain,
             repo.join("tests/fixtures/cis4/credential-registry.wasm.v1"),
             "init_credential_registry",
-            &RegistryInit {
-                issuer_metadata: MetadataUrl::registry(),
-                credential_type: "SyntheticQualification".into(),
-                schema: MetadataUrl::registry(),
-                issuer_account: None,
-                issuer_key: PublicKeyEd25519(
-                    SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes(),
-                ),
-                revocation_keys: vec![],
-            },
+            &registry_parameters(
+                None,
+                PublicKeyEd25519(SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes()),
+                "SyntheticQualification",
+            ),
         );
         let auditors = initialize(
             &mut chain,
@@ -191,14 +199,21 @@ impl Fixture {
             &(),
         );
         let verifier = SigningKey::from_bytes(&[9; 32]);
+        let policy = QualificationPolicy {
+            registry,
+            registry_module: chain.contracts[&registry].module_reference,
+            issuer_key: PublicKeyEd25519(
+                SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes(),
+            ),
+            schema_hash: [5; 32],
+            credential_type: "SyntheticQualification".into(),
+            qualification_code: "DATA_QA_V1".into(),
+        };
+        let qualification = Sha256::digest(qualification_message(&policy)).into();
         let config = Config {
             network: [8; 32],
-            registry,
-            registry_module: expected_registry_module
-                .unwrap_or(chain.contracts[&registry].module_reference),
             auditor_registry: auditors,
             auditor_registry_module: chain.contracts[&auditors].module_reference,
-            scope: [7; 32],
             verifier: PublicKeyEd25519(verifier.verifying_key().to_bytes()),
         };
         let marketplace_module = std::env::var_os(CONTRACT_MODULE_OUTPUT_PATH_ENV_VAR)
@@ -212,8 +227,19 @@ impl Fixture {
             config,
             holder,
             registry,
+            qualification,
+            policy,
             verifier,
         };
+        for code in ["DATA_QA_V1", "OTHER_V1"] {
+            let item = QualificationPolicy {
+                qualification_code: code.into(),
+                ..fixture.policy.clone()
+            };
+            fixture
+                .call(ISSUER, "publishQualification", Amount::zero(), &item)
+                .expect("publish CIS-4 program");
+        }
         fixture.register(holder, start_of(FIRST_DAY), None);
         fixture.set_auditor(AUDITOR, 1, [700, 400, 1_000]);
         fixture.set_auditor(FALLBACK, 1, [900, 500, 1_200]);
@@ -335,14 +361,25 @@ impl Fixture {
         valid_from: Timestamp,
         valid_until: Option<Timestamp>,
     ) {
+        self.register_with_issuer(self.registry, ISSUER, holder_id, valid_from, valid_until);
+    }
+
+    pub fn register_with_issuer(
+        &mut self,
+        registry: ContractAddress,
+        issuer: AccountAddress,
+        holder_id: PublicKeyEd25519,
+        valid_from: Timestamp,
+        valid_until: Option<Timestamp>,
+    ) {
         self.chain
             .contract_update(
                 TX_SIGNER,
-                ISSUER,
-                Address::Account(ISSUER),
+                issuer,
+                Address::Account(issuer),
                 energy(),
                 payload(
-                    self.registry,
+                    registry,
                     "credential_registry.registerCredential",
                     Amount::zero(),
                     &RegisterCredential {
@@ -427,6 +464,7 @@ impl Fixture {
             buyer_deposit: BUYER_DEPOSIT,
             specialist_deposit: SPECIALIST_DEPOSIT,
             panel_digest: self.quote_digest(&self.selection()),
+            qualification: self.qualification,
         }
     }
 
@@ -458,7 +496,7 @@ impl Fixture {
             .expect("submit pending request");
         let stored = self.request(input.id);
         let expected_terms: Digest = Sha256::new()
-            .chain_update(b"CSH:terms:v2")
+            .chain_update(b"CSH:terms:v3")
             .chain_update(to_bytes(&(
                 buyer.get_alias_unchecked(0),
                 Terms {
@@ -509,6 +547,7 @@ impl Fixture {
             contract,
             input.id,
             input.terms_digest,
+            self.qualification,
             &input.attestation,
         );
         input.attestation.signature = SignatureEd25519(self.verifier.sign(&bytes).to_bytes());

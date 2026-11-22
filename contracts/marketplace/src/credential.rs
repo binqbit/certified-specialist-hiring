@@ -1,17 +1,23 @@
 use super::*;
 
+pub fn qualification_message(policy: &QualificationPolicy) -> Vec<u8> {
+    let mut bytes = Vec::from(&b"CSH:qualification:v1"[..]);
+    bytes.extend(to_bytes(policy));
+    bytes
+}
+
 pub fn attestation_message(
     config: &Config,
     contract: ContractAddress,
     id: Digest,
     terms_digest: Digest,
+    qualification: Digest,
     proof: &Attestation,
 ) -> Vec<u8> {
-    let mut bytes = Vec::from(&b"CSH:confirmRequest:v2"[..]);
+    let mut bytes = Vec::from(&b"CSH:confirmRequest:v3"[..]);
     bytes.extend_from_slice(&config.network);
     bytes.extend(to_bytes(&contract));
-    bytes.extend(to_bytes(&config.registry));
-    bytes.extend_from_slice(&config.scope);
+    bytes.extend_from_slice(&qualification);
     bytes.extend_from_slice(&id);
     bytes.extend_from_slice(&terms_digest);
     bytes.extend_from_slice(&proof.holder.0);
@@ -25,6 +31,7 @@ pub(super) fn verify(
     host: &Host<State>,
     crypto: &CryptoPrimitives,
     input: &ConfirmRequest,
+    qualification: Digest,
 ) -> Result<(), ContractError> {
     let now = ctx.metadata().slot_time();
     let proof = &input.attestation;
@@ -43,6 +50,7 @@ pub(super) fn verify(
         ctx.self_address(),
         input.id,
         input.terms_digest,
+        qualification,
         proof,
     );
     ensure!(
@@ -50,29 +58,88 @@ pub(super) fn verify(
         ContractError::InvalidAttestation
     );
 
+    let policy = state
+        .qualifications
+        .get(&qualification)
+        .ok_or(ContractError::InvalidQualification)?;
+    check_policy_registry(host, &policy)?;
+    let status: u8 = cis4_view(host, policy.registry, "credentialStatus", &proof.holder)?;
+    match status {
+        0 => (),
+        1..=3 => return Err(ContractError::CredentialInactive),
+        _ => return Err(ContractError::RegistryUnavailable),
+    }
+    let entry: CredentialEntry =
+        cis4_view(host, policy.registry, "credentialEntry", &proof.holder)?;
+    ensure!(
+        entry.schema.hash == Some(policy.schema_hash) && entry.holder == proof.holder,
+        ContractError::InvalidQualification
+    );
+    Ok(())
+}
+
+pub(super) fn check_policy_registry(
+    host: &Host<State>,
+    policy: &QualificationPolicy,
+) -> Result<(), ContractError> {
     let module = host
-        .contract_module_reference(state.config.registry)
+        .contract_module_reference(policy.registry)
         .map_err(|_| ContractError::RegistryUnavailable)?;
     ensure!(
-        module == state.config.registry_module,
+        module == policy.registry_module,
         ContractError::RegistryUnavailable
     );
+    let key: PublicKeyEd25519 = cis4_view(host, policy.registry, "issuer", &())?;
+    let metadata: RegistryMetadata = cis4_view(host, policy.registry, "registryMetadata", &())?;
+    ensure!(
+        key == policy.issuer_key
+            && metadata.credential_type == policy.credential_type
+            && metadata.schema.hash == Some(policy.schema_hash),
+        ContractError::InvalidQualification
+    );
+    Ok(())
+}
+
+// CIS-4 records use u16-sized metadata URLs and a u8-sized credential type.
+#[derive(Deserial)]
+struct RegistryMetadata {
+    _issuer_metadata: MetadataUrl,
+    #[concordium(size_length = 1)]
+    credential_type: String,
+    schema: MetadataUrl,
+}
+
+#[derive(Deserial)]
+struct CredentialEntry {
+    holder: PublicKeyEd25519,
+    _holder_revocable: bool,
+    _valid_from: Timestamp,
+    _valid_until: Option<Timestamp>,
+    _metadata: MetadataUrl,
+    schema: MetadataUrl,
+    _revocation_nonce: u64,
+}
+
+fn cis4_view<P: Serial, R: Deserial>(
+    host: &Host<State>,
+    registry: ContractAddress,
+    entrypoint: &'static str,
+    parameter: &P,
+) -> Result<R, ContractError> {
+    let unavailable = ContractError::RegistryUnavailable;
     let mut response = host
         .invoke_contract_read_only(
-            &state.config.registry,
-            &proof.holder,
-            EntrypointName::new_unchecked("credentialStatus"),
+            &registry,
+            parameter,
+            EntrypointName::new_unchecked(entrypoint),
             Amount::zero(),
         )
-        .map_err(|_| ContractError::RegistryUnavailable)?
-        .ok_or(ContractError::RegistryUnavailable)?;
-    ensure!(response.size() == 1, ContractError::RegistryUnavailable);
-    match response
-        .read_u8()
-        .map_err(|_| ContractError::RegistryUnavailable)?
-    {
-        0 => Ok(()),
-        1..=3 => Err(ContractError::CredentialInactive),
-        _ => Err(ContractError::RegistryUnavailable),
-    }
+        .map_err(|_| unavailable)?
+        .ok_or(unavailable)?;
+    let value = response.get().map_err(|_| unavailable)?;
+    ensure!(
+        response.read(&mut [0]).map_err(|_| unavailable)? == 0,
+        unavailable
+    );
+    Ok(value)
 }

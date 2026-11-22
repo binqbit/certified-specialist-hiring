@@ -263,24 +263,13 @@ fn rejects_mismatched_identity_terms_domain_and_reused_nonce() {
     modified.terms_digest[0] ^= 1;
     assert_confirm_rejected(&mut fixture, &modified, ContractError::TermsMismatch);
 
-    for wrong_domain in [
-        Config {
-            scope: [42; 32],
-            ..fixture.config
-        },
-        Config {
-            network: [42; 32],
-            ..fixture.config
-        },
-        Config {
-            registry: ContractAddress::new(9, 0),
-            ..fixture.config
-        },
-    ] {
-        modified = input.clone();
-        fixture.sign(&mut modified, &wrong_domain, fixture.address);
-        assert_confirm_rejected(&mut fixture, &modified, ContractError::InvalidAttestation);
-    }
+    let wrong_network = Config {
+        network: [42; 32],
+        ..fixture.config
+    };
+    modified = input.clone();
+    fixture.sign(&mut modified, &wrong_network, fixture.address);
+    assert_confirm_rejected(&mut fixture, &modified, ContractError::InvalidAttestation);
     modified = input.clone();
     fixture.sign(&mut modified, &fixture.config, ContractAddress::new(9, 1));
     assert_confirm_rejected(&mut fixture, &modified, ContractError::InvalidAttestation);
@@ -356,10 +345,18 @@ fn registry_unknown_expired_and_not_activated_all_fail_closed() {
 
 #[test]
 fn registry_instance_must_run_the_pinned_module() {
-    let mut fixture = Fixture::with_registry_module(Some([2; 32].into()));
+    let mut fixture = Fixture::new();
     fixture.set_day(FIRST_DAY, 60);
     let id = fixture.submit(BUYER, 1, fixture.terms(FIRST_DAY, 60));
     let proof = fixture.confirm_params(id, 1);
+    // Model a registry whose instance no longer runs the module selected at publication.
+    fixture
+        .chain
+        .contracts
+        .get_mut(&fixture.registry)
+        .unwrap()
+        .module_reference =
+        fixture.chain.contracts[&fixture.config.auditor_registry].module_reference;
     assert_confirm_rejected(&mut fixture, &proof, ContractError::RegistryUnavailable);
     assert_eq!(fixture.request(id).status, RequestStatus::Pending);
     assert_eq!(fixture.day(FIRST_DAY).free_minutes, 60);

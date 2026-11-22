@@ -8,12 +8,27 @@ pub type Digest = [u8; 32];
 #[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     pub network: Digest,
-    pub registry: ContractAddress,
-    pub registry_module: ModuleReference,
-    pub scope: Digest,
     pub verifier: PublicKeyEd25519,
     pub auditor_registry: ContractAddress,
     pub auditor_registry_module: ModuleReference,
+}
+
+#[derive(Serialize, SchemaType, Clone, Debug, PartialEq, Eq)]
+pub struct QualificationPolicy {
+    pub registry: ContractAddress,
+    pub registry_module: ModuleReference,
+    pub issuer_key: PublicKeyEd25519,
+    #[concordium(size_length = 1)]
+    pub credential_type: String,
+    pub schema_hash: Digest,
+    #[concordium(size_length = 1)]
+    pub qualification_code: String,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug)]
+pub struct QualificationPage {
+    pub start: u32,
+    pub limit: u8,
 }
 
 #[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +75,7 @@ pub struct Terms {
     pub buyer_deposit: Amount,
     pub specialist_deposit: Amount,
     pub panel_digest: Digest,
+    pub qualification: Digest,
 }
 
 #[derive(Serialize, SchemaType, Clone, Debug)]
@@ -156,6 +172,14 @@ pub enum Event {
         status: RequestStatus,
         refunded: Amount,
     },
+    QualificationPublished {
+        id: Digest,
+        registry: ContractAddress,
+    },
+    ProfileQualificationsSet {
+        specialist: AccountAddress,
+        revision: u64,
+    },
 }
 
 #[derive(Serialize, SchemaType, Reject, Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,4 +214,6 @@ pub enum ContractError {
     InvalidPanel,
     PanelQuoteChanged,
     InsufficientDisputeDeposit,
+    InvalidQualification,
+    InvalidProfile,
 }

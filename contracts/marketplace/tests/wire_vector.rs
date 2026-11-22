@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 #[test]
 fn signed_confirmation_wire_format_matches_published_vector() {
     let v: Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/confirmation-v2.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tests/fixtures/confirmation-v3.json")).unwrap();
     let bytes = |key: &str| hex::decode(v[key].as_str().unwrap()).unwrap();
     let word = |key| <[u8; 32]>::try_from(bytes(key)).unwrap();
     let address = |key: &str| ContractAddress {
@@ -45,7 +45,7 @@ fn signed_confirmation_wire_format_matches_published_vector() {
     assert_eq!(panel_digest.as_slice(), word("panel_digest"));
     assert_eq!(terms.panel_digest, word("panel_digest"));
     let digest = Sha256::new()
-        .chain_update(b"CSH:terms:v2")
+        .chain_update(b"CSH:terms:v3")
         .chain_update(to_bytes(&(buyer, terms)))
         .finalize();
     assert_eq!(digest.as_slice(), word("terms_digest"));
@@ -56,13 +56,22 @@ fn signed_confirmation_wire_format_matches_published_vector() {
         .finalize();
     assert_eq!(id.as_slice(), word("request_id"));
 
+    let policy = marketplace::QualificationPolicy {
+        registry: address("registry"),
+        registry_module: word("registry_module").into(),
+        issuer_key: PublicKeyEd25519(word("issuer_key")),
+        schema_hash: word("schema_hash"),
+        credential_type: v["credential_type"].as_str().unwrap().into(),
+        qualification_code: v["qualification_code"].as_str().unwrap().into(),
+    };
+    assert_eq!(
+        Sha256::digest(marketplace::qualification_message(&policy)).as_slice(),
+        terms.qualification
+    );
     let config = Config {
         network: word("network"),
-        registry: address("registry"),
-        registry_module: [0; 32].into(),
         auditor_registry: address("auditor_registry"),
         auditor_registry_module: word("auditor_registry_module").into(),
-        scope: word("scope"),
         verifier: PublicKeyEd25519(word("verifier")),
     };
     let proof = Attestation {
@@ -76,6 +85,7 @@ fn signed_confirmation_wire_format_matches_published_vector() {
         address("marketplace"),
         id.into(),
         digest.into(),
+        terms.qualification,
         &proof,
     );
     assert_eq!(message, bytes("message"));

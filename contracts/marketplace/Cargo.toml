@@ -1,6 +1,6 @@
 [package]
 name = "marketplace"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 
@@ -9,6 +9,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 auditor-interface = { path = "../../crates/auditor-interface" }
+iri-string = { version = "=0.7.11", default-features = false }
 concordium-std = "=11.0.0"
 
 [dev-dependencies]

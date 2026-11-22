@@ -1422,6 +1422,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "iri-string"
+version = "0.7.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d8e7418f59cc01c88316161279a7f665217ae316b388e58a0d10e29f54f1e5eb"
+
+[[package]]
 name = "itertools"
 version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1589,13 +1595,14 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "marketplace"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "auditor-interface",
  "concordium-smart-contract-testing",
  "concordium-std",
  "ed25519-dalek",
  "hex",
+ "iri-string",
  "serde_json",
  "sha2",
 ]
