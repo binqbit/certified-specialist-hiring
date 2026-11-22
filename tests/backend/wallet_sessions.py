@@ -32,8 +32,10 @@ def main():
         options = shlex.join(["-h", "", "-k", tmp, "-p", "5432"])
         run(["pg_ctl", "-D", data, "-l", Path(tmp) / "postgres.log", "-w", "-o", options, "start"])
         try:
+            migrations = ROOT / "apps/backend/migrations"
             run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c", "CREATE ROLE csh_app LOGIN",
-                 "-f", ROOT / "apps/backend/migrations/0002_identity.sql"], stdout=subprocess.DEVNULL)
+                 "-f", migrations / "0002_identity.sql",
+                 "-f", migrations / "0006_profile_avatars.sql"], stdout=subprocess.DEVNULL)
             env["CSH_TEST_DATABASE_URL"] = "postgresql://csh_app@localhost/postgres?" + urlencode({"host": tmp})
             run(["cargo", "test", "--locked", "-p", "backend", "--lib",
                  "identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",

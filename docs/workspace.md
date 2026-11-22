@@ -41,6 +41,8 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | Resource | Operations |
 | --- | --- |
 | `/session`, `/session/local`, `/session/challenge`, `/session/verify` | Read or end a session, select a synthetic local account or prove control of a wallet account. |
+| `/profile/avatar` | Replace the signed-in account’s photo with `PUT` and a raw image body with the matching `Content-Type`. Remove it with `DELETE`. Both return `avatarUrl`, which is null after removal. |
+| `/avatars/{actor_id}/{digest}` | Read the current public thumbnail. Follow the URL supplied by the session or offer response. |
 | `/offers`, `/offers/mine`, `/offers/{id}` | Browse published services, inspect private drafts as the owner, create and revise listings. |
 | `/qualifications/recommendations`, `/chain/specialists/{account}/qualifications` | Read the advisory catalogue or inspect the specialist’s portfolio at a pinned finalized block. |
 | `/briefs`, `/briefs/{id}` | Create, list, read and edit the owner’s private briefs and budgets. |

@@ -1,17 +1,21 @@
+mod avatar;
 mod briefs;
 mod mutation;
 mod offers;
 mod proposals;
 
 use axum::{
+    extract::DefaultBodyLimit,
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use chrono::{NaiveDate, Utc};
 use serde_json::{json, Value};
 use sqlx::PgPool;
+use std::sync::Arc;
+use tokio::sync::{Mutex, Semaphore};
 
 use crate::identity::{Actor, Mode};
 
@@ -19,10 +23,19 @@ use crate::identity::{Actor, Mode};
 struct Market {
     pool: PgPool,
     mode: Mode,
+    avatar_uploads: Arc<Semaphore>,
+    avatar_decoder: Arc<Mutex<()>>,
 }
 
 pub fn router(pool: PgPool, mode: Mode) -> Router {
     Router::new()
+        .route(
+            "/api/profile/avatar",
+            put(avatar::replace)
+                .delete(avatar::remove)
+                .layer(DefaultBodyLimit::max(avatar::MAX_UPLOAD_BYTES)),
+        )
+        .route("/api/avatars/:actor/:digest", get(avatar::get))
         .route("/api/offers", get(offers::list).post(offers::create))
         .route("/api/offers/mine", get(offers::mine))
         .route("/api/offers/:id", get(offers::get).put(offers::edit))
@@ -35,7 +48,12 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
         .route("/api/proposals/:id", get(proposals::get))
         .route("/api/proposals/:id/quote", post(proposals::quote))
         .route("/api/proposals/:id/decision", post(proposals::decide))
-        .with_state(Market { pool, mode })
+        .with_state(Market {
+            pool,
+            mode,
+            avatar_uploads: Arc::new(Semaphore::new(4)),
+            avatar_decoder: Arc::new(Mutex::new(())),
+        })
 }
 
 pub use offers::seed_local;
@@ -44,6 +62,7 @@ pub(crate) use proposals::agreed;
 type Result<T> = std::result::Result<T, MarketError>;
 type Reply = Result<Json<Value>>;
 
+#[derive(Debug)]
 pub(super) struct MarketError(Box<Response>);
 impl IntoResponse for MarketError {
     fn into_response(self) -> Response {

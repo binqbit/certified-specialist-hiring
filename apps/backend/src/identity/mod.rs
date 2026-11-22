@@ -13,8 +13,8 @@ use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, Postgres, Transaction};
-use std::{env, net::IpAddr, sync::Arc};
+use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
+use std::{collections::HashMap, env, net::IpAddr, sync::Arc};
 
 const SESSION_COOKIE: &str = "csh_session";
 const SESSION_SECONDS: i32 = 8 * 60 * 60;
@@ -212,29 +212,58 @@ struct SessionState {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct SessionProfile {
+    #[serde(flatten)]
+    actor: Actor,
+    avatar_url: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SessionView {
-    actor: Option<Actor>,
-    local_personas: Vec<Actor>,
+    actor: Option<SessionProfile>,
+    local_personas: Vec<SessionProfile>,
     wallet_network: Option<&'static str>,
 }
 
 impl SessionState {
-    fn view(&self, actor: Option<Actor>) -> SessionView {
-        SessionView {
+    async fn view<'e>(
+        &self,
+        actor: Option<Actor>,
+        executor: impl PgExecutor<'e>,
+    ) -> Result<SessionView, SessionError> {
+        let local_personas: Vec<_> = if self.settings.mode == Mode::Local {
+            LOCAL_PERSONAS
+                .iter()
+                .map(|&(id, name)| Actor {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let ids: Vec<&str> = local_personas
+            .iter()
+            .chain(&actor)
+            .map(|a| a.id.as_str())
+            .collect();
+        let urls: HashMap<String, String> = if ids.is_empty() {
+            HashMap::new()
+        } else {
+            sqlx::query_as::<_, (String, String)>(
+                "SELECT actor_id, avatar_url FROM public.profile_avatar_urls WHERE actor_id = ANY($1)",
+            ).bind(&ids).fetch_all(executor).await.map_err(unavailable)?.into_iter().collect()
+        };
+        let profile = |actor: Actor| SessionProfile {
+            avatar_url: urls.get(&actor.id).cloned(),
             actor,
-            local_personas: if self.settings.mode == Mode::Local {
-                LOCAL_PERSONAS
-                    .iter()
-                    .map(|(id, name)| Actor {
-                        id: (*id).to_owned(),
-                        name: (*name).to_owned(),
-                    })
-                    .collect()
-            } else {
-                vec![]
-            },
+        };
+        Ok(SessionView {
+            actor: actor.map(profile),
+            local_personas: local_personas.into_iter().map(profile).collect(),
             wallet_network: (self.settings.mode == Mode::Wallet).then_some("testnet"),
-        }
+        })
     }
 }
 
@@ -242,9 +271,8 @@ async fn current(
     State(state): State<SessionState>,
     headers: HeaderMap,
 ) -> Result<Json<SessionView>, SessionError> {
-    Ok(Json(state.view(
-        session_actor(&state.pool, &headers, state.settings.mode).await?,
-    )))
+    let actor = session_actor(&state.pool, &headers, state.settings.mode).await?;
+    Ok(Json(state.view(actor, &state.pool).await?))
 }
 
 #[derive(Deserialize)]
@@ -268,11 +296,11 @@ fn set_cookie(response: &mut Response, name: &str, value: &str, max_age: i32) {
 
 fn session_response(
     state: &SessionState,
-    actor: Option<Actor>,
+    view: SessionView,
     value: &str,
     max_age: i32,
 ) -> Response {
-    let mut response = Json(state.view(actor)).into_response();
+    let mut response = Json(view).into_response();
     set_cookie(&mut response, state.settings.mode.cookie(), value, max_age);
     response
 }
@@ -294,10 +322,11 @@ async fn establish(
     sqlx::query("INSERT INTO public.web_sessions (token_hash, actor_id, expires_at) VALUES ($1, $2, clock_timestamp() + make_interval(secs => $3))")
         .bind(Sha256::digest(token).to_vec()).bind(&actor.id).bind(f64::from(SESSION_SECONDS))
         .execute(&mut *txn).await.map_err(unavailable)?;
+    let view = state.view(Some(actor), &mut *txn).await?;
     txn.commit().await.map_err(unavailable)?;
     Ok(session_response(
         state,
-        Some(actor),
+        view,
         &hex::encode(token),
         SESSION_SECONDS,
     ))
@@ -331,7 +360,8 @@ async fn sign_out(
     {
         return Err(changed_actor());
     }
-    let mut response = session_response(&state, None, "", 0);
+    let view = state.view(None, &state.pool).await?;
+    let mut response = session_response(&state, view, "", 0);
     let browser =
         cookie_hash(&headers, wallet::LOGIN_COOKIE).filter(|_| state.settings.mode == Mode::Wallet);
     let token = cookie_hash(&headers, state.settings.mode.cookie());

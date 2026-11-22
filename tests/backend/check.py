@@ -14,6 +14,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 
+from avatars import check_avatars
 from sessions import check_sessions
 from market import check_market
 
@@ -148,6 +149,7 @@ def exercise(source, restore):
     check_runtime_grants(source)
     check_sessions(api, source.sql)
     check_market(api)
+    check_avatars(api)
 
     # No revision or checksum may silently change during a repeated migration.
     history_sql = "SELECT version,success,encode(checksum,'hex'),installed_on FROM public._sqlx_migrations ORDER BY version"

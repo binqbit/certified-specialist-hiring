@@ -71,6 +71,7 @@ struct Offer {
     id: String,
     owner_id: String,
     owner_name: String,
+    owner_avatar_url: Option<String>,
     title: String,
     specialty: String,
     description: String,
@@ -80,20 +81,33 @@ struct Offer {
     revision: i32,
 }
 
+macro_rules! select_offers {
+    ($filter:literal) => {
+        concat!(
+            "SELECT o.*, a.avatar_url AS owner_avatar_url FROM public.market_offers o ",
+            "LEFT JOIN public.profile_avatar_urls a ON a.actor_id = o.owner_id ",
+            $filter
+        )
+    };
+}
+
 pub(super) async fn list(State(m): State<Market>) -> Reply {
-    let items = sqlx::query_as::<_, Offer>("SELECT * FROM public.market_offers WHERE published AND (owner_id LIKE 'local:%') = $1 ORDER BY title,id")
-        .bind(m.mode == Mode::Local).fetch_all(&m.pool).await?;
+    let items = sqlx::query_as::<_, Offer>(select_offers!(
+        "WHERE o.published AND (o.owner_id LIKE 'local:%') = $1 ORDER BY o.title, o.id"
+    ))
+    .bind(m.mode == Mode::Local)
+    .fetch_all(&m.pool)
+    .await?;
     Ok(Json(json!(items)))
 }
 
 pub(super) async fn mine(State(m): State<Market>, headers: HeaderMap) -> Reply {
     let owner = actor(&m, &headers).await?;
-    let items = sqlx::query_as::<_, Offer>(
-        "SELECT * FROM public.market_offers WHERE owner_id=$1 ORDER BY title,id",
-    )
-    .bind(owner.id)
-    .fetch_all(&m.pool)
-    .await?;
+    let items =
+        sqlx::query_as::<_, Offer>(select_offers!("WHERE o.owner_id=$1 ORDER BY o.title, o.id"))
+            .bind(owner.id)
+            .fetch_all(&m.pool)
+            .await?;
     Ok(Json(json!(items)))
 }
 
@@ -102,9 +116,9 @@ pub(super) async fn get(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Reply {
-    let item = sqlx::query_as::<_, Offer>(
-        "SELECT * FROM public.market_offers WHERE id=$1 AND (owner_id LIKE 'local:%') = $2",
-    )
+    let item = sqlx::query_as::<_, Offer>(select_offers!(
+        "WHERE o.id=$1 AND (o.owner_id LIKE 'local:%') = $2"
+    ))
     .bind(id)
     .bind(m.mode == Mode::Local)
     .fetch_optional(&m.pool)
@@ -164,14 +178,14 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: OfferIn
         if input.expected_revision != Some(revision) {
             return Err(conflict());
         }
-        "UPDATE public.market_offers SET title=$1,specialty=$2,description=$3,hourly_rate_micro_ccd=$4,qualifications=$5,published=$6,revision=revision+1 WHERE id=$7 RETURNING *"
+        "UPDATE public.market_offers SET title=$1,specialty=$2,description=$3,hourly_rate_micro_ccd=$4,qualifications=$5,published=$6,revision=revision+1 WHERE id=$7 RETURNING id"
     } else {
         if input.expected_revision.is_some() {
             return Err(invalid("New offers do not have a revision."));
         }
-        "INSERT INTO public.market_offers(title,specialty,description,hourly_rate_micro_ccd,qualifications,published,owner_id,owner_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *"
+        "INSERT INTO public.market_offers(title,specialty,description,hourly_rate_micro_ccd,qualifications,published,owner_id,owner_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id"
     };
-    let q = sqlx::query_as::<_, Offer>(base)
+    let q = sqlx::query_scalar::<_, String>(base)
         .bind(input.title)
         .bind(input.specialty)
         .bind(input.description)
@@ -182,7 +196,11 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: OfferIn
         Some(id) => q.bind(id),
         None => q.bind(&owner.id).bind(&owner.name),
     };
-    let offer = q.fetch_one(&mut *change.tx).await?;
+    let saved_id = q.fetch_one(&mut *change.tx).await?;
+    let offer = sqlx::query_as::<_, Offer>(select_offers!("WHERE o.id=$1"))
+        .bind(saved_id)
+        .fetch_one(&mut *change.tx)
+        .await?;
     change.finish(json!(offer)).await
 }
 
