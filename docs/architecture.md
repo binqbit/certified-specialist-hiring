@@ -43,6 +43,8 @@ Read this diagram as a map of responsibilities, not as a sequence that every boo
 
 ## What changes state
 
-A funded request still awaits specialist confirmation. At confirmation the contract checks authority, qualification status, and capacity before it commits the booking; a fresh confirmation can fail even if the specialist qualified during search. Later, proof of access starts review. Explicit acceptance, or an applicable settlement or ruling, determines the funds available for withdrawal. A status label, an agent response, and an actual withdrawal are separate events.
+On submission the contract records the full price and the client's dispute deposit as separate reserves. The request remains pending and uses no capacity. On specialist confirmation the contract checks authority, current credential status, available hours, and the specialist's own dispute deposit. One transaction reserves that deposit, allocates the hours, and confirms the booking. If a check fails, the request and its existing reserves stay as they were.
+
+Later, proof of access starts review. Explicit acceptance, or an applicable settlement or ruling, determines the funds available for withdrawal. A status label, an agent response, and an actual withdrawal are separate events.
 
 [Concept](concept.md) · [How It Works](how-it-works.md)
