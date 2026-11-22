@@ -58,6 +58,12 @@ fn parameter<T: Deserial>(mut cursor: impl HasParameter) -> Result<T, ContractEr
     Ok(value)
 }
 
+fn prefixed_message(domain: &[u8], payload: &impl Serial) -> Vec<u8> {
+    let mut bytes = Vec::from(domain);
+    payload.serial(&mut bytes).unwrap_abort();
+    bytes
+}
+
 // All aliases of a Concordium account share custody and one capacity schedule.
 fn canonical(account: AccountAddress) -> AccountAddress {
     account.get_alias_unchecked(0)
@@ -188,8 +194,7 @@ fn submit_request(
     capacity::plan(host.state(), &terms, now, &[], |_| {})?;
     credential::check_policy_registry(host, &qualification)?;
     let panel = auditors::booking_quote(host, crypto, buyer, &terms, &panel)?;
-    let mut encoded_terms = Vec::from(&b"CSH:terms:v3"[..]);
-    encoded_terms.extend(to_bytes(&(buyer, terms)));
+    let encoded_terms = prefixed_message(b"CSH:terms:v3", &(buyer, &terms));
     let terms_digest = crypto.hash_sha2_256(&encoded_terms).0;
     let reserves = Reserves {
         work: terms.work_price,

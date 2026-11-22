@@ -1,9 +1,7 @@
 use super::*;
 
 pub fn qualification_message(policy: &QualificationPolicy) -> Vec<u8> {
-    let mut bytes = Vec::from(&b"CSH:qualification:v1"[..]);
-    bytes.extend(to_bytes(policy));
-    bytes
+    prefixed_message(b"CSH:qualification:v1", policy)
 }
 
 pub fn attestation_message(
@@ -16,13 +14,13 @@ pub fn attestation_message(
 ) -> Vec<u8> {
     let mut bytes = Vec::from(&b"CSH:confirmRequest:v3"[..]);
     bytes.extend_from_slice(&config.network);
-    bytes.extend(to_bytes(&contract));
+    contract.serial(&mut bytes).unwrap_abort();
     bytes.extend_from_slice(&qualification);
     bytes.extend_from_slice(&id);
     bytes.extend_from_slice(&terms_digest);
     bytes.extend_from_slice(&proof.holder.0);
     bytes.extend_from_slice(&proof.nonce);
-    bytes.extend(to_bytes(&proof.expires_at));
+    proof.expires_at.serial(&mut bytes).unwrap_abort();
     bytes
 }
 
@@ -63,14 +61,14 @@ pub(super) fn verify(
         .get(&qualification)
         .ok_or(ContractError::InvalidQualification)?;
     check_policy_registry(host, &policy)?;
-    let status: u8 = cis4_view(host, policy.registry, "credentialStatus", &proof.holder)?;
+    let status: u8 = cis4_view(host, policy.registry, "credentialStatus", &proof.holder.0)?;
     match status {
         0 => (),
         1..=3 => return Err(ContractError::CredentialInactive),
         _ => return Err(ContractError::RegistryUnavailable),
     }
     let entry: CredentialEntry =
-        cis4_view(host, policy.registry, "credentialEntry", &proof.holder)?;
+        cis4_view(host, policy.registry, "credentialEntry", &proof.holder.0)?;
     ensure!(
         entry.schema.hash == Some(policy.schema_hash) && entry.holder == proof.holder,
         ContractError::InvalidQualification
@@ -89,8 +87,8 @@ pub(super) fn check_policy_registry(
         module == policy.registry_module,
         ContractError::RegistryUnavailable
     );
-    let key: PublicKeyEd25519 = cis4_view(host, policy.registry, "issuer", &())?;
-    let metadata: RegistryMetadata = cis4_view(host, policy.registry, "registryMetadata", &())?;
+    let key: PublicKeyEd25519 = cis4_view(host, policy.registry, "issuer", &[])?;
+    let metadata: RegistryMetadata = cis4_view(host, policy.registry, "registryMetadata", &[])?;
     ensure!(
         key == policy.issuer_key
             && metadata.credential_type == policy.credential_type
@@ -120,17 +118,17 @@ struct CredentialEntry {
     _revocation_nonce: u64,
 }
 
-fn cis4_view<P: Serial, R: Deserial>(
+fn cis4_view<R: Deserial>(
     host: &Host<State>,
     registry: ContractAddress,
     entrypoint: &'static str,
-    parameter: &P,
+    parameter: &[u8],
 ) -> Result<R, ContractError> {
     let unavailable = ContractError::RegistryUnavailable;
     let mut response = host
-        .invoke_contract_read_only(
+        .invoke_contract_raw_read_only(
             &registry,
-            parameter,
+            Parameter::new_unchecked(parameter),
             EntrypointName::new_unchecked(entrypoint),
             Amount::zero(),
         )

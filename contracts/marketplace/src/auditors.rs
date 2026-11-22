@@ -52,12 +52,14 @@ pub(super) fn booking_quote(
         );
     }
     let config = &host.state().config;
-    let mut encoded_quote = Vec::from(&b"CSH:panel:v1"[..]);
-    encoded_quote.extend(to_bytes(&(
-        config.auditor_registry,
-        config.auditor_registry_module,
-        &quote,
-    )));
+    let encoded_quote = prefixed_message(
+        b"CSH:panel:v1",
+        &(
+            config.auditor_registry,
+            config.auditor_registry_module,
+            &quote,
+        ),
+    );
     ensure!(
         crypto.hash_sha2_256(&encoded_quote).0 == terms.panel_digest,
         ContractError::PanelQuoteChanged
