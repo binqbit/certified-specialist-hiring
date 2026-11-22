@@ -15,6 +15,8 @@ flowchart LR
     Verifier --> Terms
     Verifier --> Contract[Concordium marketplace contract]
     Cred --> Contract
+    Auditors[Auditors and list publishers] --> Registry[Auditor registry]
+    Registry -->|List revision and panel quote| Contract
     Terms --> Contract
     Specialist --> Delivery[Private delivery service]
     Delivery --> Client
@@ -31,6 +33,7 @@ Read this diagram as a map of responsibilities, not as a sequence that every boo
 | --- | --- | --- |
 | Client and specialist agents | Each applies its owner's private policies, proposes terms, and escalates when information or authority is missing. | The agents do not set a qualification standard by themselves, or acquire spending or signing authority by seeing a policy. |
 | Issuer and credential verification | The issuer issues or revokes a credential. Verification checks that it belongs to the specialist, comes from an accepted issuer, and covers the required work. | A credential is not a rating, a guarantee of quality, or a payment authorization. |
+| Auditor registry | Accounts publish their own tariffs and curate independent, versioned lists. The registry quotes the selected panel and fallback. The marketplace checks this quote when the client funds a request. | Assignment to a particular case, private evidence access and payouts require separate actions. |
 | Concordium marketplace contract | Records agreed commitments, checks current credential status at confirmation, allocates capacity, reserves funds, and records which party can withdraw an agreed amount. | The contract does not inspect a work file, read private policies, or decide whether the result is good. |
 | Private delivery | Grants the intended recipient access to the exact version and attests to that access in a receipt. | A receipt is not evidence of a download, approval, or quality. |
 | Private case workspace and independent reviewers | Keeps the agreed materials accessible to assigned reviewers. The agreed panel or fallback decides the case; the contract applies the authorized outcome. | The platform does not vote, and a reviewer cannot inspect an unrelated case. |

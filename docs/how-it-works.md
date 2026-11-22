@@ -34,4 +34,6 @@ A dispute identifies the issue, the relevant agreement term, and supporting evid
 
 The parties reserve separate funds for agreed review fees and any compensation covered by their policies. A panel decision requires the agreed number of matching votes out of the original panel. Missing votes do not lower the threshold. If the panel cannot reach the threshold after the agreed repeat review and the parties do not settle, the preselected fallback arbitrator issues the platform's final decision. The agreed rules determine how principal, review costs, compensation, and unused reserves are handled.
 
+At booking, each party's dispute deposit covers the panel's first-round fees, its separately quoted repeat-round fees and the fallback's fee, plus that party's maximum compensation. The stored quote identifies every reviewer, their terms revision and rates. A later list edit or rate increase leaves that booking's quote intact. [Auditor registry](../contracts/auditor-registry/README.md)
+
 [Return to the product concept](concept.md).
