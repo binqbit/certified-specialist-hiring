@@ -1,4 +1,4 @@
-name: Backend infrastructure
+name: Marketplace workspace
 
 on:
   push:
@@ -23,5 +23,17 @@ jobs:
           cargo clippy --locked -p backend --all-targets -- -D warnings
       - name: Test backend runtime
         run: cargo test --locked -p backend
-      - name: Exercise service lifecycle with PostgreSQL and Prometheus
-        run: python3 tests/backend/check.py
+      - name: Exercise wallet authentication and concurrent replay on PostgreSQL
+        run: |
+          if ! command -v initdb >/dev/null && ! test -x "$(pg_config --bindir)/initdb"; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql
+          fi
+          python3 tests/backend/wallet_sessions.py
+      - name: Install browser test dependencies
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Exercise the workspace, updates and recovery
+        run: python3 tests/backend/check.py --browser

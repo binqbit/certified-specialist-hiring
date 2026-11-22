@@ -42,10 +42,11 @@ RUN echo 'dc66a89dff11d9335e85fa3c2788dcbca843e26a99a4aa13065c765422c3264f  test
             --out "../../target/concordium/$contract.wasm.v1" \
             --schema-out "../../target/concordium/$contract.schema.bin" -- --locked) || exit 1; \
     done && \
-    cargo test --locked --workspace --exclude backend --no-run
+    cargo test --locked --workspace --exclude backend --no-run && \
+    cargo test --locked -p backend --lib --no-run
 
 COPY tests/wallet/ tests/wallet/
 COPY --from=wallet-deps /workspace/tests/wallet/node_modules tests/wallet/node_modules
 RUN npm --prefix tests/wallet run build
 ENV CARGO_NET_OFFLINE=true
-CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && npm --prefix tests/wallet test && node --test services/web3id-verifier/catalog/recommendations.test.mjs"]
+CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix tests/wallet test && node --test services/web3id-verifier/catalog/recommendations.test.mjs"]

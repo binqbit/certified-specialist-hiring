@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the backend on two disposable, independently named Compose projects."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -13,17 +14,24 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 
+from sessions import check_sessions
+from market import check_market
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class Stack:
     def __init__(self, directory):
+        wallet_settings = {"CSH_TESTNET_NODE", "CSH_PUBLIC_ORIGIN", "CSH_VERIFIER_URL",
+                           "CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE"}
         self.env = {
-            **os.environ,
+            **{k: v for k, v in os.environ.items() if k not in wallet_settings},
+            "COMPOSE_DISABLE_ENV_FILE": "1",
             "COMPOSE_PROJECT_NAME": f"csh-backend-check-{uuid4().hex[:12]}",
             "CSH_BACKEND_SECRETS_DIR": str(directory / "secrets"),
             "CSH_BACKEND_BACKUP_DIR": str(directory / "backups"),
             "CSH_API_PORT": "0",
+            "CSH_LOCAL_PERSONAS": "true",
             "CSH_PROMETHEUS_PORT": "0",
         }
 
@@ -138,6 +146,8 @@ def exercise(source, restore):
                for group in rules["data"]["groups"] for r in group["rules"])
     assert source.sql("SELECT last_seen_at IS NOT NULL FROM public.worker_heartbeat WHERE id=1") == "t"
     check_runtime_grants(source)
+    check_sessions(api, source.sql)
+    check_market(api)
 
     # No revision or checksum may silently change during a repeated migration.
     history_sql = "SELECT version,success,encode(checksum,'hex'),installed_on FROM public._sqlx_migrations ORDER BY version"
@@ -215,10 +225,16 @@ def exercise(source, restore):
 
 
 def main():
+    args = argparse.ArgumentParser()
+    args.add_argument("--browser", action="store_true", help="run Playwright against the restored disposable stack")
+    run_browser = args.parse_args().browser
     with tempfile.TemporaryDirectory(prefix="csh-backend-check-") as tmp:
         source, restore = (Stack(Path(tmp) / name) for name in ("source", "restore"))
         try:
             exercise(source, restore)
+            if run_browser:
+                subprocess.run(["npm", "test"], cwd=ROOT / "tests/e2e", check=True,
+                               env={**os.environ, "CSH_WEB_BASE_URL": restore.url("api", 8080)})
         except BaseException:
             for stack in (source, restore):
                 stack.compose("ps", "-a", check=False)

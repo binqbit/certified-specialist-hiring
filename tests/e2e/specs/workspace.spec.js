@@ -1,0 +1,129 @@
+import { randomUUID } from 'node:crypto';
+import { test, expect } from '@playwright/test';
+
+async function signIn(page, name) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: new RegExp(name) }).click();
+  await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+}
+
+async function noHorizontalScroll(page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+}
+
+test('directory search, issuer sources and qualification guide are usable on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Specialist directory' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'CSV data quality review' })).toBeVisible();
+  const search = page.getByRole('searchbox');
+  await search.fill('no such service in this workspace');
+  await expect(page.getByRole('heading', { name: 'No matching services' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByRole('combobox', { name: 'Specialty' }).selectOption('Data quality');
+  await search.fill('ISTQB');
+  await expect(page.getByRole('article')).toHaveCount(1);
+  await noHorizontalScroll(page);
+  await page.getByRole('link', { name: 'CSV data quality review' }).click();
+  await expect(page.getByRole('heading', { name: 'CSV data quality review' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /View source/ })).toHaveAttribute('href', /^https:\/\/istqb\.org\//);
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('link', { name: 'Qualification guide' }).click();
+  await expect(page.getByRole('heading', { name: 'Qualification guide' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Issuer verification' }).first()).toBeVisible();
+  await noHorizontalScroll(page);
+});
+
+test('specialist and client agree to the same quote and a third account cannot see the brief', async ({ browser, baseURL }) => {
+  const clientCtx = await browser.newContext({ baseURL });
+  const specialistCtx = await browser.newContext({ baseURL });
+  const observerCtx = await browser.newContext({ baseURL });
+  try {
+    const [client, specialist, observer] = await Promise.all([clientCtx.newPage(), specialistCtx.newPage(), observerCtx.newPage()]);
+    await Promise.all([signIn(client, 'Maya Chen'), signIn(specialist, 'Olena Kovalenko'), signIn(observer, 'Alex Morgan')]);
+    const run = randomUUID().slice(0, 8);
+    const service = 'Import file review ' + run;
+    const brief = 'Client import ' + run;
+    const nextMonth = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
+
+    await specialist.getByRole('link', { name: 'My service offers' }).click();
+    await specialist.getByRole('link', { name: 'Create offer' }).click();
+    await specialist.getByLabel('Service title').fill(service);
+    await specialist.getByLabel('Specialty', { exact: true }).fill('Import validation');
+    await specialist.getByLabel('Hourly rate (CCD)').fill('68.25');
+    await specialist.getByLabel('Service description').fill('Check a customer import and document invalid rows.');
+    await specialist.getByRole('button', { name: 'Add qualification' }).click();
+    await specialist.getByLabel('Qualification title').fill('Import methods');
+    await specialist.getByLabel('Issuer', { exact: true }).fill('Example training centre');
+    await specialist.getByLabel('Source URL').fill('https://example.invalid/course');
+    const policy = 'ab'.repeat(32);
+    await specialist.getByLabel(/Web3 ID policy ID/).fill(policy);
+    await specialist.getByRole('checkbox', { name: /Publish in directory/ }).check();
+    await specialist.getByRole('button', { name: 'Save published offer' }).click();
+    await expect(specialist.getByRole('link', { name: new RegExp(service) })).toBeVisible();
+
+    await client.getByRole('link', { name: 'Create a brief' }).click();
+    await client.getByLabel('Brief title').fill(brief);
+    await client.getByLabel('Scope of work').fill('Review 500 rows of customer records.');
+    await client.getByLabel('Acceptance criteria').fill('Deliver the invalid row numbers.');
+    await client.getByLabel(/Private target budget/).fill('195');
+    await client.getByLabel(/Private budget limit/).fill('997.567');
+    await client.getByLabel(/Deadline \(UTC\)/).fill(nextMonth);
+    await client.getByRole('button', { name: 'Save private brief' }).click();
+    await expect(client.getByRole('heading', { name: brief, level: 1 })).toBeVisible();
+    await expect(client.getByText('997.567 CCD', { exact: true })).toBeVisible();
+    const briefUrl = client.url();
+    await observer.goto(briefUrl);
+    await expect(observer.getByRole('alert')).toContainText('Record not found');
+    await expect(observer.getByText('997.567 CCD')).toHaveCount(0);
+
+    await client.getByRole('link', { name: 'Find a specialist' }).click();
+    await client.getByRole('searchbox').fill(service);
+    await client.getByRole('link', { name: service, exact: true }).click();
+    await expect(client.getByText('Policy ' + policy)).toBeVisible();
+    await client.getByRole('button', { name: 'Share a brief' }).click();
+    await client.getByRole('combobox', { name: 'Private brief', exact: true }).selectOption({ label: brief });
+    await client.getByRole('combobox', { name: /Required qualification/ }).selectOption({ label: 'Import methods · Example training centre' });
+    await client.getByRole('button', { name: 'Share brief', exact: true }).click();
+    await expect(client.getByRole('heading', { name: brief, level: 1 })).toBeVisible();
+    const sharedUrl = client.url();
+    await observer.goto(sharedUrl);
+    await expect(observer.getByRole('alert')).toContainText('Record not found');
+
+    await specialist.getByRole('link', { name: 'Shared proposals', exact: true }).click();
+    await specialist.getByRole('link', { name: new RegExp(brief) }).click();
+    await expect(specialist.getByRole('heading', { name: 'Import methods' })).toBeVisible();
+    await expect(specialist.getByText('997.567')).toHaveCount(0);
+    await specialist.getByRole('link', { name: 'Prepare quote' }).click();
+    await specialist.getByLabel('Scope of work').fill('Check and return 500 row-level decisions.');
+    await specialist.getByLabel('Acceptance criteria').fill('Return one CSV with reasons.');
+    await specialist.getByLabel('Fixed price (CCD)').fill('1700.5');
+    await specialist.getByLabel('Estimated effort (minutes)').fill('110');
+    await specialist.getByRole('button', { name: 'Send quote' }).click();
+    await expect(specialist.getByText('1,700.5 CCD', { exact: true })).toBeVisible();
+    await client.getByRole('button', { name: 'Refresh proposal' }).click();
+    await expect(client.getByText(/exceeds your remaining budget/)).toBeVisible();
+    await expect(client.getByRole('button', { name: 'Agree to terms' })).toBeDisabled();
+    await expect(specialist.getByText(/exceeds your remaining budget/)).toHaveCount(0);
+    await specialist.getByRole('link', { name: 'Revise quote' }).click();
+    await specialist.getByLabel('Fixed price (CCD)').fill('170.5');
+    await specialist.getByRole('button', { name: 'Send quote' }).click();
+    await expect(specialist.getByText('170.5 CCD', { exact: true })).toBeVisible();
+    await client.getByRole('button', { name: 'Refresh proposal' }).click();
+    await client.getByRole('button', { name: 'Agree to terms' }).click();
+    const confirmation = client.getByRole('dialog');
+    await expect(confirmation).toContainText('170.5 CCD');
+    await expect(confirmation).toContainText('Return one CSV with reasons.');
+    await confirmation.getByRole('button', { name: 'Confirm agreement' }).click();
+    await expect(client.getByRole('heading', { name: 'Agreed terms' })).toBeVisible();
+    await expect(client.getByRole('heading', { name: 'Booking', exact: true })).toBeVisible();
+    await expect(client.getByText(/Terms agreed in the local workspace/)).toBeVisible();
+    await expect(client.getByRole('button', { name: /Fund request in Wallet/i })).toHaveCount(0);
+    await specialist.getByRole('button', { name: 'Refresh proposal' }).click();
+    await expect(specialist.getByRole('heading', { name: 'Agreed terms' })).toBeVisible();
+    await expect(specialist.getByRole('link', { name: 'Revise quote' })).toHaveCount(0);
+  } finally {
+    await Promise.all([clientCtx.close(), specialistCtx.close(), observerCtx.close()]);
+  }
+});
