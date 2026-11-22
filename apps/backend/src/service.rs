@@ -22,7 +22,7 @@ use tokio::{
     time::{self, MissedTickBehavior},
 };
 
-use crate::{database, metrics::Metrics, Role};
+use crate::{booking, chain, database, identity, market, metrics::Metrics, Role};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_CHECK_AGE: Duration = Duration::from_secs(15);
@@ -166,7 +166,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
         last_check: rx,
         metrics: telemetry.clone(),
     };
-    let router = Router::new()
+    let operations = Router::new()
         .route(
             "/livez",
             get(|| async {
@@ -177,8 +177,41 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
         )
         .route("/readyz", get(ready))
         .route("/metrics", get(metrics))
-        .layer(middleware::from_fn_with_state(state.clone(), measure))
-        .with_state(state);
+        .with_state(state.clone());
+    let mut router = operations;
+    if role == Role::Api {
+        let settings = identity::Settings::load()?;
+        let mode = settings.mode();
+        let product = identity::router(pool.clone(), settings.clone())
+            .merge(market::router(pool.clone(), mode))
+            .merge(chain::router()?)
+            .merge(booking::router(pool.clone(), mode))
+            .route(
+                "/api/qualifications/recommendations",
+                get(|| async {
+                    (
+                        [(CONTENT_TYPE, "application/json")],
+                        include_str!(
+                            "../../../services/web3id-verifier/catalog/recommendations.json"
+                        ),
+                    )
+                }),
+            )
+            .layer(middleware::from_fn_with_state(
+                settings,
+                identity::protect_request,
+            ));
+        router = router.merge(product);
+        if let Some(dir) = std::env::var_os("CSH_WEB_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            anyhow::ensure!(
+                dir.join("index.html").is_file(),
+                "CSH_WEB_DIR has no index.html"
+            );
+            router = router.fallback_service(tower_http::services::ServeDir::new(dir));
+        }
+    }
+    let router = router.layer(middleware::from_fn_with_state(state, measure));
     let server = axum::serve(listener, router).with_graceful_shutdown(shutdown_signal()?);
     tracing::info!(service = role.name(), %address, "backend listening");
     tokio::select! {

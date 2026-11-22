@@ -1,4 +1,8 @@
+mod booking;
+mod chain;
 mod database;
+mod identity;
+mod market;
 mod metrics;
 mod service;
 
@@ -50,7 +54,14 @@ async fn entrypoint(role: Role) -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if !args.is_empty() {
         if role == Role::Api && args.len() == 1 && args[0] == "migrate" {
-            return database::migrate().await;
+            let mode = identity::Settings::load()?.mode();
+            database::migrate().await?;
+            if mode == identity::Mode::Local {
+                let pool = database::pool(Role::Api)?;
+                market::seed_local(&pool).await?;
+                pool.close().await;
+            }
+            return Ok(());
         }
         bail!("usage: api [migrate] or worker");
     }

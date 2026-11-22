@@ -1,0 +1,23 @@
+[
+  {
+    "id":"sample-data-quality","owner_id":"local:specialist","owner_name":"Olena Kovalenko",
+    "title":"CSV data quality review","specialty":"Data quality",
+    "description":"Check a CSV for missing values, duplicate records and inconsistent formats. Receive a reproducible validation report and a list of issues to correct before import.",
+    "rate":72000000,
+    "qualifications":[{"title":"Certified Tester Foundation Level","issuer":"ISTQB","url":"https://istqb.org/certifications/certified-tester-foundation-level-ctfl-v4-0/"}]
+  },
+  {
+    "id":"sample-cloud","owner_id":"local:cloud","owner_name":"Daniel Okafor",
+    "title":"AWS architecture readiness review","specialty":"Cloud architecture",
+    "description":"Review a proposed cloud deployment, identify access and cost risks, and receive an annotated architecture diagram with a prioritized checklist.",
+    "rate":95000000,
+    "qualifications":[{"title":"AWS Certified Cloud Practitioner","issuer":"Amazon Web Services","url":"https://aws.amazon.com/certification/certified-cloud-practitioner/"}]
+  },
+  {
+    "id":"sample-platform","owner_id":"local:platform","owner_name":"Sofia Marin",
+    "title":"Kubernetes deployment review","specialty":"Platform engineering",
+    "description":"Review Kubernetes manifests for rollout, resource and recovery issues. Receive annotated findings and concrete recommendations for the next release.",
+    "rate":88000000,
+    "qualifications":[{"title":"Certified Kubernetes Administrator","issuer":"The Linux Foundation and CNCF","url":"https://training.linuxfoundation.org/certification/certified-kubernetes-administrator-cka/"}]
+  }
+]
