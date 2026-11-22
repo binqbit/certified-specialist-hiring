@@ -122,6 +122,7 @@ pub struct Chain {
 /// All chain data used in a verification comes from this one finalized block.
 #[derive(Clone)]
 pub struct Booking {
+    pub marketplace_module: ModuleReference,
     pub block: BlockHash,
     pub time_ms: u64,
     pub config: Config,
@@ -155,7 +156,7 @@ impl Chain {
         })
     }
 
-    async fn finalized_market(&self) -> Result<(ContractClient<()>, BlockHash, u64, Config)> {
+    pub async fn finalized_market(&self) -> Result<(ContractClient<()>, BlockHash, u64, Config)> {
         let mut client = self.client.clone();
         let consensus = client.get_consensus_info().await?;
         ensure!(
@@ -188,6 +189,30 @@ impl Chain {
             "marketplace network mismatch"
         );
         Ok((market, block, time_ms, config))
+    }
+
+    pub async fn request_at(
+        market: &mut ContractClient<()>,
+        block: BlockHash,
+        id: [u8; 32],
+    ) -> Result<Option<Request>> {
+        match market
+            .view::<_, Request, ViewError>("viewRequest", &id, block)
+            .await
+        {
+            Ok(request) => Ok(Some(request)),
+            Err(error) => {
+                let error = booking_lookup_error(error, market.address);
+                if matches!(
+                    error.downcast_ref(),
+                    Some(EligibilityError::BookingNotFound)
+                ) {
+                    Ok(None)
+                } else {
+                    Err(error)
+                }
+            }
+        }
     }
 
     pub async fn profile(
@@ -246,6 +271,8 @@ impl Chain {
             }
         }
         Ok(Portfolio {
+            marketplace: self.marketplace,
+            marketplace_module: self.marketplace_module,
             block: block.bytes,
             genesis: config.network,
             revision,
@@ -293,6 +320,7 @@ impl Chain {
         check_registry(&qualification, &metadata, issuer)?;
         let global = client.get_cryptographic_parameters(block).await?.response;
         Ok(Booking {
+            marketplace_module: self.marketplace_module,
             block,
             time_ms,
             config,

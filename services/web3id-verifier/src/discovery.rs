@@ -1,6 +1,6 @@
 use std::sync::LazyLock;
 
-use concordium_std::AccountAddress;
+use concordium_std::{AccountAddress, ContractAddress, ModuleReference};
 use marketplace::{Digest, QualificationPolicy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -84,6 +84,8 @@ pub enum RegistryEvidence {
 }
 
 pub struct Portfolio {
+    pub marketplace: ContractAddress,
+    pub marketplace_module: ModuleReference,
     pub block: Digest,
     pub genesis: Digest,
     pub revision: Option<u64>,
@@ -116,7 +118,8 @@ impl Portfolio {
             })
         }).collect();
         json!({"account":owner.to_string(),"claimSource":"specialistAccount","genesisHash":genesis,
-            "finalizedBlock":hex::encode(self.block),"profileRevision":self.revision.map(|r|r.to_string()),"claims":claims})
+            "marketplace":{"index":self.marketplace.index.to_string(),"subindex":self.marketplace.subindex.to_string()},
+            "marketplaceModule":self.marketplace_module.to_string(), "finalizedBlock":hex::encode(self.block),"profileRevision":self.revision.map(|r|r.to_string()),"claims":claims})
     }
 }
 

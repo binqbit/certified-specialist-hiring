@@ -233,6 +233,7 @@ fn wallet_proof_funds_a_booking_and_live_cis4_revocation_blocks_the_next_confirm
 }
 
 struct FinalizedNodeFixture {
+    marketplace: concordium_std::ContractAddress,
     id: [u8; 32],
     booking: web3id_verifier::chain::Booking,
     holder: [u8; 32],
@@ -248,6 +249,8 @@ impl web3id_verifier::http::BookingReader for FinalizedNodeFixture {
     ) -> anyhow::Result<web3id_verifier::discovery::Portfolio> {
         use web3id_verifier::discovery::{Listing, Portfolio, RegistryEvidence};
         Ok(Portfolio {
+            marketplace: self.marketplace,
+            marketplace_module: self.booking.marketplace_module,
             block: self.booking.block.bytes,
             genesis: self.booking.config.network,
             revision: Some(1),
@@ -348,11 +351,13 @@ async fn verifier_http_authorizes_once_and_returns_parameters_accepted_by_the_ma
         .unwrap()
         .unwrap();
     let reader = Arc::new(FinalizedNodeFixture {
+        marketplace: fixture.address,
         id,
         holder: fixture.holder.0,
         active: AtomicBool::new(true),
         holder_query_offline: AtomicBool::new(false),
         booking: Booking {
+            marketplace_module: fixture.chain.contracts[&fixture.address].module_reference,
             block: [60; 32].into(),
             time_ms: now,
             config: fixture.config,
@@ -456,6 +461,19 @@ async fn verifier_http_authorizes_once_and_returns_parameters_accepted_by_the_ma
     assert_eq!(
         challenge["termsDigest"],
         hex::encode(reader.booking.request.terms_digest)
+    );
+    assert_eq!(
+        challenge["agreementHash"],
+        hex::encode(terms.agreement_hash)
+    );
+    assert_eq!(challenge["policyId"], hex::encode(terms.qualification));
+    assert_eq!(
+        challenge["marketplaceModule"],
+        reader.booking.marketplace_module.to_string()
+    );
+    assert_eq!(
+        challenge["finalizedBlock"],
+        reader.booking.block.to_string()
     );
     let submission = make_response(&challenge);
     reader.active.store(false, Ordering::SeqCst);

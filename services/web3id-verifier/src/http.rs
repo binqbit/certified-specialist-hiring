@@ -196,6 +196,10 @@ struct ChallengeOutput {
     network: Network,
     genesis_hash: String,
     marketplace: Address,
+    marketplace_module: String,
+    finalized_block: String,
+    agreement_hash: String,
+    policy_id: String,
     registry: Address,
     specialist: String,
     credential_type: String,
@@ -256,6 +260,10 @@ async fn challenge(
         network: app.network,
         genesis_hash: hex::encode(booking.config.network),
         marketplace: app.market.into(),
+        marketplace_module: booking.marketplace_module.to_string(),
+        finalized_block: booking.block.to_string(),
+        agreement_hash: hex::encode(terms.agreement_hash),
+        policy_id: hex::encode(terms.qualification),
         registry: booking.qualification.registry.into(),
         buyer: booking.request.buyer.to_string(),
         work_price: terms.work_price.micro_ccd().to_string(),
@@ -280,6 +288,9 @@ struct PresentationInput {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ConfirmationOutput {
+    marketplace: Address,
+    marketplace_module: String,
+    genesis_hash: String,
     request_id: String,
     terms_digest: String,
     expires_at: u64,
@@ -353,6 +364,9 @@ async fn present(
     };
     let input = sign_confirmation(&app.key, &booking.config, &context, holder);
     Ok(Json(ConfirmationOutput {
+        marketplace: app.market.into(),
+        marketplace_module: booking.marketplace_module.to_string(),
+        genesis_hash: hex::encode(booking.config.network),
         request_id: hex::encode(input.id),
         terms_digest: hex::encode(input.terms_digest),
         expires_at: pending.expires,
