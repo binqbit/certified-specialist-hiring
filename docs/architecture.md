@@ -1,0 +1,48 @@
+# Architecture
+
+The marketplace separates negotiation, credential verification, commitments, and private evidence. Each component answers a different question: what the parties ask for, who qualifies, what both sides commit to, and what they can prove about delivery or a dispute.
+
+## Component relationships
+
+```mermaid
+flowchart LR
+    Client[Client] --> CA[Client agent]
+    Specialist[Specialist] --> SA[Specialist agent]
+    CA --> Terms[Shared proposal and agreement]
+    SA --> Terms
+    Issuer[Credential issuer] --> Cred[Concordium credential registry]
+    Cred --> Verifier[Qualification verification]
+    Verifier --> Terms
+    Verifier --> Contract[Concordium marketplace contract]
+    Cred --> Contract
+    Terms --> Contract
+    Specialist --> Delivery[Private delivery service]
+    Delivery --> Client
+    Delivery --> Contract
+    Terms --> Case[Private case workspace]
+    Delivery --> Case
+    Case --> Panel[Assigned auditors or fallback]
+    Panel --> Contract
+```
+
+Read this diagram as a map of responsibilities, not as a sequence that every booking follows. The client and specialist agents exchange permitted terms. The qualification verifier and registry support the booking check. Delivery goes privately to the client, and the marketplace contract records its verified access receipt. Only a disputed engagement goes to the case workspace and assigned reviewers.
+
+| Component | What it controls | What it does not decide |
+| --- | --- | --- |
+| Client and specialist agents | Each applies its owner's private policies, proposes terms, and escalates when information or authority is missing. | The agents do not set a qualification standard by themselves, or acquire spending or signing authority by seeing a policy. |
+| Issuer and credential verification | The issuer issues or revokes a credential. Verification checks that it belongs to the specialist, comes from an accepted issuer, and covers the required work. | A credential is not a rating, a guarantee of quality, or a payment authorization. |
+| Concordium marketplace contract | Records agreed commitments, checks current credential status at confirmation, allocates capacity, reserves funds, and records which party can withdraw an agreed amount. | The contract does not inspect a work file, read private policies, or decide whether the result is good. |
+| Private delivery | Grants the intended recipient access to the exact version and attests to that access in a receipt. | A receipt is not evidence of a download, approval, or quality. |
+| Private case workspace and independent reviewers | Keeps the agreed materials accessible to assigned reviewers. The agreed panel or fallback decides the case; the contract applies the authorized outcome. | The platform does not vote, and a reviewer cannot inspect an unrelated case. |
+
+## Where information goes
+
+- **Negotiation:** private budgets, internal workload, portfolio material, and draft discussions stay with the authorized parties. Agents share only permitted facts and proposal terms.
+- **Commitment:** the shared record identifies the agreement and rule versions, booking and money states, and fingerprints of anchored material. A fingerprint allows later comparison; it does not publish the document.
+- **Delivery and disputes:** the platform holds the work and evidence privately. The client gets access to the relevant work version. If a dispute opens, assigned reviewers see the relevant materials and compare them with the recorded fingerprints.
+
+## What changes state
+
+A funded request still awaits specialist confirmation. At confirmation the contract checks authority, qualification status, and capacity before it commits the booking; a fresh confirmation can fail even if the specialist qualified during search. Later, proof of access starts review. Explicit acceptance, or an applicable settlement or ruling, determines the funds available for withdrawal. A status label, an agent response, and an actual withdrawal are separate events.
+
+[Concept](concept.md) · [How It Works](how-it-works.md)
