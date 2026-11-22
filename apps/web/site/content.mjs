@@ -1,0 +1,122 @@
+import contact from './contact.json' with { type: 'json' };
+
+export const documents = {
+  'how-it-works': {
+    title: 'How Certified works',
+    intro: 'Find a specialist, check the evidence behind their qualifications and agree a fixed price for the work.',
+    sections: [
+      {
+        id: 'find', title: 'Find a specialist',
+        text: [
+          'Browse published services by specialty, hourly rate or issuer. Each offer describes the work and links to the qualifications the specialist chose to list.',
+          'Open the issuer’s source to see who awarded a qualification and what it covers. The qualification guide suggests programmes to explore. You choose which issuers and qualifications you trust for your brief.',
+        ],
+        links: [['/#/directory', 'Browse specialists'], ['/#/guide', 'Open the qualification guide']],
+      },
+      {
+        id: 'brief', title: 'Share a brief',
+        text: [
+          'Write down the outcome you need, how you will accept it and the deadline. Save a private budget, then choose a specialist. Before you share, the workspace shows exactly which details the specialist will receive.',
+          'The invitation includes a snapshot of the brief, the offer and any required qualification. The budget stays in your workspace.',
+        ],
+      },
+      {
+        id: 'agree', title: 'Review the quote together',
+        text: [
+          'The specialist can propose a fixed price, effort and deadline. Both parties can review the quote history. When you agree, the workspace records the version you accepted. The rate in the directory is a guide to pricing.',
+        ],
+      },
+      {
+        id: 'book', title: 'Book with a wallet',
+        text: [
+          'On a configured Concordium Testnet deployment, the client reviews the work price, separate dispute deposits, auditor panel and deadlines before approving funding in their wallet. A specialist can then present the required Web3 ID proof and approve the confirmation transaction.',
+          'Confirmation reserves the hours and the specialist’s deposit together. The current contract holds escrow after confirmation. Delivery acceptance and payout are not available in this version.',
+          'In a local workspace, the sample accounts let you try the directory and quote flow with synthetic data. Anyone who can open that local workspace can select those accounts. For help with a booking or a listing, email the operator.',
+        ],
+        email: true,
+      },
+    ],
+  },
+  privacy: {
+    title: 'Privacy policy',
+    intro: `${contact.name} operates Certified Specialist Hiring. This policy explains what the service stores, who can see it and what you can change.`,
+    dated: true,
+    sections: [
+      {
+        id: 'directory', title: 'Your public listing',
+        text: [
+          'When you publish an offer, directory visitors can see your account identifier, display name, service description, rate, and the qualification titles, issuers and sources you list. A photo you upload has a public address and appears with your offers. Use a photo you have permission to share.',
+          'The service crops your photo to a 256 × 256 thumbnail, strips the original metadata and stores the thumbnail in its database. Replacing or removing it retires its previous address on this service.',
+        ],
+      },
+      {
+        id: 'workspace', title: 'Briefs, budgets and proposals',
+        text: [
+          'The workspace stores drafts, budgets, invitations, quotes and agreement revisions in PostgreSQL. A saved brief and its budget are private to the client in the application. Sharing a brief gives the selected specialist its scope, acceptance criteria, deadline and selected qualification. Your budget stays private.',
+          'The parties can read their shared proposal and earlier quotes. Editing a listing or brief does not rewrite snapshots already shared. The operator manages the database and its backups. Use synthetic information in a local workspace, where people can switch between sample accounts.',
+        ],
+      },
+      {
+        id: 'wallet', title: 'Wallets, issuers and public records',
+        text: [
+          'To sign in with a wallet, you share your account address and sign a short-lived challenge. The service checks the signature against your public account keys. Your private keys and recovery phrase stay with you.',
+          'If you choose to prove a qualification, your wallet shows the disclosure request. The configured Web3 ID verifier receives the presentation, including the qualification code and the account-binding attributes, and checks it using issuer and chain data. The marketplace checks the registered credential status when confirming the booking.',
+          'Submitting a transaction publishes its parameters and result on Concordium. Account addresses, booking commitments, amounts and credential holder or registry identifiers can be visible and can link activity across bookings. A public blockchain keeps its finalized history.',
+        ],
+      },
+      {
+        id: 'browser', title: 'Cookies and browser storage',
+        text: [
+          'An essential, HTTP-only cookie identifies your signed-in session for up to eight hours. Wallet sign-in also uses a cookie with a five-minute lifetime to bind the challenge to your browser. Signing out revokes the current session.',
+          'During wallet operations your browser can store a pending transaction reference and action details so you can check the result after an interruption. Clearing this site’s browser data removes that recovery information. It cannot cancel a submitted transaction.',
+          'This application does not use advertising cookies, Google Analytics or Google sign-in. Links to issuers and other external services open sites covered by their own privacy policies.',
+        ],
+      },
+      {
+        id: 'control', title: 'Manage your information',
+        text: [
+          'You can edit or unpublish your offers and remove your profile photo in My workspace. Workspace records persist after sign-out. The application has no automatic expiry for briefs, shared proposals or quote history. Database backups can retain earlier copies.',
+          'When you email support, the operator receives your email address and message through Gmail and uses them to handle your request.',
+          'To ask about access, correction or removal of information in this workspace, email the operator and identify the affected listing or record. Keep private documents, wallet keys and recovery phrases out of your initial message.',
+        ],
+        email: true,
+      },
+    ],
+  },
+  terms: {
+    title: 'Terms of use',
+    intro: `${contact.name} provides Certified Specialist Hiring for publishing services, exchanging proposals and preparing bookings. These terms apply when you use the service.`,
+    dated: true,
+    sections: [
+      {
+        id: 'use', title: 'Using the workspace',
+        text: [
+          'Use an account you control and publish material you are entitled to share. Keep descriptions, prices and qualification claims accurate. Do not impersonate another person, publish their private information, or attempt to access another participant’s workspace.',
+          'Local sample accounts are shared identities for trying the service. Keep real client material and personal records out of these accounts.',
+        ],
+      },
+      {
+        id: 'qualifications', title: 'Evaluating qualifications',
+        text: [
+          'A specialist chooses which qualifications to list and supplies their sources. An issuer is responsible for the credential it awards. A client chooses which evidence fits the work and which issuers to trust.',
+          'A successful credential check establishes the requested qualification and its status for that booking. It does not establish the quality of a future deliverable.',
+        ],
+      },
+      {
+        id: 'agreements', title: 'Quotes and agreements',
+        text: [
+          'Clients and specialists define the scope, acceptance criteria, fixed price and deadline in their proposal. Review the latest quote before agreeing. The workspace records the accepted revision, and earlier versions remain available to the parties.',
+          'Agreement in the workspace and funding in a wallet are separate actions. On deployments with booking enabled, read the price, network fees, deposits, review rules and deadlines before you sign. Check the finalized result after an interrupted submission.',
+        ],
+      },
+      {
+        id: 'availability', title: 'Testnet and settlement',
+        text: [
+          'The wallet integration currently targets Concordium Testnet. Use test funds. The contract supports funded requests and booking confirmation. It holds the work price and deposits after confirmation. Delivery acceptance and payout are not available in this version.',
+          'Auditors work under the panel and review rules attached to a booking. A contract verdict and a transfer of funds are separate events. For questions about a particular agreement, start with its recorded terms.',
+        ],
+        email: true,
+      },
+    ],
+  },
+};
