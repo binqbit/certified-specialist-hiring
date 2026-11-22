@@ -28,8 +28,17 @@
 body {
   margin: 0;
   min-width: 280px;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   background: radial-gradient(ellipse 80% 450px at 30% 0, #0d2634, transparent) var(--bg);
 }
+#root {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+#root:empty { display: none; }
 button,
 input,
 textarea,
@@ -171,7 +180,7 @@ svg {
 .app {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  flex: 1;
 }
 .site-header {
   position: relative;
@@ -180,7 +189,6 @@ svg {
   background: var(--chrome);
 }
 .header-inner,
-.footer-inner,
 main {
   width: min(calc(100% - var(--gutter) * 2), 1200px);
   margin-inline: auto;
@@ -288,12 +296,6 @@ main {
   width: 24px;
   height: 24px;
   font-size: 10px;
-}
-.site-footer {
-  border-top: 1px solid var(--line);
-}
-.footer-inner {
-  padding-block: 16px;
 }
 .environment {
   gap: 8px;

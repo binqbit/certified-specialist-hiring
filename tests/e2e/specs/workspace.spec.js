@@ -160,7 +160,7 @@ test('offering a service from the mobile directory resumes after sign-in', async
   await offer.press('Enter');
   await chooseAccount(page, 'Olena Kovalenko');
   await expect(page.getByRole('heading', { name: 'Create an offer' })).toBeVisible();
-  await page.getByRole('link', { name: 'My workspace', exact: true }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'My workspace', exact: true }).click();
   await page.getByRole('link', { name: 'My offers', exact: true }).click();
   await expect(page.getByRole('link', { name: /CSV data quality review/ })).toBeVisible();
   await noHorizontalScroll(page);
@@ -226,7 +226,7 @@ test('specialist and client agree to the same quote and a third account cannot s
     const brief = 'Client import ' + run;
     const nextMonth = new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10);
 
-    await specialist.getByRole('link', { name: 'My workspace', exact: true }).click();
+    await specialist.getByRole('banner').getByRole('link', { name: 'My workspace', exact: true }).click();
     await specialist.getByRole('link', { name: 'My offers', exact: true }).click();
     await specialist.getByRole('link', { name: 'Create offer' }).click();
     await specialist.getByLabel('Service title').fill(service);

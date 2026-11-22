@@ -29,7 +29,7 @@ test('specialist can change a public profile photo and restore the initials', as
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: /Olena Kovalenko/ }).click();
     await expect(page.getByRole('button', { name: 'Olena Kovalenko', exact: true })).toBeVisible();
-    await page.getByRole('link', { name: 'My workspace', exact: true }).click();
+    await page.getByRole('banner').getByRole('link', { name: 'My workspace', exact: true }).click();
     await page.getByRole('link', { name: 'My offers', exact: true }).click();
     const editor = page.getByRole('region', { name: 'Profile photo' });
     const input = editor.getByLabel('Choose profile photo');

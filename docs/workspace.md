@@ -2,6 +2,12 @@
 
 Start the backend stack, then open the specialist directory. Rust serves the React application and JSON API at the same origin. The browser stores the session in an HTTP-only cookie. PostgreSQL holds private briefs, published and draft service offers, invitations and quote revisions. [Start the stack](../README.md#run-the-marketplace-workspace) · [Open the directory](http://127.0.0.1:8080)
 
+## Public information
+
+The Rust API serves the public guide at `/how-it-works/`, the privacy policy at `/privacy/` and the terms of use at `/terms/`. All three pages are readable without signing in or enabling JavaScript. The footer links to the specialist directory, qualification guide and workspace. Its Help section includes a direct email link for product and privacy requests. The privacy policy identifies the operator. Update the operator’s name and email address in [the public contact file](../apps/web/site/contact.json). Review the published notices when the operator, data processing, or booking capabilities change.
+
+Certified uses Concordium for wallet sign-in. If a deployment later adds Google OAuth, configure its verified public domain and matching homepage and privacy URLs in Google’s consent settings. [Google Cloud app verification requirements](https://support.google.com/cloud/answer/13464321?hl=en)
+
 ## Try the local journey
 
 1. In **Specialist directory**, search by service, specialist, issuer or qualification, filter by specialty, or sort by lowest hourly rate. Open **CSV data quality review** to inspect Olena Kovalenko’s service and the source for her listed qualification. Choose **Qualifications** in the main navigation to find recommended programmes and issuer verification resources. On a phone, open the navigation menu to reach it.

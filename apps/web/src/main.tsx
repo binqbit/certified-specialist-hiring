@@ -1,4 +1,5 @@
 import { Fragment, StrictMode, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
@@ -14,6 +15,7 @@ import { AccountDialog, useSession } from './account';
 import { Empty, ErrorBox, go, GoLink, Loading } from './ui';
 import type { Session } from './api';
 
+const environmentSlot = document.getElementById('workspace-environment');
 const workspaceTitles = new Map([
   ['briefs', 'Private briefs'],
   ['proposals', 'Shared proposals'],
@@ -195,15 +197,9 @@ function App() {
         <main ref={contentRef} id="content" tabIndex={-1}>
           <Fragment key={path + '|' + (actor?.id || 'guest')}>{page}</Fragment>
         </main>
-        {environment && (
-          <footer className="site-footer">
-            <div className="footer-inner">
-              <span className="environment">
-                <span className="env-dot" />
-                {environment}
-              </span>
-            </div>
-          </footer>
+        {environment && environmentSlot && createPortal(
+          <span className="environment"><span className="env-dot" />{environment}</span>,
+          environmentSlot,
         )}
       </div>
       {modal && (
