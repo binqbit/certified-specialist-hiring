@@ -1,6 +1,7 @@
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
 use concordium_std::*;
+mod auditors;
 mod capacity;
 mod credential;
 mod types;
@@ -26,7 +27,10 @@ struct State<S: HasStateApi = StateApi> {
 fn init(ctx: &InitContext, builder: &mut StateBuilder) -> Result<State, ContractError> {
     let config: Config = parameter(ctx.parameter_cursor())?;
     ensure!(
-        config.network != [0; 32] && config.scope != [0; 32] && config.verifier.0 != [0; 32],
+        config.network != [0; 32]
+            && config.scope != [0; 32]
+            && config.verifier.0 != [0; 32]
+            && config.auditor_registry != config.registry,
         ContractError::InvalidConfig
     );
     Ok(State {
@@ -73,13 +77,21 @@ fn set_offer(
     logger: &mut Logger,
 ) -> Result<(), ContractError> {
     let specialist = sender(ctx)?;
-    let offer: SetOffer = parameter(ctx.parameter_cursor())?;
-    let offers = &mut host.state_mut().offers;
+    let mut offer: SetOffer = parameter(ctx.parameter_cursor())?;
+    offer.trusted_list = offer.trusted_list.canonical();
     ensure!(
-        offer.revision > offers.get(&specialist).map_or(0, |old| old.revision),
+        offer.revision
+            > host
+                .state()
+                .offers
+                .get(&specialist)
+                .map_or(0, |old| old.revision),
         ContractError::InvalidOffer
     );
-    let _ = offers.insert(specialist, offer);
+    if offer.enabled {
+        auditors::require_list(host, &offer.trusted_list)?;
+    }
+    let _ = host.state_mut().offers.insert(specialist, offer);
     logger.log(&Event::OfferSet {
         specialist,
         revision: offer.revision,
@@ -110,6 +122,7 @@ fn submit_request(
         id,
         salt,
         mut terms,
+        panel,
     } = parameter(ctx.parameter_cursor())?;
     terms.specialist = canonical(terms.specialist);
     let mut identifier = Vec::from(&b"CSH:request:v1"[..]);
@@ -156,8 +169,15 @@ fn submit_request(
                 .ok_or(ContractError::ArithmeticOverflow)?,
         ContractError::WrongAmount
     );
+    ensure!(
+        panel.list.canonical() == offer.trusted_list,
+        ContractError::InvalidPanel
+    );
     capacity::plan(host.state(), &terms, now, &[])?;
-    let terms_digest = crypto.hash_sha2_256(&to_bytes(&(buyer, terms))).0;
+    let panel = auditors::booking_quote(host, crypto, buyer, &terms, &panel)?;
+    let mut encoded_terms = Vec::from(&b"CSH:terms:v2"[..]);
+    encoded_terms.extend(to_bytes(&(buyer, terms)));
+    let terms_digest = crypto.hash_sha2_256(&encoded_terms).0;
     let reserves = Reserves {
         work: terms.work_price,
         buyer: terms.buyer_deposit,
@@ -170,6 +190,7 @@ fn submit_request(
         status: RequestStatus::Pending,
         reserves,
         allocations: Vec::new(),
+        panel,
     };
     let _ = host.state_mut().requests.insert(id, request);
     logger.log(&Event::RequestSubmitted {

@@ -1,0 +1,71 @@
+use super::*;
+
+fn registry_view<T: Serial, R: Deserial>(
+    host: &Host<State>,
+    entrypoint: EntrypointName,
+    input: &T,
+) -> Result<R, ContractError> {
+    let config = &host.state().config;
+    let unavailable = ContractError::AuditorRegistryUnavailable;
+    let module = host
+        .contract_module_reference(config.auditor_registry)
+        .map_err(|_| unavailable)?;
+    ensure!(module == config.auditor_registry_module, unavailable);
+    let mut response = host
+        .invoke_contract_read_only(&config.auditor_registry, input, entrypoint, Amount::zero())
+        .map_err(|err| match err {
+            CallContractError::LogicReject { .. } => ContractError::InvalidPanel,
+            _ => unavailable,
+        })?
+        .ok_or(unavailable)?;
+    let value = response.get().map_err(|_| unavailable)?;
+    ensure!(
+        response.read(&mut [0]).map_err(|_| unavailable)? == 0,
+        unavailable
+    );
+    Ok(value)
+}
+
+pub(super) fn require_list(host: &Host<State>, list: &ListRef) -> Result<(), ContractError> {
+    let exists: bool = registry_view(host, EntrypointName::new_unchecked("hasList"), list)?;
+    ensure!(exists, ContractError::InvalidOffer);
+    Ok(())
+}
+
+pub(super) fn booking_quote(
+    host: &Host<State>,
+    crypto: &CryptoPrimitives,
+    buyer: AccountAddress,
+    terms: &Terms,
+    selection: &PanelSelection,
+) -> Result<PanelQuote, ContractError> {
+    let quote: PanelQuote =
+        registry_view(host, EntrypointName::new_unchecked("quotePanel"), selection)?;
+    for auditor in quote
+        .members
+        .iter()
+        .chain(core::iter::once(&quote.fallback))
+    {
+        ensure!(
+            auditor.account != buyer && auditor.account != terms.specialist,
+            ContractError::InvalidPanel
+        );
+    }
+    let config = &host.state().config;
+    let mut encoded_quote = Vec::from(&b"CSH:panel:v1"[..]);
+    encoded_quote.extend(to_bytes(&(
+        config.auditor_registry,
+        config.auditor_registry_module,
+        &quote,
+    )));
+    ensure!(
+        crypto.hash_sha2_256(&encoded_quote).0 == terms.panel_digest,
+        ContractError::PanelQuoteChanged
+    );
+    ensure!(
+        terms.buyer_deposit >= quote.arbitration_budget
+            && terms.specialist_deposit >= quote.arbitration_budget,
+        ContractError::InsufficientDisputeDeposit
+    );
+    Ok(quote)
+}

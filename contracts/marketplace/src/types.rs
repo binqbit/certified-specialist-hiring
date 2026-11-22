@@ -1,3 +1,6 @@
+pub use auditor_interface::{
+    AuditorQuote, FeeSchedule, ListKey, ListRef, PanelQuote, PanelSelection,
+};
 use concordium_std::*;
 
 pub type Digest = [u8; 32];
@@ -9,12 +12,15 @@ pub struct Config {
     pub registry_module: ModuleReference,
     pub scope: Digest,
     pub verifier: PublicKeyEd25519,
+    pub auditor_registry: ContractAddress,
+    pub auditor_registry_module: ModuleReference,
 }
 
 #[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SetOffer {
     pub revision: u64,
     pub enabled: bool,
+    pub trusted_list: ListRef,
 }
 
 #[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,13 +59,15 @@ pub struct Terms {
     pub work_price: Amount,
     pub buyer_deposit: Amount,
     pub specialist_deposit: Amount,
+    pub panel_digest: Digest,
 }
 
-#[derive(Serialize, SchemaType, Clone, Copy, Debug)]
+#[derive(Serialize, SchemaType, Clone, Debug)]
 pub struct SubmitRequest {
     pub id: Digest,
     pub salt: Digest,
     pub terms: Terms,
+    pub panel: PanelSelection,
 }
 
 #[derive(Serialize, SchemaType, Clone, Copy, Debug)]
@@ -114,6 +122,7 @@ pub struct Request {
     pub status: RequestStatus,
     pub reserves: Reserves,
     pub allocations: Vec<Allocation>,
+    pub panel: PanelQuote,
 }
 
 /// V1 events. Append future variants to preserve these wire tags.
@@ -177,4 +186,8 @@ pub enum ContractError {
     TransferFailed,
     #[from(LogError)]
     LogFailed,
+    AuditorRegistryUnavailable,
+    InvalidPanel,
+    PanelQuoteChanged,
+    InsufficientDisputeDeposit,
 }

@@ -7,7 +7,7 @@ pub fn attestation_message(
     terms_digest: Digest,
     proof: &Attestation,
 ) -> Vec<u8> {
-    let mut bytes = Vec::from(&b"CSH:confirmRequest:v1"[..]);
+    let mut bytes = Vec::from(&b"CSH:confirmRequest:v2"[..]);
     bytes.extend_from_slice(&config.network);
     bytes.extend(to_bytes(&contract));
     bytes.extend(to_bytes(&config.registry));

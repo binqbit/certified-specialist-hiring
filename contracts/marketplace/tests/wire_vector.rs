@@ -3,7 +3,7 @@ use concordium_std::{
     Timestamp,
 };
 use ed25519_dalek::{Signature, VerifyingKey};
-use marketplace::{attestation_message, Attestation, Config, Terms};
+use marketplace::{attestation_message, Attestation, Config, PanelQuote, Terms};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 #[test]
 fn signed_confirmation_wire_format_matches_published_vector() {
     let v: Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/confirmation-v1.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tests/fixtures/confirmation-v2.json")).unwrap();
     let bytes = |key: &str| hex::decode(v[key].as_str().unwrap()).unwrap();
     let word = |key| <[u8; 32]>::try_from(bytes(key)).unwrap();
     let address = |key: &str| ContractAddress {
@@ -29,7 +29,25 @@ fn signed_confirmation_wire_format_matches_published_vector() {
     assert_eq!(terms.work_price.micro_ccd(), 320_000);
     assert_eq!(terms.buyer_deposit.micro_ccd(), 30_000);
     assert_eq!(terms.specialist_deposit.micro_ccd(), 40_000);
-    let digest = Sha256::digest(to_bytes(&(buyer, terms)));
+    let quote: PanelQuote = from_bytes(&bytes("panel_quote_abi")).unwrap();
+    assert_eq!(to_bytes(&quote), bytes("panel_quote_abi"));
+    assert_eq!(quote.members.len(), 2);
+    assert_eq!(quote.threshold, 2);
+    assert_eq!(quote.first_round_fee.micro_ccd(), 1_300);
+    assert_eq!(quote.repeat_round_fee.micro_ccd(), 650);
+    assert_eq!(quote.arbitration_budget.micro_ccd(), 2_750);
+    let panel_digest = Sha256::new()
+        .chain_update(b"CSH:panel:v1")
+        .chain_update(to_bytes(&address("auditor_registry")))
+        .chain_update(word("auditor_registry_module"))
+        .chain_update(to_bytes(&quote))
+        .finalize();
+    assert_eq!(panel_digest.as_slice(), word("panel_digest"));
+    assert_eq!(terms.panel_digest, word("panel_digest"));
+    let digest = Sha256::new()
+        .chain_update(b"CSH:terms:v2")
+        .chain_update(to_bytes(&(buyer, terms)))
+        .finalize();
     assert_eq!(digest.as_slice(), word("terms_digest"));
     let id = Sha256::new()
         .chain_update(b"CSH:request:v1")
@@ -42,6 +60,8 @@ fn signed_confirmation_wire_format_matches_published_vector() {
         network: word("network"),
         registry: address("registry"),
         registry_module: [0; 32].into(),
+        auditor_registry: address("auditor_registry"),
+        auditor_registry_module: word("auditor_registry_module").into(),
         scope: word("scope"),
         verifier: PublicKeyEd25519(word("verifier")),
     };

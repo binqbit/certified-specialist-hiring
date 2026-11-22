@@ -1,7 +1,9 @@
 mod common;
 
 use common::*;
-use concordium_smart_contract_testing::{Amount, ContractAddress, Duration};
+use concordium_smart_contract_testing::{
+    Account, AccountAddress, Amount, ContractAddress, Duration,
+};
 use concordium_std::PublicKeyEd25519;
 use ed25519_dalek::SigningKey;
 use marketplace::*;
@@ -502,6 +504,7 @@ fn closing_an_offer_stops_new_requests_and_preserves_pending_terms() {
                 &SetOffer {
                     revision: 1,
                     enabled: true,
+                    trusted_list: LIST,
                 },
             )
             .unwrap_err(),
@@ -513,7 +516,8 @@ fn closing_an_offer_stops_new_requests_and_preserves_pending_terms() {
             .unwrap(),
         Some(SetOffer {
             revision: 2,
-            enabled: false
+            enabled: false,
+            trusted_list: LIST,
         })
     );
     assert_eq!(fixture.request(id).terms, terms);
@@ -561,6 +565,296 @@ fn calendar_days_cannot_overlap_across_an_unpublished_date() {
     assert_eq!(fixture.day(FIRST_DAY).free_minutes, 60);
     fixture.set_day(FIRST_DAY + 2, 60);
     assert_eq!(fixture.day(FIRST_DAY + 2).free_minutes, 60);
+}
+
+#[test]
+fn submitted_fee_quote_survives_new_rates_list_revisions_and_offer_changes() {
+    let mut fixture = Fixture::new();
+    fixture.set_day(FIRST_DAY, 120);
+    let terms = fixture.terms(FIRST_DAY, 60);
+    let mut input = fixture.request_params(BUYER, 1, terms);
+    let original = fixture.quote(&input.panel);
+    let id = fixture.submit(BUYER, 2, terms);
+    let approval = fixture.confirm_params(id, 1);
+
+    input.panel.threshold = 2;
+    assert_submit_rejected(&mut fixture, &input, ContractError::InvalidPanel);
+    input.panel.threshold = 1;
+    fixture.set_auditor(AUDITOR, 2, [850, 550, 1_400]);
+    fixture.set_auditor(FALLBACK, 2, [1_100, 650, 1_300]);
+    assert_ne!(terms.panel_digest, fixture.quote_digest(&input.panel));
+    assert_submit_rejected(&mut fixture, &input, ContractError::PanelQuoteChanged);
+
+    let new_list = ListRef {
+        revision: 2,
+        ..LIST
+    };
+    fixture.set_auditor(OTHER_BUYER, 1, [300, 200, 900]);
+    fixture.publish_list(new_list, vec![AUDITOR, FALLBACK, OTHER_BUYER]);
+    fixture
+        .call(
+            SPECIALIST,
+            "setOffer",
+            Amount::zero(),
+            &SetOffer {
+                revision: 2,
+                enabled: true,
+                trusted_list: new_list,
+            },
+        )
+        .unwrap();
+
+    input.terms.offer_revision = 2;
+    input.terms.panel_digest = fixture.quote_digest(&input.panel);
+    assert_submit_rejected(&mut fixture, &input, ContractError::InvalidPanel);
+    input.panel.list = new_list;
+    input.panel.members.push(OTHER_BUYER);
+    input.panel.threshold = 2;
+    input.terms.panel_digest = fixture.quote_digest(&input.panel);
+    fixture
+        .call(BUYER, "submitRequest", INITIAL_PAYMENT, &input)
+        .unwrap();
+    let newer = fixture.request(input.id);
+    assert_eq!(newer.panel, fixture.quote(&input.panel));
+    assert_eq!(newer.panel.threshold, 2);
+    assert_eq!(newer.panel.first_round_fee, Amount::from_micro_ccd(1_150));
+    assert_eq!(newer.panel.repeat_round_fee, Amount::from_micro_ccd(750));
+    assert_eq!(
+        newer.panel.arbitration_budget,
+        Amount::from_micro_ccd(3_200)
+    );
+    assert_ne!(newer.terms_digest, approval.terms_digest);
+    let mut substituted = approval.clone();
+    substituted.terms_digest = newer.terms_digest;
+    assert_confirm_rejected(&mut fixture, &substituted, ContractError::TermsMismatch);
+
+    fixture.confirm(&approval);
+    assert_eq!(fixture.request(id).panel, original);
+    assert_eq!(fixture.request(id).terms, terms);
+    assert_eq!(
+        original.members[0].fees.first_round,
+        Amount::from_micro_ccd(700)
+    );
+    assert_eq!(
+        original.fallback.fees.fallback,
+        Amount::from_micro_ccd(1_200)
+    );
+}
+
+#[test]
+fn full_size_panel_survives_booking_confirmation_and_request_view() {
+    let mut fixture = Fixture::new();
+    fixture.set_day(FIRST_DAY, 60);
+    let mut input = fixture.request_params(BUYER, 1, fixture.terms(FIRST_DAY, 60));
+    let mut members = Vec::new();
+    for tag in 40..72 {
+        let account = AccountAddress([tag; 32]).get_alias_unchecked(0);
+        fixture
+            .chain
+            .create_account(Account::new(account, Amount::from_ccd(100)));
+        fixture.set_auditor(account, 1, [160, 70, 400]);
+        members.push(account);
+    }
+    let list = ListRef {
+        revision: 2,
+        ..LIST
+    };
+    let mut listed = members.clone();
+    listed.push(FALLBACK);
+    fixture.publish_list(list, listed);
+    fixture
+        .call(
+            SPECIALIST,
+            "setOffer",
+            Amount::zero(),
+            &SetOffer {
+                trusted_list: list,
+                revision: 2,
+                enabled: true,
+            },
+        )
+        .unwrap();
+
+    input.panel = PanelSelection {
+        list,
+        members: members.clone(),
+        threshold: 24,
+        fallback: FALLBACK,
+    };
+    input.terms.offer_revision = 2;
+    input.terms.panel_digest = fixture.quote_digest(&input.panel);
+    fixture
+        .call(BUYER, "submitRequest", INITIAL_PAYMENT, &input)
+        .unwrap();
+    let pending = fixture.request(input.id);
+    assert_eq!(pending.panel, fixture.quote(&input.panel));
+
+    let proof = fixture.confirm_params(input.id, 1);
+    fixture.confirm(&proof);
+    let booked = fixture.request(input.id);
+    assert_eq!(booked.status, RequestStatus::Confirmed);
+    assert_eq!(booked.panel, pending.panel);
+    assert_eq!(booked.panel.members.len(), 32);
+    assert_eq!(booked.panel.threshold, 24);
+    assert_eq!(booked.panel.list, list);
+    assert_eq!(booked.panel.fallback.account, FALLBACK);
+    for (seat, account) in booked.panel.members.iter().zip(members) {
+        assert_eq!(seat.account, account);
+        assert_eq!(seat.revision, 1);
+        assert_eq!(seat.terms_hash, [account.0[0]; 32]);
+    }
+    assert_eq!(
+        booked.panel.first_round_fee,
+        Amount::from_micro_ccd(32 * 160)
+    );
+    assert_eq!(
+        booked.panel.repeat_round_fee,
+        Amount::from_micro_ccd(32 * 70)
+    );
+    assert_eq!(
+        booked.panel.arbitration_budget,
+        Amount::from_micro_ccd(32 * (160 + 70) + 1_200)
+    );
+}
+
+#[test]
+fn offers_pin_publisher_and_revision_and_parties_cannot_adjudicate_their_booking() {
+    let mut fixture = Fixture::new();
+    fixture.set_day(FIRST_DAY, 60);
+    let untrusted = ListRef {
+        key: ListKey {
+            publisher: OTHER_BUYER,
+            ..LIST.key
+        },
+        ..LIST
+    };
+    fixture.publish_list(untrusted, vec![AUDITOR, FALLBACK]);
+    let mut input = fixture.request_params(BUYER, 1, fixture.terms(FIRST_DAY, 60));
+    input.panel.list = untrusted;
+    input.terms.panel_digest = fixture.quote_digest(&input.panel);
+    assert_submit_rejected(&mut fixture, &input, ContractError::InvalidPanel);
+
+    let next = ListRef {
+        revision: 2,
+        ..LIST
+    };
+    let offer = SetOffer {
+        revision: 2,
+        enabled: true,
+        trusted_list: next,
+    };
+    assert_rejected(
+        fixture
+            .call(SPECIALIST, "setOffer", Amount::zero(), &offer)
+            .unwrap_err(),
+        ContractError::InvalidOffer,
+    );
+    fixture.set_auditor(BUYER, 1, [100, 70, 150]);
+    fixture.set_auditor(SPECIALIST, 1, [200, 60, 140]);
+    fixture.publish_list(next, vec![AUDITOR, FALLBACK, BUYER, SPECIALIST]);
+    fixture
+        .call(SPECIALIST, "setOffer", Amount::zero(), &offer)
+        .unwrap();
+    input.terms.offer_revision = 2;
+    input.panel.list = next;
+    for (member, fallback) in [
+        (BUYER.get_alias_unchecked(12), FALLBACK),
+        (SPECIALIST.get_alias_unchecked(24), FALLBACK),
+        (AUDITOR, BUYER.get_alias_unchecked(8)),
+        (AUDITOR, SPECIALIST.get_alias_unchecked(16)),
+    ] {
+        input.panel.members = vec![member];
+        input.panel.fallback = fallback;
+        input.terms.panel_digest = fixture.quote_digest(&input.panel);
+        assert_submit_rejected(&mut fixture, &input, ContractError::InvalidPanel);
+    }
+}
+
+#[test]
+fn marketplace_requires_the_pinned_auditor_registry_for_a_trusted_offer() {
+    let mut fixture = Fixture::new();
+    let config = Config {
+        auditor_registry_module: [0xf1; 32].into(),
+        ..fixture.config
+    };
+    let market_module = fixture.chain.contracts[&fixture.address].module_reference;
+    fixture.address = init_instance(
+        &mut fixture.chain,
+        market_module,
+        "init_marketplace",
+        &config,
+    );
+    let offer = SetOffer {
+        revision: 1,
+        enabled: true,
+        trusted_list: LIST,
+    };
+    assert_rejected(
+        fixture
+            .call(SPECIALIST, "setOffer", Amount::zero(), &offer)
+            .unwrap_err(),
+        ContractError::AuditorRegistryUnavailable,
+    );
+    assert_eq!(
+        fixture
+            .view::<Option<SetOffer>>("viewOffer", &SPECIALIST)
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn each_deposit_must_fund_the_agreed_auditor_cost_independently() {
+    let mut fixture = Fixture::new();
+    fixture.set_day(FIRST_DAY, 60);
+    let mut input = fixture.request_params(BUYER, 1, fixture.terms(FIRST_DAY, 60));
+    let exact = Amount::from_micro_ccd(700 + 400 + 1_200);
+    let one_short = exact - Amount::from_micro_ccd(1);
+    for (buyer_deposit, specialist_deposit) in [
+        (one_short, SPECIALIST_DEPOSIT),
+        (BUYER_DEPOSIT, one_short),
+        (BUYER_DEPOSIT, Amount::zero()),
+    ] {
+        input.terms.buyer_deposit = buyer_deposit;
+        input.terms.specialist_deposit = specialist_deposit;
+        assert_submit_rejected(
+            &mut fixture,
+            &input,
+            ContractError::InsufficientDisputeDeposit,
+        );
+    }
+    input.terms.buyer_deposit = exact;
+    input.terms.specialist_deposit = exact;
+    fixture
+        .call(BUYER, "submitRequest", WORK + exact, &input)
+        .unwrap();
+    let confirmation = fixture.confirm_params(input.id, 1);
+    fixture
+        .call(SPECIALIST, "confirmRequest", exact, &confirmation)
+        .unwrap();
+    assert_eq!(fixture.request(input.id).panel.arbitration_budget, exact);
+    assert_eq!(fixture.balance(), WORK + exact + exact);
+}
+
+fn assert_submit_rejected(fixture: &mut Fixture, input: &SubmitRequest, expected: ContractError) {
+    let balance = fixture.balance();
+    let buyer_before = fixture.account_balance(BUYER);
+    let payment = input.terms.work_price + input.terms.buyer_deposit;
+    let error = fixture
+        .call(BUYER, "submitRequest", payment, input)
+        .unwrap_err();
+    assert_eq!(
+        fixture.account_balance(BUYER),
+        buyer_before - error.transaction_fee
+    );
+    assert_rejected(error, expected);
+    assert_eq!(fixture.balance(), balance);
+    assert_rejected(
+        fixture
+            .view::<Request>("viewRequest", &input.id)
+            .unwrap_err(),
+        ContractError::RequestNotFound,
+    );
 }
 
 fn holder(seed_byte: u8) -> PublicKeyEd25519 {

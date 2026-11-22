@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use auditor_interface::{
+    AuditorTerms, FeeSchedule, ListKey, ListRef, PanelQuote, PanelSelection, PublishList,
+};
 use concordium_smart_contract_testing::*;
-use concordium_std::{Deserial, PublicKeyEd25519, Serial, Serialize, SignatureEd25519};
+use concordium_std::{to_bytes, Deserial, PublicKeyEd25519, Serial, Serialize, SignatureEd25519};
 use ed25519_dalek::{Signer as _, SigningKey};
 use marketplace::*;
 use sha2::{Digest as _, Sha256};
@@ -10,6 +13,15 @@ pub const ISSUER: AccountAddress = AccountAddress([1; 32]).get_alias_unchecked(0
 pub const BUYER: AccountAddress = AccountAddress([2; 32]).get_alias_unchecked(0);
 pub const SPECIALIST: AccountAddress = AccountAddress([3; 32]).get_alias_unchecked(0);
 pub const OTHER_BUYER: AccountAddress = AccountAddress([4; 32]).get_alias_unchecked(0);
+pub const AUDITOR: AccountAddress = AccountAddress([5; 32]).get_alias_unchecked(0);
+pub const FALLBACK: AccountAddress = AccountAddress([6; 32]).get_alias_unchecked(0);
+pub const LIST: ListRef = ListRef {
+    key: ListKey {
+        publisher: ISSUER,
+        id: 1,
+    },
+    revision: 1,
+};
 pub const FIRST_DAY: u32 = 20_000;
 pub const DAY_MS: u64 = 86_400_000;
 pub const WORK: Amount = Amount::from_micro_ccd(320_000);
@@ -53,14 +65,22 @@ fn initialize(
             module_load_v1(module).expect("load V1 Wasm module"),
         )
         .expect("deploy Wasm module");
+    init_instance(chain, deployed.module_reference, name, input)
+}
 
+pub fn init_instance(
+    chain: &mut Chain,
+    module: ModuleReference,
+    name: &str,
+    input: &impl Serial,
+) -> ContractAddress {
     chain
         .contract_init(
             TX_SIGNER,
             ISSUER,
             energy(),
             InitContractPayload {
-                mod_ref: deployed.module_reference,
+                mod_ref: module,
                 init_name: OwnedContractName::new(name.into()).expect("init name"),
                 param: OwnedParameter::from_serial(input).expect("init parameter"),
                 amount: Amount::zero(),
@@ -144,7 +164,7 @@ impl Fixture {
 
     pub fn with_registry_module(expected_registry_module: Option<ModuleReference>) -> Self {
         let mut chain = Chain::new_with_time(start_of(FIRST_DAY));
-        for account in [ISSUER, BUYER, SPECIALIST, OTHER_BUYER] {
+        for account in [ISSUER, BUYER, SPECIALIST, OTHER_BUYER, AUDITOR, FALLBACK] {
             chain.create_account(Account::new(account, Amount::from_ccd(100)));
         }
 
@@ -164,12 +184,20 @@ impl Fixture {
                 revocation_keys: vec![],
             },
         );
+        let auditors = initialize(
+            &mut chain,
+            repo.join("target/concordium/auditor-registry.wasm.v1"),
+            "init_auditor_registry",
+            &(),
+        );
         let verifier = SigningKey::from_bytes(&[9; 32]);
         let config = Config {
             network: [8; 32],
             registry,
             registry_module: expected_registry_module
                 .unwrap_or(chain.contracts[&registry].module_reference),
+            auditor_registry: auditors,
+            auditor_registry_module: chain.contracts[&auditors].module_reference,
             scope: [7; 32],
             verifier: PublicKeyEd25519(verifier.verifying_key().to_bytes()),
         };
@@ -187,8 +215,97 @@ impl Fixture {
             verifier,
         };
         fixture.register(holder, start_of(FIRST_DAY), None);
+        fixture.set_auditor(AUDITOR, 1, [700, 400, 1_000]);
+        fixture.set_auditor(FALLBACK, 1, [900, 500, 1_200]);
+        fixture.publish_list(LIST, vec![AUDITOR, FALLBACK]);
         fixture.set_offer(1, true);
         fixture
+    }
+
+    pub fn registry_call(&mut self, actor: AccountAddress, endpoint: &str, value: &impl Serial) {
+        self.chain
+            .contract_update(
+                TX_SIGNER,
+                actor,
+                Address::Account(actor),
+                energy(),
+                payload(
+                    self.config.auditor_registry,
+                    &format!("auditor_registry.{endpoint}"),
+                    Amount::zero(),
+                    value,
+                ),
+            )
+            .expect("update the auditor registry");
+    }
+
+    pub fn set_auditor(&mut self, account: AccountAddress, revision: u64, rates: [u64; 3]) {
+        self.registry_call(
+            account,
+            "setAuditor",
+            &AuditorTerms {
+                revision,
+                fees: FeeSchedule {
+                    first_round: Amount::from_micro_ccd(rates[0]),
+                    repeat_round: Amount::from_micro_ccd(rates[1]),
+                    fallback: Amount::from_micro_ccd(rates[2]),
+                },
+                terms_hash: [account.0[0]; 32],
+                active: true,
+            },
+        );
+    }
+
+    pub fn publish_list(&mut self, list: ListRef, members: Vec<AccountAddress>) {
+        self.registry_call(
+            list.key.publisher,
+            "publishList",
+            &PublishList {
+                id: list.key.id,
+                revision: list.revision,
+                name: "Technical reviewers".to_owned(),
+                members,
+            },
+        );
+    }
+
+    pub fn selection(&self) -> PanelSelection {
+        PanelSelection {
+            list: LIST,
+            members: vec![AUDITOR],
+            threshold: 1,
+            fallback: FALLBACK,
+        }
+    }
+
+    pub fn quote(&self, selection: &PanelSelection) -> PanelQuote {
+        self.chain
+            .contract_invoke(
+                BUYER,
+                Address::Account(BUYER),
+                energy(),
+                payload(
+                    self.config.auditor_registry,
+                    "auditor_registry.quotePanel",
+                    Amount::zero(),
+                    selection,
+                ),
+            )
+            .expect("quote available panel")
+            .parse_return_value()
+            .expect("decode panel quote")
+    }
+
+    pub fn quote_digest(&self, selection: &PanelSelection) -> Digest {
+        Sha256::new()
+            .chain_update(b"CSH:panel:v1")
+            .chain_update(to_bytes(&(
+                self.config.auditor_registry,
+                self.config.auditor_registry_module,
+                self.quote(selection),
+            )))
+            .finalize()
+            .into()
     }
 
     pub fn call(
@@ -267,7 +384,11 @@ impl Fixture {
             SPECIALIST,
             "setOffer",
             Amount::zero(),
-            &SetOffer { revision, enabled },
+            &SetOffer {
+                revision,
+                enabled,
+                trusted_list: LIST,
+            },
         )
         .expect("publish offer");
     }
@@ -305,6 +426,7 @@ impl Fixture {
             work_price: WORK,
             buyer_deposit: BUYER_DEPOSIT,
             specialist_deposit: SPECIALIST_DEPOSIT,
+            panel_digest: self.quote_digest(&self.selection()),
         }
     }
 
@@ -321,7 +443,12 @@ impl Fixture {
             .chain_update(salt)
             .finalize()
             .into();
-        SubmitRequest { id, salt, terms }
+        SubmitRequest {
+            id,
+            salt,
+            terms,
+            panel: self.selection(),
+        }
     }
 
     pub fn submit(&mut self, buyer: AccountAddress, salt: u8, terms: Terms) -> [u8; 32] {
@@ -330,6 +457,18 @@ impl Fixture {
             .call(buyer, "submitRequest", INITIAL_PAYMENT, &input)
             .expect("submit pending request");
         let stored = self.request(input.id);
+        let expected_terms: Digest = Sha256::new()
+            .chain_update(b"CSH:terms:v2")
+            .chain_update(to_bytes(&(
+                buyer.get_alias_unchecked(0),
+                Terms {
+                    specialist: terms.specialist.get_alias_unchecked(0),
+                    ..terms
+                },
+            )))
+            .finalize()
+            .into();
+        assert_eq!(stored.terms_digest, expected_terms);
 
         let expected = Event::RequestSubmitted {
             id: input.id,
