@@ -16,6 +16,29 @@ async function noHorizontalScroll(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 }
 
+test('selected directory filters remain legible across compact layouts', async ({ page }) => {
+  await page.goto('/');
+  const specialty = page.getByRole('combobox', { name: 'Specialty', exact: true });
+  const sort = page.getByRole('combobox', { name: 'Sort services' });
+  await specialty.selectOption('Platform engineering');
+  await sort.selectOption('rate');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [280, 320, 361, 390, 431, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await noHorizontalScroll(page);
+    for (const field of [specialty, sort]) {
+      const fits = await field.evaluate((select) => {
+        const style = getComputedStyle(select);
+        const context = document.createElement('canvas').getContext('2d');
+        context.font = style.font;
+        const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return context.measureText(select.selectedOptions[0].text).width <= available;
+      });
+      expect(fits, `Selected option should fit at ${width}px`).toBe(true);
+    }
+  }
+});
+
 test('directory search, issuer sources and qualification guide are usable on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
