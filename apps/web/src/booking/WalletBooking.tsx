@@ -1,0 +1,479 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { api, message } from '../api';
+import type { Actor, Proposal } from '../api';
+import { ErrorBox, Field } from '../ui';
+import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
+import type { Booking, Prepared, Review } from './model';
+import { checkAgreement } from './agreement';
+import { confirmFunded, finalized, prove, submit } from './transaction';
+
+function ReviewTerms({ r }: { r: Review }) {
+  const money = (label: string, n: string) => (
+    <div className="subtle-row">
+      <span>{label}</span>
+      <strong>{formatCCD(n)}</strong>
+    </div>
+  );
+  return (
+    <div className="stack compact">
+      {money('Work price', r.workPrice)}
+      {money('Client dispute deposit', r.buyerDeposit)}
+      {money('Specialist dispute deposit', r.specialistDeposit)}
+      {money('Client funds at submission', r.amount)}
+      <p>
+        Network fees are shown separately in Wallet. Confirmation reserves{' '}
+        {r.minutes} minutes and the specialist deposit.
+      </p>
+      <details>
+        <summary>Panel, fees and dispute policy</summary>
+        <p>
+          {r.panel.threshold} of {r.panel.members.length} votes required. First
+          round {formatCCD(r.panel.first)}, repeat {formatCCD(r.panel.repeat)},
+          fallback {formatCCD(r.panel.fallback.fallback)}.
+        </p>
+        <ul>
+          {r.panel.members.map((m) => (
+            <li key={m.account}>
+              {m.account} · {formatCCD(m.first)} / {formatCCD(m.repeat)}
+            </li>
+          ))}
+        </ul>
+        <p>Fallback · {r.panel.fallback.account}</p>
+        <p className="prose">{r.policy}</p>
+        <p>
+          Response, first round, repeat round, fallback (hours) ·{' '}
+          {r.windowsHours.join(' / ')}
+        </p>
+      </details>
+      <details>
+        <summary>Request and qualification details</summary>
+        <p>Request · {r.requestId}</p>
+        <p>Policy ID · {r.policyId}</p>
+        <p>Agreement · {r.agreementHash}</p>
+        <p>
+          Expires {r.expiresAt}. Delivery by {r.deadline}.
+        </p>
+      </details>
+    </div>
+  );
+}
+
+function FundingForm({
+  s,
+  prepare,
+  busy,
+}: {
+  s: Booking;
+  prepare: (v: unknown) => Promise<void>;
+  busy: boolean;
+}) {
+  const [error, setError] = useState('');
+  const list = s.list!;
+  if (list.members.length < 2)
+    return (
+      <p>
+        The trusted list needs a panel member and a separate fallback who are
+        independent of both parties.
+      </p>
+    );
+  async function preview(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setError('');
+    const amount = (name: string) => {
+      const raw = String(f.get(name)).trim();
+      if (!/^\d+(\.\d{1,6})?$/.test(raw))
+        throw Error(
+          'Use a nonnegative CCD amount with at most six decimal places.',
+        );
+      const [whole, part = ''] = raw.split('.');
+      return (
+        BigInt(whole) * 1000000n +
+        BigInt(part.padEnd(6, '0'))
+      ).toString();
+    };
+    try {
+      await prepare({
+        members: f.getAll('member'),
+        threshold: Number(f.get('threshold')),
+        fallback: f.get('fallback'),
+        policy: f.get('policy'),
+        windowsHours: [
+          'Response',
+          'First round',
+          'Repeat round',
+          'Fallback',
+        ].map((k) => Number(f.get(k))),
+        buyerCompensation: amount('client'),
+        specialistCompensation: amount('specialist'),
+      });
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+  return (
+    <form className="fields" onSubmit={preview}>
+      <p>
+        Qualification · {s.qualification?.code} at registry{' '}
+        {s.qualification?.registry}
+      </p>
+      <fieldset>
+        <legend>
+          Auditors from {list.name} · revision {list.revision}
+        </legend>
+        {list.members.map((a) => (
+          <label key={a}>
+            <input type="checkbox" name="member" value={a} /> {a}
+          </label>
+        ))}
+      </fieldset>
+      <Field
+        label="Votes required"
+        help="Choose a strict majority of the selected members."
+      >
+        <input required type="number" name="threshold" min="1" max="32" />
+      </Field>
+      <Field label="Fallback auditor">
+        <select required name="fallback" defaultValue="">
+          <option value="">Choose a separate reviewer</option>
+          {list.members.map((a) => (
+            <option key={a}>{a}</option>
+          ))}
+        </select>
+      </Field>
+      <Field
+        label="Dispute policy"
+        help="Both parties can read the text. Only its commitment enters the contract."
+      >
+        <textarea required name="policy" maxLength={16000} />
+      </Field>
+      <fieldset>
+        <legend>Review windows in hours</legend>
+        <div className="field-grid">
+          {['Response', 'First round', 'Repeat round', 'Fallback'].map(
+            (label) => (
+              <Field label={label} key={label}>
+                <input
+                  name={label}
+                  required
+                  type="number"
+                  min="1"
+                  max="4294967295"
+                />
+              </Field>
+            ),
+          )}
+        </div>
+      </fieldset>
+      <div className="field-grid">
+        {['client', 'specialist'].map((role) => (
+          <Field
+            key={role}
+            label={'Maximum compensation from ' + role + ' (CCD)'}
+          >
+            <input name={role} required inputMode="decimal" defaultValue="0" />
+          </Field>
+        ))}
+      </div>
+      {error && <ErrorBox>{error}</ErrorBox>}
+      <button className="button secondary" disabled={busy}>
+        Review funding and fees
+      </button>
+    </form>
+  );
+}
+
+type Marker = {
+  hash: string | null;
+  action: string;
+  id: string;
+  digest: string;
+};
+export default function WalletBooking({
+  s,
+  p,
+  actor,
+  reload,
+}: {
+  s: Booking;
+  p: Proposal;
+  actor: Actor;
+  reload: () => void;
+}) {
+  const [plan, setPlan] = useState<Prepared>();
+  const [proof, setProof] = useState<Awaited<ReturnType<typeof prove>>>();
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [notice, setNotice] = useState('');
+  const lock = useRef(false),
+    active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const key = JSON.stringify([
+    'csh:booking',
+    s.genesisHash,
+    s.marketplace.index,
+    s.marketplace.subindex,
+    p.id,
+    actor.id,
+  ]);
+  const [marker, setMarker] = useState<Marker | undefined>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) || 'null') || undefined;
+    } catch {
+      return undefined;
+    }
+  });
+  const save = (m: Marker | undefined) => {
+    if (m) localStorage.setItem(key, JSON.stringify(m));
+    else localStorage.removeItem(key);
+    if (active.current) setMarker(m);
+  };
+  const client = p.clientId === actor.id;
+  async function act(f: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await f();
+    } catch (e) {
+      if (active.current) setError(message(e));
+    } finally {
+      lock.current = false;
+      if (active.current) setBusy(false);
+    }
+  }
+  async function reconcile(m: Marker) {
+    const fresh = await api<Booking>(
+      '/proposals/' + p.id + '/booking',
+      {},
+      actor.id,
+    );
+    const expected: Record<string, string[]> = {
+      fund: ['Pending', 'Confirmed', 'Withdrawn', 'Expired'],
+      confirm: ['Confirmed'],
+      withdraw: ['Withdrawn'],
+      expire: ['Expired'],
+    };
+    if (
+      fresh.requestId === m.id &&
+      fresh.request?.termsDigest === m.digest &&
+      expected[m.action]?.includes(fresh.request.status)
+    ) {
+      save(undefined);
+      if (active.current) reload();
+      return;
+    }
+    if (m.hash && !(await finalized(s, actor, m.hash))) {
+      save(undefined);
+      throw Error(
+        'Wallet transaction rejected. Refresh the booking before trying again.',
+      );
+    }
+    if (active.current)
+      setNotice(
+        'The expected change is not visible at the finalized block yet. Check wallet activity and refresh the result.',
+      );
+  }
+  async function send(action: string, f: () => Promise<string>) {
+    const r = plan?.review || s.review;
+    if (!r) throw Error('Review the current terms first.');
+    const m: Marker = {
+      hash: null,
+      action,
+      id: r.requestId,
+      digest: r.termsDigest,
+    };
+    save(m);
+    const hash = await f();
+    m.hash = hash;
+    save(m);
+    if (active.current)
+      setNotice('Submitted. Waiting for the finalized result.');
+    if (!(await finalized(s, actor, hash))) {
+      save(undefined);
+      throw Error(
+        'The contract transaction was rejected. Refresh to review the current terms.',
+      );
+    }
+    await reconcile(m);
+  }
+  const r = s.request;
+  return (
+    <div className="stack compact">
+      <p>
+        Concordium Testnet · Marketplace &lt;{s.marketplace.index},
+        {s.marketplace.subindex}&gt;
+      </p>
+      {r && (
+        <>
+          <h3>
+            {r.status === 'Pending'
+              ? 'Funded · awaiting confirmation'
+              : r.status}
+          </h3>
+          <p>
+            Held by the contract · work {formatCCD(r.reserves.work)}, client{' '}
+            {formatCCD(r.reserves.client)}, specialist{' '}
+            {formatCCD(r.reserves.specialist)}.
+          </p>
+          {s.review && <ReviewTerms r={s.review} />}
+        </>
+      )}
+      {marker ? (
+        <div className="stack compact">
+          <p role="status">
+            An earlier wallet action needs checking. Request {marker.id}
+            {marker.hash && <> · Transaction {marker.hash}</>}
+          </p>
+          <button
+            className="button secondary"
+            disabled={busy}
+            onClick={() => act(() => reconcile(marker))}
+          >
+            Check finalized result
+          </button>
+          {!marker.hash && (
+            <button
+              className="button secondary"
+              disabled={busy}
+              onClick={() => {
+                save(undefined);
+                reload();
+              }}
+            >
+              I checked Wallet activity · review again
+            </button>
+          )}
+        </div>
+      ) : !r ? (
+        client ? (
+          <>
+            {' '}
+            {plan && (
+              <>
+                <ReviewTerms r={plan.review} />
+                <div className="form-actions">
+                  <button
+                    className="button secondary"
+                    disabled={busy}
+                    onClick={() => setPlan(undefined)}
+                  >
+                    Edit selection
+                  </button>
+                  <button
+                    className="button primary"
+                    disabled={busy}
+                    onClick={() =>
+                      act(() =>
+                        send('fund', () =>
+                          submit(s, actor, 'submitAuditableRequest', plan),
+                        ),
+                      )
+                    }
+                  >
+                    Fund request in Wallet
+                  </button>
+                </div>
+              </>
+            )}{' '}
+            <div hidden={!!plan}>
+              <FundingForm
+                s={s}
+                busy={busy}
+                prepare={(v) =>
+                  act(async () => {
+                    const prepared = await api<Prepared>(
+                      '/proposals/' + p.id + '/booking/prepare',
+                      { method: 'POST', body: JSON.stringify(v) },
+                      actor.id,
+                    );
+                    await checkAgreement(p, prepared.review);
+                    setPlan(prepared);
+                  })
+                }
+              />
+            </div>
+          </>
+        ) : (
+          <p>
+            The client prepares and funds the request before you confirm it.
+          </p>
+        )
+      ) : (
+        r.status === 'Pending' &&
+        s.review && (
+          <div className="stack compact">
+            {Date.now() >= Date.parse(r.expiresAt) ? (
+              <button
+                className="button secondary"
+                disabled={busy}
+                onClick={() =>
+                  act(() =>
+                    send('expire', () => submit(s, actor, 'expireRequest')),
+                  )
+                }
+              >
+                Return expired request funds in Wallet
+              </button>
+            ) : client ? (
+              <button
+                className="button secondary"
+                disabled={busy}
+                onClick={() =>
+                  act(() =>
+                    send('withdraw', () => submit(s, actor, 'withdrawRequest')),
+                  )
+                }
+              >
+                Withdraw pending request in Wallet
+              </button>
+            ) : proof ? (
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() =>
+                  act(() =>
+                    send('confirm', () => confirmFunded(s, actor, proof)),
+                  )
+                }
+              >
+                Confirm booking and deposit in Wallet
+              </button>
+            ) : (
+              <>
+                <p>
+                  Wallet will ask you to disclose the qualification code and its
+                  account binding to this verifier.
+                </p>
+                <button
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() =>
+                    act(async () => {
+                      setProof(await prove(s, p, actor));
+                    })
+                  }
+                >
+                  Prove qualification in Wallet
+                </button>
+              </>
+            )}
+          </div>
+        )
+      )}
+      {notice && <p role="status">{notice}</p>}
+      {error && <ErrorBox>{error}</ErrorBox>}
+      <button className="button text" disabled={busy} onClick={reload}>
+        Refresh finalized state
+      </button>
+    </div>
+  );
+}

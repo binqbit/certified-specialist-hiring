@@ -1,0 +1,436 @@
+import { useState } from 'react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BadgeCheck,
+  BookOpen,
+  Check,
+  ChevronDown,
+  FilePlus2,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import type { Actor, Brief, Offer } from './api';
+import { useQuery } from './api';
+import { PortfolioPanel } from './portfolio';
+import {
+  Avatar,
+  Back,
+  ccd,
+  Empty,
+  ErrorBox,
+  GoLink,
+  link,
+  Loading,
+  Qualifications,
+  Specialty,
+} from './ui';
+
+interface Programme {
+  programmeId: string;
+  title: string;
+  issuer: string;
+  sourceUrl: string;
+  verificationUrl: string;
+  rationale: string;
+}
+interface Catalogue {
+  specialties: { id: string; title: string; recommendations: Programme[] }[];
+}
+
+function ProgrammeLinks() {
+  const catalogue = useQuery<Catalogue>('/qualifications/recommendations');
+  if (catalogue.error)
+    return <ErrorBox retry={catalogue.reload}>{catalogue.error}</ErrorBox>;
+  if (!catalogue.data) return <Loading />;
+  return (
+    <div className="catalogue-groups">
+      {catalogue.data.specialties.map((s) => (
+        <section key={s.id}>
+          <h3>{s.title}</h3>
+          <ul className="credential-list">
+            {s.recommendations.map((p) => (
+              <li key={p.programmeId}>
+                <div>
+                  <strong>{p.title}</strong>
+                  <span>
+                    {p.issuer} · {p.programmeId}
+                  </span>
+                  <p>{p.rationale}</p>
+                  <div className="inline-links">
+                    <a href={p.sourceUrl} target="_blank" rel="noreferrer">
+                      Programme <ArrowUpRight size={13} />
+                    </a>
+                    <a
+                      href={p.verificationUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Issuer verification <ArrowUpRight size={13} />
+                    </a>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+export function Programmes({ expanded = false }: { expanded?: boolean }) {
+  const [open, setOpen] = useState(expanded);
+  return (
+    <section className="programme-panel">
+      <button
+        className="disclosure"
+        type="button"
+        aria-expanded={open}
+        aria-controls="programmes"
+        onClick={() => setOpen(!open)}
+      >
+        <BookOpen size={21} />
+        <span>
+          <strong>Qualification guide</strong>
+          <small>
+            Explore recommended programmes and issuer verification resources.
+          </small>
+        </span>
+        <ChevronDown size={18} className={open ? 'rotate' : ''} />
+      </button>
+      {open && (
+        <div className="disclosed" id="programmes">
+          <p className="muted">
+            These recommendations describe programmes. A specialist’s listing is
+            a separate claim.
+          </p>
+          <ProgrammeLinks />
+        </div>
+      )}
+    </section>
+  );
+}
+function OfferCard({
+  offer,
+  queryString,
+}: {
+  offer: Offer;
+  queryString: string;
+}) {
+  const offerPath = '/offers/' + offer.id + queryString;
+  return (
+    <article className="offer-card">
+      <div className="card-top">
+        <Avatar name={offer.ownerName} />
+        <div>
+          <span className="owner">{offer.ownerName}</span>
+          <Specialty value={offer.specialty} />
+        </div>
+      </div>
+      <h3>
+        <a href={link(offerPath)}>{offer.title}</a>
+      </h3>
+      <p className="card-description">{offer.description}</p>
+      <div className="credential-count">
+        <BadgeCheck size={16} />
+        {offer.qualifications.length === 0
+          ? 'No qualifications listed'
+          : offer.qualifications.length +
+            ' listed qualification' +
+            (offer.qualifications.length === 1 ? '' : 's')}
+      </div>
+      <footer>
+        <span className="rate">
+          <strong>{ccd(offer.hourlyRateMicroCcd)} CCD</strong>
+          <small> / hr</small>
+        </span>
+        <GoLink kind="text" to={offerPath}>
+          View offer
+        </GoLink>
+      </footer>
+    </article>
+  );
+}
+export function Directory({
+  requireSignIn,
+  actor,
+}: {
+  requireSignIn: (path: string) => void;
+  actor: Actor | null;
+}) {
+  const all = useQuery<Offer[]>('/offers');
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const [search, setSearch] = useState(() => params.get('q') || '');
+  const [specialty, setSpecialty] = useState(
+    () => params.get('specialty') || '',
+  );
+  const [sort, setSort] = useState(() => params.get('sort') || 'name');
+  const brief = actor ? params.get('brief') || undefined : undefined;
+  function filter(q: string, s: string, o: string) {
+    setSearch(q);
+    setSpecialty(s);
+    setSort(o);
+    const next = new URLSearchParams();
+    if (brief) next.set('brief', brief);
+    if (q) next.set('q', q);
+    if (s) next.set('specialty', s);
+    if (o !== 'name') next.set('sort', o);
+    history.replaceState(
+      null,
+      '',
+      link('/directory' + (next.size ? '?' + next.toString() : '')),
+    );
+  }
+  const records = all.data || [];
+  const specialties = [...new Set(records.map((r) => r.specialty))].sort();
+  const query = search.trim().toLocaleLowerCase();
+  const filtered = records
+    .filter(
+      (o) =>
+        (!specialty || o.specialty === specialty) &&
+        [
+          o.title,
+          o.ownerName,
+          o.specialty,
+          o.description,
+          ...o.qualifications.map((q) => q.title + ' ' + q.issuer),
+        ].some((s) => s.toLocaleLowerCase().includes(query)),
+    )
+    .sort((a, b) =>
+      sort === 'rate'
+        ? a.hourlyRateMicroCcd - b.hourlyRateMicroCcd ||
+          a.title.localeCompare(b.title)
+        : a.title.localeCompare(b.title),
+    );
+  return (
+    <>
+      <section className="hero">
+        <div className="hero-copy">
+          <h1>Specialist directory</h1>
+          <p>
+            Compare services, rates and qualifications.
+            <br /> Share a private brief when you find the right fit.
+          </p>
+          {actor ? (
+            <GoLink to="/briefs/new">Create a brief</GoLink>
+          ) : (
+            <button
+              className="button primary"
+              onClick={() => requireSignIn('/briefs/new')}
+            >
+              Create a brief
+              <ArrowRight size={16} />
+            </button>
+          )}
+        </div>
+        <div className="hero-image">
+          <img
+            src="/studio.webp"
+            width="1080"
+            height="720"
+            alt=""
+            fetchPriority="high"
+          />
+        </div>
+      </section>
+      {brief && actor && <SelectedBrief id={brief} actor={actor} />}
+      <section className="directory listing">
+        <div className="section-head">
+          <h2>
+            Available services{' '}
+            {all.data && <span className="count">{records.length}</span>}
+          </h2>
+        </div>
+        <div className="toolbar">
+          <label className="search">
+            <Search size={18} />
+            <span className="sr-only">Search specialists and services</span>
+            <input
+              type="search"
+              placeholder="Search specialists, services or qualifications"
+              value={search}
+              onChange={(e) => filter(e.target.value, specialty, sort)}
+            />
+          </label>
+          <label className="select-field">
+            <SlidersHorizontal size={16} />
+            <span className="sr-only">Specialty</span>
+            <select
+              value={specialty}
+              onChange={(e) => filter(search, e.target.value, sort)}
+            >
+              <option value="">All specialties</option>
+              {specialties.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+            <ChevronDown size={14} />
+          </label>
+          <label className="select-field">
+            <span className="sort-label">Sort</span>
+            <select
+              aria-label="Sort services"
+              value={sort}
+              onChange={(e) => filter(search, specialty, e.target.value)}
+            >
+              <option value="name">A–Z</option>
+              <option value="rate">Lowest rate</option>
+            </select>
+            <ChevronDown size={14} />
+          </label>
+        </div>
+        {(search || specialty) && (
+          <div className="filter-summary" role="status">
+            {filtered.length} matching{' '}
+            {filtered.length === 1 ? 'service' : 'services'}
+            <button onClick={() => filter('', '', sort)}>
+              Clear filters <X size={13} />
+            </button>
+          </div>
+        )}
+        {all.error ? (
+          <ErrorBox retry={all.reload}>{all.error}</ErrorBox>
+        ) : !all.data ? (
+          <Loading />
+        ) : filtered.length ? (
+          <div className="cards">
+            {filtered.map((o) => (
+              <OfferCard
+                key={o.id}
+                offer={o}
+                queryString={params.size ? '?' + params.toString() : ''}
+              />
+            ))}
+          </div>
+        ) : (
+          <Empty
+            title={
+              records.length
+                ? 'No matching services'
+                : 'No services published yet'
+            }
+          >
+            {records.length
+              ? 'Try another search or clear the specialty filter.'
+              : 'Published specialist offers will appear here.'}
+          </Empty>
+        )}
+        {all.data?.some((o) => o.ownerId.startsWith('local:')) && (
+          <p className="directory-note">
+            This local directory includes services from synthetic workspace
+            accounts.
+          </p>
+        )}
+      </section>
+      <Programmes />
+    </>
+  );
+}
+function SelectedBrief({ id, actor }: { id: string; actor: Actor }) {
+  const q = useQuery<Brief>('/briefs/' + encodeURIComponent(id), actor.id);
+  if (!q.data) return null;
+  return (
+    <div className="brief-context">
+      <FilePlus2 size={17} />
+      <span>
+        Choosing a specialist for <strong>{q.data.title}</strong>
+      </span>
+      <a href={link('/briefs/' + q.data.id)} className="text-link">
+        View brief
+      </a>
+    </div>
+  );
+}
+export function OfferDetail({
+  id,
+  actor,
+  requireSignIn,
+}: {
+  id: string;
+  actor: Actor | null;
+  requireSignIn: (path: string) => void;
+}) {
+  const directoryParams = new URLSearchParams(location.hash.split('?')[1]);
+  if (!actor) directoryParams.delete('brief');
+  const directoryPath =
+    '/directory' +
+    (directoryParams.size ? '?' + directoryParams.toString() : '');
+  const brief = directoryParams.get('brief');
+  const query = brief ? '?brief=' + encodeURIComponent(brief) : '';
+  const q = useQuery<Offer>('/offers/' + id, actor?.id);
+  if (q.error)
+    return (
+      <>
+        <Back to={directoryPath}>Directory</Back>
+        <ErrorBox retry={q.reload}>{q.error}</ErrorBox>
+      </>
+    );
+  if (!q.data) return <Loading />;
+  const o = q.data;
+  const own = o.ownerId === actor?.id;
+  return (
+    <>
+      <Back to={directoryPath}>Directory</Back>
+      <div className="detail-grid">
+        <div className="stack">
+          <div className="page-title">
+            <Specialty value={o.specialty} />
+            <h1>{o.title}</h1>
+            <div className="person">
+              <Avatar name={o.ownerName} small />
+              {o.ownerName}
+              {o.ownerId.startsWith('local:') && (
+                <span className="quiet">· Local account</span>
+              )}
+            </div>
+          </div>
+          <section className="panel">
+            <h2>Service overview</h2>
+            <p className="prose">{o.description}</p>
+          </section>
+          <Qualifications offer={o} />
+          {o.ownerId.startsWith('wallet:testnet:') && (
+            <PortfolioPanel
+              account={o.ownerId.slice('wallet:testnet:'.length)}
+            />
+          )}
+        </div>
+        <aside className="panel summary">
+          <h2>Service terms</h2>
+          <div className="summary-rate">
+            <strong>{ccd(o.hourlyRateMicroCcd)} CCD</strong>
+            <span> per hour</span>
+          </div>
+          <p className="muted">
+            The specialist quotes a fixed price after reviewing your brief.
+          </p>
+          <div className="subtle-row">
+            <span>Offer revision</span>
+            <strong>{o.revision}</strong>
+          </div>
+          {own ? (
+            <GoLink to={'/offers/' + id + '/edit'}>Edit offer</GoLink>
+          ) : o.published ? (
+            <button
+              className="button primary"
+              onClick={() => requireSignIn('/share/' + id + query)}
+            >
+              <FilePlus2 size={16} />
+              Share a brief
+            </button>
+          ) : (
+            <p>Unpublished</p>
+          )}
+          {own && o.published && (
+            <span className="quiet">
+              <Check size={14} />
+              Published in directory
+            </span>
+          )}
+        </aside>
+      </div>
+      <Programmes />
+    </>
+  );
+}

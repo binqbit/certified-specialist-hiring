@@ -1,0 +1,465 @@
+import { lazy, Suspense, useState } from 'react';
+import type { FormEvent } from 'react';
+import { ArrowRight, FileText, History, LockKeyhole } from 'lucide-react';
+import type { Actor, Brief, Proposal, Terms } from './api';
+import { message, useQuery, useWrite } from './api';
+import {
+  Back,
+  ClaimList,
+  ccd,
+  dateLabel,
+  Dialog,
+  duration,
+  ErrorBox,
+  Field,
+  Fields,
+  go,
+  GoLink,
+  link,
+  Loading,
+  micros,
+  MoneyInput,
+  Status,
+  today,
+} from './ui';
+
+const BookingHandoff = lazy(() =>
+  import('./booking/Handoff').then((module) => ({
+    default: module.BookingHandoff,
+  })),
+);
+
+function TermsBody({ terms }: { terms: Terms }) {
+  return (
+    <div className="stack compact">
+      <dl className="term-metrics">
+        <div>
+          <dt>Fixed price</dt>
+          <dd>{ccd(terms.priceMicroCcd)} CCD</dd>
+        </div>
+        <div>
+          <dt>Estimated effort</dt>
+          <dd>{duration(terms.minutes)}</dd>
+        </div>
+        <div>
+          <dt>Deadline (UTC)</dt>
+          <dd>{dateLabel(terms.deadline)}</dd>
+        </div>
+      </dl>
+      <div>
+        <h3>Scope of work</h3>
+        <p className="prose">{terms.scope}</p>
+      </div>
+      <div>
+        <h3>Acceptance criteria</h3>
+        <p className="prose">{terms.criteria}</p>
+      </div>
+    </div>
+  );
+}
+
+function QuoteForm({
+  p,
+  actor,
+  reload,
+}: {
+  p: Proposal;
+  actor: Actor;
+  reload: () => void;
+}) {
+  const latest = p.versions.at(-1);
+  const change = useWrite(actor);
+  const [error, setError] = useState('');
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError('');
+    const data = new FormData(e.currentTarget);
+    try {
+      const next = await change.write<Proposal>(
+        '/proposals/' + p.id + '/quote',
+        {
+          expectedRevision: p.revision,
+          scope: data.get('scope'),
+          criteria: data.get('criteria'),
+          priceMicroCcd: micros(String(data.get('price'))),
+          minutes: Number(data.get('minutes')),
+          deadline: data.get('deadline'),
+        },
+      );
+      if (next) go('/proposals/' + p.id);
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+  return (
+    <>
+      <Back to={'/proposals/' + p.id}>Proposal details</Back>
+      <div className="page-title">
+        <h1>{latest ? 'Revise quote' : 'Prepare a quote'}</h1>
+        <p>
+          {p.title} · {p.offerTitle}
+        </p>
+      </div>
+      <form className="form-panel" onSubmit={submit}>
+        <Fields>
+          <Field label="Scope of work">
+            <textarea
+              name="scope"
+              required
+              maxLength={4000}
+              rows={4}
+              defaultValue={latest?.scope || p.description}
+            />
+          </Field>
+          <Field label="Acceptance criteria">
+            <textarea
+              name="criteria"
+              required
+              maxLength={4000}
+              rows={3}
+              defaultValue={latest?.criteria || p.criteria}
+            />
+          </Field>
+          <div className="field-grid">
+            <Field label="Fixed price (CCD)">
+              <MoneyInput name="price" value={latest?.priceMicroCcd} />
+            </Field>
+            <Field label="Estimated effort (minutes)">
+              <input
+                name="minutes"
+                type="number"
+                min="1"
+                max="2147483647"
+                required
+                defaultValue={latest?.minutes}
+              />
+            </Field>
+          </div>
+          <Field label="Deadline (UTC)" help="Through the end of this date.">
+            <input
+              name="deadline"
+              type="date"
+              min={today()}
+              required
+              defaultValue={latest?.deadline || p.deadline}
+            />
+          </Field>
+        </Fields>
+        {(error || change.error) && (
+          <ErrorBox
+            retry={change.conflict ? reload : undefined}
+            label="Discard edits and reload"
+          >
+            {error || change.error}
+          </ErrorBox>
+        )}
+        <div className="form-actions">
+          <a className="button secondary" href={link('/proposals/' + p.id)}>
+            Cancel
+          </a>
+          <button className="button primary" disabled={change.busy}>
+            {change.busy ? 'Sending…' : 'Send quote'}
+            <ArrowRight size={15} />
+          </button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function BudgetDecision({
+  actor,
+  p,
+  terms,
+  onAgree,
+}: {
+  actor: Actor;
+  p: Proposal;
+  terms: Terms;
+  onAgree: () => void;
+}) {
+  const q = useQuery<Brief>('/briefs/' + p.briefId, actor.id);
+  if (q.error) return <ErrorBox retry={q.reload}>{q.error}</ErrorBox>;
+  if (!q.data) return <Loading />;
+  const brief = q.data,
+    over = terms.priceMicroCcd > brief.remainingBudgetMicroCcd;
+  return (
+    <>
+      <div className="budget-review">
+        <strong>Your private work budget</strong>
+        <p>
+          {brief.targetBudgetMicroCcd
+            ? 'Target ' + ccd(brief.targetBudgetMicroCcd) + ' CCD · '
+            : ''}
+          Limit {ccd(brief.budgetMicroCcd)} CCD
+          {brief.remainingBudgetMicroCcd < brief.budgetMicroCcd && (
+            <> · Available {ccd(brief.remainingBudgetMicroCcd)} CCD</>
+          )}
+        </p>
+        {over && (
+          <p>
+            The quoted work price exceeds your remaining budget. Review your
+            private brief or ask the specialist for a revised price.
+          </p>
+        )}
+        <a
+          className="text-link"
+          href={link(
+            '/briefs/' +
+              brief.id +
+              '/edit?proposal=' +
+              encodeURIComponent(p.id),
+          )}
+        >
+          Edit private budget
+        </a>
+      </div>
+      <button className="button primary" disabled={over} onClick={onAgree}>
+        Agree to terms
+      </button>
+    </>
+  );
+}
+function Review({
+  actor,
+  p,
+  reload,
+}: {
+  actor: Actor;
+  p: Proposal;
+  reload: () => void;
+}) {
+  const change = useWrite(actor);
+  const [confirm, setConfirm] = useState<'agree' | 'decline'>();
+  const latest = p.versions.at(-1);
+  const client = p.clientId === actor.id;
+  const open = p.status === 'quoted' || p.status === 'invited';
+  const action = client
+    ? latest
+      ? 'Review the latest terms and decide whether to agree.'
+      : 'The specialist can now send you a quote.'
+    : 'Review the brief and send your proposed terms.';
+  async function decide() {
+    const result = await change.write<Proposal>(
+      '/proposals/' + p.id + '/decision',
+      { expectedRevision: p.revision, decision: confirm },
+    );
+    if (result) {
+      setConfirm(undefined);
+      reload();
+    }
+  }
+  const required = p.requiredQualification;
+  return (
+    <>
+      <Back to="/workspace/proposals">Shared proposals</Back>
+      <div className="page-title">
+        <Status value={p.status} />
+        <h1>{p.title}</h1>
+        <p>
+          {p.specialistName} · {p.offerTitle}
+        </p>
+      </div>
+      <div className="detail-grid">
+        <div className="stack">
+          {latest && (
+            <section className="panel">
+              <div className="section-head">
+                <h2>
+                  {p.status === 'agreed' ? 'Agreed terms' : 'Latest quote'}
+                </h2>
+                <span className="quiet">Revision {latest.revision}</span>
+              </div>
+              <TermsBody terms={latest} />
+            </section>
+          )}
+          <section className="panel stack compact">
+            <h2>
+              <FileText size={19} />
+              Shared brief
+            </h2>
+            <p className="prose">{p.description}</p>
+            <div>
+              <h3>Acceptance criteria</h3>
+              <p className="prose">{p.criteria}</p>
+            </div>
+            <p className="muted">
+              Requested deadline · {dateLabel(p.deadline)} (UTC)
+            </p>
+          </section>
+          <section className="panel">
+            <h2>Required qualification</h2>
+            {required ? (
+              <>
+                <h3>{required.title}</h3>
+                <p className="muted">
+                  {required.issuer} · Holder verification pending
+                </p>
+                {required.policyId && (
+                  <p className="policy-id">Policy {required.policyId}</p>
+                )}
+                <a
+                  className="text-link"
+                  href={required.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Issuer source ↗
+                </a>
+              </>
+            ) : (
+              <p>No qualification selected for this proposal.</p>
+            )}
+            {p.qualifications.length > 0 && (
+              <details className="revision">
+                <summary>
+                  Qualifications listed when shared · offer revision{' '}
+                  {p.offerRevision}
+                </summary>
+                <ClaimList claims={p.qualifications} />
+              </details>
+            )}
+          </section>
+          {p.versions.length > 1 && (
+            <section className="panel">
+              <h2>
+                <History size={18} />
+                Previous quotes
+              </h2>
+              {p.versions
+                .slice(0, -1)
+                .reverse()
+                .map((v) => (
+                  <details key={v.revision} className="revision">
+                    <summary>
+                      Revision {v.revision} · {ccd(v.priceMicroCcd)} CCD
+                    </summary>
+                    <TermsBody terms={v} />
+                  </details>
+                ))}
+            </section>
+          )}
+        </div>
+        <aside className="panel summary">
+          <h2>Proposal actions</h2>
+          <p>
+            {open
+              ? action
+              : p.status === 'agreed'
+                ? 'Both parties have agreed to the latest quoted terms.'
+                : 'This proposal is closed.'}
+          </p>
+          {open && !client && (
+            <GoLink to={'/proposals/' + p.id + '/quote'}>
+              {latest ? 'Revise quote' : 'Prepare quote'}
+            </GoLink>
+          )}
+          {client && p.status === 'quoted' && latest && (
+            <BudgetDecision
+              actor={actor}
+              p={p}
+              terms={latest}
+              onAgree={() => setConfirm('agree')}
+            />
+          )}
+          {open && (
+            <button
+              className="button secondary"
+              onClick={() => setConfirm('decline')}
+            >
+              Close proposal
+            </button>
+          )}
+          <button className="text-link" onClick={reload}>
+            Refresh proposal
+          </button>
+          <div className="info-note">
+            <LockKeyhole size={16} />
+            <span>
+              This workspace records off-chain terms. Funding and holder
+              verification require a separate wallet action.
+            </span>
+          </div>
+        </aside>
+      </div>
+      {p.status === 'agreed' && (
+        <Suspense fallback={<Loading />}>
+          <BookingHandoff proposal={p} actor={actor} />
+        </Suspense>
+      )}
+      {confirm && (
+        <Dialog
+          title={
+            confirm === 'agree'
+              ? 'Agree to these terms?'
+              : 'Close this proposal?'
+          }
+          onClose={() => {
+            if (!change.busy) setConfirm(undefined);
+          }}
+        >
+          {confirm === 'agree' && latest ? (
+            <>
+              <p>
+                You are accepting revision {latest.revision} for{' '}
+                {ccd(latest.priceMicroCcd)} CCD. No payment will be taken.
+              </p>
+              <TermsBody terms={latest} />
+            </>
+          ) : (
+            <p>
+              Neither party can revise or accept this proposal after closing it.
+            </p>
+          )}
+          {change.error && (
+            <ErrorBox retry={reload} label="Refresh proposal and budget">
+              {change.error}
+            </ErrorBox>
+          )}
+          <div className="form-actions">
+            <button
+              className="button secondary"
+              disabled={change.busy}
+              onClick={() => setConfirm(undefined)}
+            >
+              Cancel
+            </button>
+            <button
+              className="button primary"
+              disabled={change.busy}
+              onClick={decide}
+            >
+              {change.busy
+                ? 'Saving…'
+                : confirm === 'agree'
+                  ? 'Confirm agreement'
+                  : 'Confirm closure'}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function ProposalView({
+  actor,
+  id,
+  quote,
+}: {
+  actor: Actor;
+  id: string;
+  quote: boolean;
+}) {
+  const q = useQuery<Proposal>('/proposals/' + id, actor.id);
+  if (q.error) return <ErrorBox retry={q.reload}>{q.error}</ErrorBox>;
+  if (!q.data) return <Loading />;
+  const p = q.data;
+  if (
+    quote &&
+    p.specialistId === actor.id &&
+    ['invited', 'quoted'].includes(p.status)
+  )
+    return <QuoteForm actor={actor} p={p} reload={q.reload} />;
+  return <Review actor={actor} p={p} reload={q.reload} />;
+}

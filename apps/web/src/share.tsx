@@ -1,0 +1,164 @@
+import { useState } from 'react';
+import { ArrowRight, Eye, LockKeyhole } from 'lucide-react';
+import { useQuery, useWrite } from './api';
+import type { Actor, Brief, Offer, Proposal } from './api';
+import {
+  Back,
+  ccd,
+  dateLabel,
+  Empty,
+  ErrorBox,
+  Field,
+  go,
+  GoLink,
+  link,
+  Loading,
+} from './ui';
+
+export function Share({
+  actor,
+  id,
+  briefId,
+}: {
+  actor: Actor;
+  id: string;
+  briefId?: string;
+}) {
+  const offers = useQuery<Offer>('/offers/' + id, actor.id);
+  const briefs = useQuery<Brief[]>('/briefs', actor.id);
+  const [selected, select] = useState(briefId || '');
+  const [qualification, setQualification] = useState('');
+  const change = useWrite(actor);
+  if (offers.error || briefs.error)
+    return (
+      <ErrorBox
+        retry={() => {
+          offers.reload();
+          briefs.reload();
+        }}
+      >
+        {offers.error || briefs.error}
+      </ErrorBox>
+    );
+  if (!offers.data || !briefs.data) return <Loading />;
+  const o = offers.data;
+  const b = briefs.data.find((item) => item.id === selected);
+  const create = '/briefs/new?offer=' + encodeURIComponent(id);
+  async function share() {
+    if (!b) return;
+    const proposal = await change.write<Proposal>('/proposals', {
+      briefId: b.id,
+      briefRevision: b.revision,
+      offerId: o.id,
+      offerRevision: o.revision,
+      requiredQualification: qualification
+        ? o.qualifications[Number(qualification) - 1]
+        : null,
+    });
+    if (proposal) go('/proposals/' + proposal.id);
+  }
+  return (
+    <>
+      <Back to={'/offers/' + id}>Offer details</Back>
+      <div className="page-title">
+        <h1>Share a brief</h1>
+        <p>
+          Send a snapshot to {o.ownerName} for “{o.title}”.
+        </p>
+      </div>
+      {!o.published || o.ownerId === actor.id ? (
+        <ErrorBox>
+          Choose another specialist’s published offer to share a brief.
+        </ErrorBox>
+      ) : !briefs.data.length ? (
+        <Empty
+          title="Create your first brief"
+          action={<GoLink to={create}>Create brief</GoLink>}
+        >
+          Save the scope, deadline and acceptance criteria first. You will
+          review them here before sharing.
+        </Empty>
+      ) : (
+        <section className="form-panel">
+          <Field label="Private brief">
+            <select value={selected} onChange={(e) => select(e.target.value)}>
+              <option value="">Select a brief</option>
+              {briefs.data.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <a className="text-link spaced" href={link(create)}>
+            Create another brief <ArrowRight size={14} />
+          </a>
+          {b && (
+            <>
+              <div className="snapshot">
+                <h2>
+                  <Eye size={18} />
+                  What {o.ownerName} will see
+                </h2>
+                <h3>{b.title}</h3>
+                <p className="prose">{b.description}</p>
+                <h4>Acceptance criteria</h4>
+                <p className="prose">{b.criteria}</p>
+                <p>Due {dateLabel(b.deadline)} (UTC)</p>
+                <Field
+                  label="Required qualification"
+                  help="A selected claim still needs independent verification."
+                >
+                  <select
+                    value={qualification}
+                    onChange={(e) => setQualification(e.target.value)}
+                  >
+                    <option value="">No specified qualification</option>
+                    {o.qualifications.map((q, i) => (
+                      <option key={i} value={i + 1}>
+                        {q.title} · {q.issuer}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              </div>
+              <div className="info-note">
+                <LockKeyhole size={16} />
+                <span>
+                  Your budget limit of {ccd(b.budgetMicroCcd)} CCD stays
+                  private. Sharing requests a quote and reserves no funds.
+                </span>
+              </div>
+              {change.error && (
+                <ErrorBox
+                  retry={
+                    change.conflict
+                      ? () => {
+                          offers.reload();
+                          briefs.reload();
+                          setQualification('');
+                        }
+                      : undefined
+                  }
+                  label="Reload records"
+                >
+                  {change.error}
+                </ErrorBox>
+              )}
+              <div className="form-actions">
+                <button
+                  className="button primary"
+                  disabled={change.busy}
+                  onClick={share}
+                >
+                  {change.busy ? 'Sharing…' : 'Share brief'}
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </>
+  );
+}

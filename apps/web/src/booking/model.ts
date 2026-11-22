@@ -1,0 +1,80 @@
+import type { Challenge } from 'qualified-booking-wallet/src/booking.ts';
+export type Address = Challenge['marketplace'];
+export interface Reviewer {
+  account: string;
+  revision: string;
+  termsHash: string;
+  first: string;
+  repeat: string;
+  fallback: string;
+}
+export interface Panel {
+  members: Reviewer[];
+  threshold: number;
+  fallback: Reviewer;
+  first: string;
+  repeat: string;
+  budget: string;
+}
+export interface Review {
+  requestId: string;
+  agreementHash: string;
+  termsDigest: string;
+  policy: string;
+  policyHash: string;
+  policyId: string;
+  windowsHours: number[];
+  buyer: string;
+  specialist: string;
+  minutes: number;
+  deadline: string;
+  expiresAt: string;
+  workPrice: string;
+  buyerDeposit: string;
+  specialistDeposit: string;
+  amount: string;
+  panel: Panel;
+}
+export interface Prepared {
+  schema: string;
+  termsSchema: string;
+  quoteSchema: string;
+  audit: { index: string; subindex: string; module: string };
+  parameter: string;
+  review: Review;
+}
+export interface Booking {
+  mode: 'testnet';
+  block: string;
+  genesisHash: string;
+  marketplace: Address;
+  marketplaceModule: string;
+  confirmSchema: string;
+  digestSchema: string;
+  requestId?: string;
+  review?: Review;
+  list?: { name: string; revision: string; members: string[] };
+  qualification?: {
+    id: string;
+    code: string;
+    registry: string;
+    issuerKey: string;
+  };
+  request: null | {
+    status: 'Pending' | 'Confirmed' | 'Withdrawn' | 'Expired';
+    termsDigest: string;
+    agreementHash: string;
+    policyId: string;
+    workPrice: string;
+    buyerDeposit: string;
+    specialistDeposit: string;
+    expiresAt: string;
+    deadline: string;
+    reserves: { work: string; client: string; specialist: string };
+  };
+}
+export type PinnedChallenge = Challenge & {
+  agreementHash: string;
+  policyId: string;
+  marketplaceModule: string;
+};
