@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
-import { ChevronDown, Fingerprint } from 'lucide-react';
+import { ChevronDown, Fingerprint, Library } from 'lucide-react';
 import { useQuery } from './api';
+import { ChoiceField } from './ChoiceField';
 import { ErrorBox, Loading } from './ui';
 
 interface RegistryEvidence {
@@ -192,22 +193,20 @@ export function PortfolioPicker({
   }
   return (
     <div className="snapshot">
-      <label className="field">
-        <span>Import a published portfolio policy</span>
-        <select value={selected} onChange={(e) => select(e.target.value)}>
-          <option value="">Choose a policy</option>
-          {policies.map((c) => (
-            <option key={c.policyId} value={c.policyId}>
-              {c.qualificationCode} · registry {c.registry.index},
-              {c.registry.subindex} · {c.policyId.slice(0, 10)}…
-            </option>
-          ))}
-        </select>
-        <small>
-          Complete the issuer name and source after import. Holder proof is
-          collected during booking.
-        </small>
-      </label>
+      <ChoiceField
+        label="Import a published portfolio policy"
+        help="Complete the issuer name and source after import. Holder proof is collected during booking."
+        value={item?.policyId ?? ''}
+        onChange={select}
+        options={[
+          { value: '', label: 'Choose a policy', icon: Library },
+          ...policies.map((c) => ({
+            value: c.policyId,
+            label: `${c.qualificationCode} · registry ${c.registry.index},${c.registry.subindex} · ${c.policyId.slice(0, 10)}…`,
+            icon: Fingerprint,
+          })),
+        ]}
+      />
       <button
         type="button"
         className="button secondary"

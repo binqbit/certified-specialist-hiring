@@ -166,6 +166,54 @@ test('offering a service from the mobile directory resumes after sign-in', async
   await noHorizontalScroll(page);
 });
 
+test('booking form requires an explicit fallback auditor and retains the full address', async ({ page }) => {
+  const id = 'choice-reviewer';
+  const member = '2xdTv8awN1BjgYEw8W1BVXVtiEwG2b29U8KoZQqJr9VH76ZLbo';
+  const fallback = '31iyK22Ee9YLhPcXZ5WybGXooRhPfC2QNKakzScQX8qXMahrZA';
+  await signIn(page, 'Maya Chen');
+  // Supply booking data locally so this form test never requires wallet funds or a node.
+  await page.route('**/api/proposals/' + id, route => route.fulfill({ json: {
+    id, clientId: 'local:client', specialistId: 'local:specialist', specialistName: 'Olena Kovalenko',
+    status: 'agreed', title: 'Reviewer choice', offerTitle: 'Data quality', deadline: '2031-02-01',
+    description: 'Review records', criteria: 'Report errors', qualifications: [], versions: [],
+  } }));
+  await page.route('**/api/proposals/' + id + '/booking', route => route.fulfill({ json: {
+    mode: 'testnet', genesisHash: 'bd'.repeat(32), marketplace: { index: '1', subindex: '0' },
+    request: null, qualification: { code: 'QA', registry: '42,0' },
+    list: { name: 'Reviewers', revision: '1', members: [member, fallback] },
+  } }));
+  const submissions = [];
+  await page.route('**/api/proposals/' + id + '/booking/prepare', async route => {
+    submissions.push(route.request().postDataJSON());
+    await route.fulfill({ status: 409, json: { error: 'Fixture ends at funding review.' } });
+  });
+  await page.setViewportSize({ width: 320, height: 650 });
+  await page.goto('/#/proposals/' + id);
+  await page.getByRole('checkbox', { name: member }).check();
+  await page.getByLabel(/Votes required/).fill('1');
+  await page.getByLabel(/Dispute policy/).fill('Review both reports.');
+  for (const label of ['Response', 'First round', 'Repeat round', 'Fallback']) {
+    await page.getByRole('spinbutton', { name: label, exact: true }).fill('24');
+  }
+  const field = page.getByRole('combobox', { name: 'Fallback auditor' });
+  const review = page.getByRole('button', { name: 'Review funding and fees' });
+  await review.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(submissions).toHaveLength(0);
+  await field.press('Space');
+  const candidate = page.getByRole('option', { name: fallback, exact: true });
+  await expect(candidate).toBeVisible();
+  const text = candidate.getByText(fallback);
+  expect(await text.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await candidate.click();
+  await expect(field).toContainText(fallback);
+  await noHorizontalScroll(page);
+  await review.click();
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions[0]).toMatchObject({ members: [member], fallback, threshold: 1 });
+});
+
 test('specialist and client agree to the same quote and a third account cannot see the brief', async ({ browser, baseURL }) => {
   const clientCtx = await browser.newContext({ baseURL });
   const specialistCtx = await browser.newContext({ baseURL });
@@ -215,12 +263,15 @@ test('specialist and client agree to the same quote and a third account cannot s
     await expect(observer.getByText('997.567 CCD')).toHaveCount(0);
 
     await client.getByRole('main').getByRole('link', { name: 'Find a specialist' }).click();
+    const customSpecialty = client.getByRole('combobox', { name: 'Specialty', exact: true });
+    await chooseOption(client, customSpecialty, 'Import validation');
+    await expect(customSpecialty.locator('svg.choice-leading')).toBeVisible();
     await client.getByRole('searchbox').fill(service);
     await client.getByRole('link', { name: service, exact: true }).click();
     await expect(client.getByText('Policy ' + policy)).toBeVisible();
     await client.getByRole('button', { name: 'Share a brief' }).click();
-    await client.getByRole('combobox', { name: 'Private brief', exact: true }).selectOption({ label: brief });
-    await client.getByRole('combobox', { name: /Required qualification/ }).selectOption({ label: 'Import methods · Example training centre' });
+    await chooseOption(client, client.getByRole('combobox', { name: 'Private brief', exact: true }), brief);
+    await chooseOption(client, client.getByRole('combobox', { name: 'Required qualification', exact: true }), 'Import methods · Example training centre');
     await client.getByRole('button', { name: 'Share brief', exact: true }).click();
     await expect(client.getByRole('heading', { name: brief, level: 1 })).toBeVisible();
     const sharedUrl = client.url();

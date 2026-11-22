@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { UserRound, UsersRound } from 'lucide-react';
 import { api, message } from '../api';
 import type { Actor, Proposal } from '../api';
+import { ChoiceField } from '../ChoiceField';
 import { ErrorBox, Field } from '../ui';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
 import type { Booking, Prepared, Review } from './model';
@@ -71,6 +73,7 @@ function FundingForm({
   busy: boolean;
 }) {
   const [error, setError] = useState('');
+  const [fallback, setFallback] = useState('');
   const list = s.list!;
   if (list.members.length < 2)
     return (
@@ -136,14 +139,21 @@ function FundingForm({
       >
         <input required type="number" name="threshold" min="1" max="32" />
       </Field>
-      <Field label="Fallback auditor">
-        <select required name="fallback" defaultValue="">
-          <option value="">Choose a separate reviewer</option>
-          {list.members.map((a) => (
-            <option key={a}>{a}</option>
-          ))}
-        </select>
-      </Field>
+      <ChoiceField
+        name="fallback"
+        label="Fallback auditor"
+        required
+        value={fallback}
+        onChange={setFallback}
+        options={[
+          { value: '', label: 'Choose a separate reviewer', icon: UsersRound },
+          ...list.members.map((account) => ({
+            value: account,
+            label: account,
+            icon: UserRound,
+          })),
+        ]}
+      />
       <Field
         label="Dispute policy"
         help="Both parties can read the text. Only its commitment enters the contract."

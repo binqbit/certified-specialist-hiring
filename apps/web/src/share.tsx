@@ -1,14 +1,23 @@
 import { useState } from 'react';
-import { ArrowRight, Eye, LockKeyhole } from 'lucide-react';
+import {
+  ArrowRight,
+  Award,
+  CircleMinus,
+  Eye,
+  FileText,
+  Fingerprint,
+  FolderOpen,
+  LockKeyhole,
+} from 'lucide-react';
 import { useQuery, useWrite } from './api';
 import type { Actor, Brief, Offer, Proposal } from './api';
+import { ChoiceField } from './ChoiceField';
 import {
   Back,
   ccd,
   dateLabel,
   Empty,
   ErrorBox,
-  Field,
   go,
   GoLink,
   link,
@@ -80,16 +89,19 @@ export function Share({
         </Empty>
       ) : (
         <section className="form-panel workspace-form">
-          <Field label="Private brief">
-            <select value={selected} onChange={(e) => select(e.target.value)}>
-              <option value="">Select a brief</option>
-              {briefs.data.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.title}
-                </option>
-              ))}
-            </select>
-          </Field>
+          <ChoiceField
+            label="Private brief"
+            value={b?.id ?? ''}
+            onChange={select}
+            options={[
+              { value: '', label: 'Select a brief', icon: FolderOpen },
+              ...briefs.data.map((item) => ({
+                value: item.id,
+                label: item.title,
+                icon: FileText,
+              })),
+            ]}
+          />
           <a className="text-link spaced" href={link(create)}>
             Create another brief <ArrowRight size={14} />
           </a>
@@ -105,22 +117,24 @@ export function Share({
                 <h4>Acceptance criteria</h4>
                 <p className="prose">{b.criteria}</p>
                 <p>Due {dateLabel(b.deadline)} (UTC)</p>
-                <Field
+                <ChoiceField
                   label="Required qualification"
                   help="A selected claim still needs independent verification."
-                >
-                  <select
-                    value={qualification}
-                    onChange={(e) => setQualification(e.target.value)}
-                  >
-                    <option value="">No specified qualification</option>
-                    {o.qualifications.map((q, i) => (
-                      <option key={i} value={i + 1}>
-                        {q.title} · {q.issuer}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                  value={qualification}
+                  onChange={setQualification}
+                  options={[
+                    {
+                      value: '',
+                      label: 'No specified qualification',
+                      icon: CircleMinus,
+                    },
+                    ...o.qualifications.map((q, i) => ({
+                      value: String(i + 1),
+                      label: q.title + ' · ' + q.issuer,
+                      icon: q.policyId ? Fingerprint : Award,
+                    })),
+                  ]}
+                />
               </div>
               <div className="info-note">
                 <LockKeyhole size={16} />
