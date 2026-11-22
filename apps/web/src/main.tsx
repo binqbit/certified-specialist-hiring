@@ -1,41 +1,24 @@
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { Fragment, StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import {
-  ArrowRight,
-  BookOpen,
-  BriefcaseBusiness,
-  ChevronRight,
-  Compass,
-  FileText,
-  Handshake,
-  LayoutGrid,
-  LockKeyhole,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Store,
-  UserCircle2,
-} from 'lucide-react';
+import { ArrowRight, LockKeyhole } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import './style.css';
-import { Directory, OfferDetail, Programmes } from './directory';
+import { Header } from './header';
+import { Directory, OfferDetail, ProgrammeLinks } from './directory';
 import { BriefForm, BriefView } from './briefs';
 import { EditOffer, OfferForm } from './offers';
 import { Share } from './share';
 import { Workspace } from './workspace';
 import { ProposalView } from './proposals';
 import { AccountDialog, useSession } from './account';
-import { Empty, ErrorBox, go, GoLink, link, Loading } from './ui';
+import { Empty, ErrorBox, go, GoLink, Loading } from './ui';
 import type { Session } from './api';
 
-const nav = [
-  { to: '/directory', label: 'Specialist directory', icon: Compass },
-  { to: '/guide', label: 'Qualification guide', icon: BookOpen },
-];
-const personal = [
-  { to: '/workspace/briefs', label: 'Private briefs', icon: FileText },
-  { to: '/workspace/proposals', label: 'Shared proposals', icon: Handshake },
-  { to: '/workspace/offers', label: 'My service offers', icon: Store },
-];
+const workspaceTitles = new Map([
+  ['briefs', 'Private briefs'],
+  ['proposals', 'Shared proposals'],
+  ['offers', 'My service offers'],
+]);
 function readRoute() {
   return location.hash.slice(1) || '/directory';
 }
@@ -43,45 +26,13 @@ function App() {
   const [route, setRoute] = useState(readRoute);
   const [modal, setModal] = useState(false);
   const [target, setTarget] = useState('');
-  const [menu, setMenu] = useState(false);
   const contentRef = useRef<HTMLElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  const navigated = useRef(false);
-  useEffect(() => {
-    if (navigated.current) {
-      contentRef.current?.focus({ preventScroll: true });
-      navigated.current = false;
-    }
-  }, [route]);
-  useEffect(() => {
-    if (!menu) return;
-    document
-      .querySelector<HTMLElement>('#navigation a[aria-current], #navigation a')
-      ?.focus();
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMenu(false);
-        toggleRef.current?.focus();
-      }
-    };
-    const desktop = window.matchMedia('(min-width:751px)');
-    const resized = () => {
-      if (desktop.matches) setMenu(false);
-    };
-    window.addEventListener('keydown', escape);
-    desktop.addEventListener('change', resized);
-    return () => {
-      window.removeEventListener('keydown', escape);
-      desktop.removeEventListener('change', resized);
-    };
-  }, [menu]);
   const auth = useSession();
   const actor = auth.session?.actor || null;
   useEffect(() => {
     const changed = () => {
-      navigated.current = true;
       setRoute(readRoute());
-      setMenu(false);
+      contentRef.current?.focus({ preventScroll: true });
       window.scrollTo({ top: 0 });
     };
     window.addEventListener('hashchange', changed);
@@ -91,22 +42,31 @@ function App() {
   const args = new URLSearchParams(query);
   const [group, id, mode, extra] = path.split('/').slice(1);
   const directory =
-    group === 'directory' || (group === 'offers' && id !== 'new' && !mode);
+    group === 'directory' ||
+    (group === 'offers' && !!id && id !== 'new' && !mode);
+  const workspace =
+    ['workspace', 'offers', 'briefs', 'proposals', 'share'].includes(group) &&
+    !directory;
   const section = directory
-    ? nav[0]
+    ? 'directory'
     : group === 'guide'
-      ? nav[1]
-      : group === 'workspace'
-        ? personal.find((v) => v.to === path)
-        : group === 'briefs'
-          ? personal[0]
-          : group === 'proposals'
-            ? personal[1]
-            : group === 'offers'
-              ? personal[2]
-              : undefined;
-  const title =
-    section?.label || (group === 'share' ? 'Share a brief' : 'Workspace');
+      ? 'guide'
+      : workspace
+        ? 'workspace'
+        : undefined;
+  const environment = auth.session?.localPersonas.length
+    ? 'Local workspace'
+    : auth.session?.walletNetwork
+      ? 'Concordium Testnet'
+      : null;
+  const title = directory
+    ? 'Specialist directory'
+    : group === 'guide'
+      ? 'Qualification guide'
+      : group === 'share'
+        ? 'Share a brief'
+        : workspaceTitles.get(group === 'workspace' ? id : group) ||
+          'My workspace';
   useEffect(() => {
     document.title = title + ' · Certified';
   }, [title]);
@@ -121,24 +81,15 @@ function App() {
     const switched = !!actor && data.actor?.id !== actor.id;
     auth.accept(data);
     setModal(false);
-    setMenu(false);
-    if (data.actor && target) go(target);
-    else if (switched && !directory && group !== 'guide')
-      go('/workspace/briefs');
+    if (data.actor && target && target !== route) go(target);
+    else if (switched && workspace)
+      go(data.actor ? '/workspace' : '/directory');
+    else if (data.actor && !actor && workspace) {
+      requestAnimationFrame(() =>
+        contentRef.current?.focus({ preventScroll: true }),
+      );
+    }
     setTarget('');
-  }
-  function navigation(items: typeof nav) {
-    return items.map((item) => (
-      <a
-        href={link(item.to)}
-        onClick={() => setMenu(false)}
-        key={item.to}
-        aria-current={section?.to === item.to ? 'page' : undefined}
-      >
-        <item.icon size={18} strokeWidth={1.7} />
-        {item.label}
-      </a>
-    ));
   }
   const partsValid = !extra && (!id || /^[A-Za-z0-9_-]+$/.test(id));
   let page;
@@ -150,19 +101,19 @@ function App() {
         <div className="page-title">
           <h1>Qualification guide</h1>
           <p>
-            Review recommended programmes, issuer resources and independent ways
-            to check a qualification.
+            Browse programmes by specialty and use the issuer’s resources to
+            check a qualification listed by a specialist.
           </p>
         </div>
-        <Programmes expanded />
+        <section className="panel">
+          <h2>Recommended programmes</h2>
+          <ProgrammeLinks />
+        </section>
       </>
     );
   else if (partsValid && group === 'offers' && id && id !== 'new' && !mode)
     page = <OfferDetail id={id} actor={actor} requireSignIn={requireSignIn} />;
-  else if (
-    !partsValid ||
-    !['workspace', 'offers', 'briefs', 'proposals', 'share'].includes(group)
-  )
+  else if (!partsValid || !workspace)
     page = (
       <Empty
         title="Page unavailable"
@@ -225,94 +176,34 @@ function App() {
         href="#content"
         onClick={(e) => {
           e.preventDefault();
-          document.querySelector<HTMLElement>('#content')?.focus();
+          contentRef.current?.focus();
         }}
       >
         Skip to content
       </a>
       <div className="app">
-        <aside className={'rail' + (menu ? ' open' : '')}>
-          <a className="brand" href={link('/directory')}>
-            <span className="brand-icon">
-              <LayersMark />
-            </span>
-            <span>
-              Certified<small>Specialist hiring</small>
-            </span>
-          </a>
-          <nav aria-label="Main navigation" id="navigation">
-            <div className="nav-group">
-              <span className="nav-label">Marketplace</span>
-              {navigation(nav)}
-            </div>
-            <div className="nav-group">
-              <span className="nav-label">My workspace</span>
-              {navigation(personal)}
-            </div>
-          </nav>
-          <div className="environment">
-            <span className="env-dot" />
-            <span>
-              {auth.session?.localPersonas.length
-                ? 'Local workspace'
-                : auth.session?.walletNetwork
-                  ? 'Concordium Testnet'
-                  : 'Hiring workspace'}
-            </span>
-          </div>
-        </aside>
-        <div className="app-main">
-          <header className="app-header">
-            <button
-              ref={toggleRef}
-              className="icon-button menu-toggle"
-              aria-label={menu ? 'Close navigation' : 'Open navigation'}
-              aria-controls="navigation"
-              aria-expanded={menu}
-              onClick={() => setMenu(!menu)}
-            >
-              {menu ? (
-                <PanelLeftClose size={20} />
-              ) : (
-                <PanelLeftOpen size={20} />
-              )}
-            </button>
-            <div className="breadcrumb">
-              <LayoutGrid size={15} />
-              <span>
-                {directory || group === 'guide' ? 'Marketplace' : 'Workspace'}
+        <Header
+          actor={actor}
+          section={section}
+          path={path}
+          openAccount={() => {
+            setTarget('');
+            setModal(true);
+          }}
+        />
+        <main ref={contentRef} id="content" tabIndex={-1}>
+          <Fragment key={path + '|' + (actor?.id || 'guest')}>{page}</Fragment>
+        </main>
+        {environment && (
+          <footer className="site-footer">
+            <div className="footer-inner">
+              <span className="environment">
+                <span className="env-dot" />
+                {environment}
               </span>
-              <ChevronRight size={13} />
-              <strong>{title}</strong>
             </div>
-            <button
-              className="account-button"
-              onClick={() => {
-                setTarget('');
-                setModal(true);
-              }}
-            >
-              <UserCircle2 size={17} />
-              <span>{actor?.name || 'Sign in'}</span>
-            </button>
-          </header>
-          {menu && (
-            <button
-              className="menu-overlay"
-              aria-label="Close navigation"
-              onClick={() => setMenu(false)}
-            />
-          )}
-          <main
-            ref={contentRef}
-            inert={menu}
-            id="content"
-            tabIndex={-1}
-            key={path + '|' + (actor?.id || 'guest')}
-          >
-            {page}
-          </main>
-        </div>
+          </footer>
+        )}
       </div>
       {modal && (
         <AccountDialog
@@ -328,9 +219,6 @@ function App() {
       )}
     </>
   );
-}
-function LayersMark() {
-  return <BriefcaseBusiness size={24} strokeWidth={1.85} />;
 }
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

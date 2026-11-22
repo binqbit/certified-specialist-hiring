@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -39,7 +39,7 @@ interface Catalogue {
   specialties: { id: string; title: string; recommendations: Programme[] }[];
 }
 
-function ProgrammeLinks() {
+export function ProgrammeLinks() {
   const catalogue = useQuery<Catalogue>('/qualifications/recommendations');
   if (catalogue.error)
     return <ErrorBox retry={catalogue.reload}>{catalogue.error}</ErrorBox>;
@@ -79,8 +79,8 @@ function ProgrammeLinks() {
     </div>
   );
 }
-export function Programmes({ expanded = false }: { expanded?: boolean }) {
-  const [open, setOpen] = useState(expanded);
+function Programmes() {
+  const [open, setOpen] = useState(false);
   return (
     <section className="programme-panel">
       <button
@@ -152,6 +152,10 @@ function OfferCard({
     </article>
   );
 }
+function directoryParams() {
+  return new URLSearchParams(location.hash.split('?')[1]);
+}
+
 export function Directory({
   requireSignIn,
   actor,
@@ -160,17 +164,17 @@ export function Directory({
   actor: Actor | null;
 }) {
   const all = useQuery<Offer[]>('/offers');
-  const params = new URLSearchParams(location.hash.split('?')[1] || '');
-  const [search, setSearch] = useState(() => params.get('q') || '');
-  const [specialty, setSpecialty] = useState(
-    () => params.get('specialty') || '',
-  );
-  const [sort, setSort] = useState(() => params.get('sort') || 'name');
+  const [params, setParams] = useState(directoryParams);
+  useEffect(() => {
+    const onNavigate = () => setParams(directoryParams());
+    window.addEventListener('hashchange', onNavigate);
+    return () => window.removeEventListener('hashchange', onNavigate);
+  }, []);
+  const search = params.get('q') || '';
+  const specialty = params.get('specialty') || '';
+  const sort = params.get('sort') || 'name';
   const brief = actor ? params.get('brief') || undefined : undefined;
   function filter(q: string, s: string, o: string) {
-    setSearch(q);
-    setSpecialty(s);
-    setSort(o);
     const next = new URLSearchParams();
     if (brief) next.set('brief', brief);
     if (q) next.set('q', q);
@@ -181,6 +185,7 @@ export function Directory({
       '',
       link('/directory' + (next.size ? '?' + next.toString() : '')),
     );
+    setParams(next);
   }
   const records = all.data || [];
   const specialties = [...new Set(records.map((r) => r.specialty))].sort();
@@ -209,8 +214,7 @@ export function Directory({
         <div className="hero-copy">
           <h1>Specialist directory</h1>
           <p>
-            Compare services, rates and qualifications.
-            <br /> Share a private brief when you find the right fit.
+            Find a service and check who issued the specialist’s qualifications.
           </p>
           {actor ? (
             <GoLink to="/briefs/new">Create a brief</GoLink>
@@ -236,12 +240,6 @@ export function Directory({
       </section>
       {brief && actor && <SelectedBrief id={brief} actor={actor} />}
       <section className="directory listing">
-        <div className="section-head">
-          <h2>
-            Available services{' '}
-            {all.data && <span className="count">{records.length}</span>}
-          </h2>
-        </div>
         <div className="toolbar">
           <label className="search">
             <Search size={18} />
@@ -279,6 +277,25 @@ export function Directory({
             </select>
             <ChevronDown size={14} />
           </label>
+        </div>
+        <div className="section-head">
+          <h2>
+            Available services{' '}
+            {all.data && <span className="count">{records.length}</span>}
+          </h2>
+          {actor ? (
+            <GoLink kind="text" to="/offers/new">
+              Offer a service
+            </GoLink>
+          ) : (
+            <button
+              className="button text"
+              onClick={() => requireSignIn('/offers/new')}
+            >
+              Offer a service
+              <ArrowRight size={16} />
+            </button>
+          )}
         </div>
         {(search || specialty) && (
           <div className="filter-summary" role="status">
