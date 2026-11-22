@@ -28,6 +28,65 @@ fn a_deadline_on_an_unpublished_day_can_use_earlier_capacity() {
 }
 
 #[test]
+fn an_unpublished_deadline_day_respects_its_published_neighbors() {
+    let mut fixture = Fixture::new();
+    fixture.set_day(FIRST_DAY, 60);
+    fixture.set_day(FIRST_DAY + 2, 0);
+    let mut terms = fixture.terms(FIRST_DAY + 1, 60);
+    for deadline in [
+        start_of(FIRST_DAY + 1),
+        start_of(FIRST_DAY + 2)
+            .checked_add(Duration::from_millis(1))
+            .unwrap(),
+    ] {
+        terms.deadline = deadline;
+        let input = fixture.request_params(BUYER, 1, terms);
+        assert_submit_rejected(&mut fixture, &input, ContractError::InvalidCalendar);
+    }
+
+    terms.deadline = start_of(FIRST_DAY + 2);
+    let id = fixture.submit(BUYER, 1, terms);
+    fixture.set_day(FIRST_DAY + 1, 0);
+    let proof = fixture.confirm_params(id, 1);
+    fixture.confirm(&proof);
+    assert_eq!(fixture.request(id).allocations[0].day, FIRST_DAY);
+}
+
+#[test]
+fn sparse_deadline_bounds_account_for_extreme_utc_offsets() {
+    let mut fixture = Fixture::new();
+    let offset = Duration::from_hours(14);
+    let previous = DayAvailability {
+        day: FIRST_DAY,
+        starts_at: start_of(FIRST_DAY).checked_add(offset).unwrap(),
+        ends_at: start_of(FIRST_DAY + 1).checked_add(offset).unwrap(),
+        free_minutes: 60,
+    };
+    let next = DayAvailability {
+        day: FIRST_DAY + 4,
+        starts_at: start_of(FIRST_DAY + 4).checked_sub(offset).unwrap(),
+        ends_at: start_of(FIRST_DAY + 5).checked_sub(offset).unwrap(),
+        free_minutes: 0,
+    };
+    for date in [previous, next] {
+        fixture
+            .call(SPECIALIST, "setDayAvailability", Amount::zero(), &date)
+            .unwrap();
+    }
+    let mut terms = fixture.terms(FIRST_DAY + 2, 60);
+    for deadline in [
+        previous.ends_at,
+        next.starts_at
+            .checked_add(Duration::from_millis(1))
+            .unwrap(),
+    ] {
+        terms.deadline = deadline;
+        let input = fixture.request_params(BUYER, 1, terms);
+        assert_submit_rejected(&mut fixture, &input, ContractError::InvalidCalendar);
+    }
+}
+
+#[test]
 fn allocates_backwards_and_keeps_committed_capacity_when_days_close() {
     let mut fixture = Fixture::new();
     fixture.set_day(FIRST_DAY, 480);
@@ -141,6 +200,56 @@ fn second_pending_request_can_confirm_only_with_its_own_dated_overtime() {
             .unwrap_err(),
         ContractError::InsufficientCapacity,
     );
+}
+
+#[test]
+fn confirms_a_full_year_of_capacity_and_dated_overtime() {
+    let mut fixture = Fixture::new();
+    let last_day = FIRST_DAY + 365;
+    for day in FIRST_DAY..=last_day {
+        fixture.set_day(day, 1);
+    }
+    let terms = fixture.terms(last_day, 366);
+    let id = fixture.submit(BUYER, 1, terms);
+    let competing = fixture.submit(OTHER_BUYER, 1, terms);
+    let input = fixture.confirm_params(id, 1);
+    let normal_outcome = fixture.confirm(&input);
+    let booked = fixture.request(id);
+
+    let mut extra = fixture.confirm_params(competing, 2);
+    extra.overtime = (FIRST_DAY..=last_day)
+        .map(|day| Overtime { day, minutes: 1 })
+        .collect();
+    let overtime_outcome = fixture.confirm(&extra);
+    assert!(
+        overtime_outcome.energy_used < normal_outcome.energy_used,
+        "dated overtime should skip writes to ordinary capacity: {} vs {} NRG",
+        overtime_outcome.energy_used.energy,
+        normal_outcome.energy_used.energy,
+    );
+    let overtime_booking = fixture.request(competing);
+    assert_eq!(booked.allocations.len(), 366);
+    assert_eq!(overtime_booking.allocations.len(), 366);
+    for (index, day) in (FIRST_DAY..=last_day).rev().enumerate() {
+        assert_eq!(
+            booked.allocations[index],
+            Allocation {
+                day,
+                ordinary_minutes: 1,
+                overtime_minutes: 0
+            }
+        );
+        assert_eq!(
+            overtime_booking.allocations[index],
+            Allocation {
+                day,
+                ordinary_minutes: 0,
+                overtime_minutes: 1
+            }
+        );
+        let state = fixture.day(day);
+        assert_eq!((state.free_minutes, state.reserved_minutes), (0, 1));
+    }
 }
 
 #[test]

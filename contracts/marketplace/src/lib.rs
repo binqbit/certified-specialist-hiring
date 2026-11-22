@@ -187,7 +187,7 @@ fn submit_request(
             .is_some(),
         ContractError::InvalidQualification
     );
-    capacity::plan(host.state(), &terms, now, &[])?;
+    capacity::plan(host.state(), &terms, now, &[], |_| {})?;
     let panel = auditors::booking_quote(host, crypto, buyer, &terms, &panel)?;
     let mut encoded_terms = Vec::from(&b"CSH:terms:v3"[..]);
     encoded_terms.extend(to_bytes(&(buyer, terms)));
@@ -264,9 +264,16 @@ fn confirm_request(
         ContractError::WrongAmount
     );
     credential::verify(ctx, host, crypto, &input, request.terms.qualification)?;
-    let allocations = capacity::plan(host.state(), &request.terms, now, &input.overtime)?;
+    let mut allocations = Vec::new();
+    capacity::plan(
+        host.state(),
+        &request.terms,
+        now,
+        &input.overtime,
+        |allocation| allocations.push(allocation),
+    )?;
     let state = host.state_mut();
-    for allocation in &allocations {
+    for allocation in allocations.iter().filter(|a| a.ordinary_minutes > 0) {
         let mut day = state
             .days
             .get_mut(&DayKey {

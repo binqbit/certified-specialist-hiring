@@ -4,6 +4,38 @@ pub(super) const MAX_WINDOW_DAYS: u32 = 366;
 const DAY_MS: u64 = 86_400_000;
 const MAX_UTC_OFFSET_MS: u64 = 14 * 3_600_000;
 
+struct NeighborBoundary {
+    distance: u32,
+    time: Timestamp,
+}
+
+// With UTC offsets in ±14 hours, only dates one or two ordinals away can
+// constrain an unpublished date. An immediate neighbor already constrains the
+// more distant one, since all published consecutive days share a boundary.
+fn neighboring_boundaries(
+    days: &StateMap<DayKey, DayCapacity>,
+    specialist: AccountAddress,
+    day: u32,
+) -> (Option<NeighborBoundary>, Option<NeighborBoundary>) {
+    let previous = (1..=2).find_map(|distance| {
+        let day = day.checked_sub(distance)?;
+        let previous = days.get(&DayKey { specialist, day })?;
+        Some(NeighborBoundary {
+            distance,
+            time: previous.ends_at,
+        })
+    });
+    let next = (1..=2).find_map(|distance| {
+        let day = day.checked_add(distance)?;
+        let next = days.get(&DayKey { specialist, day })?;
+        Some(NeighborBoundary {
+            distance,
+            time: next.starts_at,
+        })
+    });
+    (previous, next)
+}
+
 #[receive(
     contract = "marketplace",
     name = "setDayAvailability",
@@ -42,38 +74,19 @@ fn set_day_availability(
         );
         current.reserved_minutes
     } else {
-        // A 28-hour swing in UTC offset can also overlap dates two ordinals apart.
-        // More distant dates cannot overlap under the bounds above.
-        for distance in 1..=2 {
-            if let Some(previous) = key
-                .day
-                .checked_sub(distance)
-                .and_then(|day| days.get(&DayKey { specialist, day }))
-            {
-                ensure!(
-                    if distance == 1 {
-                        previous.ends_at == input.starts_at
-                    } else {
-                        previous.ends_at <= input.starts_at
-                    },
-                    ContractError::InvalidCalendar
-                );
-            }
-            if let Some(next) = key
-                .day
-                .checked_add(distance)
-                .and_then(|day| days.get(&DayKey { specialist, day }))
-            {
-                ensure!(
-                    if distance == 1 {
-                        input.ends_at == next.starts_at
-                    } else {
-                        input.ends_at <= next.starts_at
-                    },
-                    ContractError::InvalidCalendar
-                );
-            }
-        }
+        let (previous, next) = neighboring_boundaries(days, specialist, key.day);
+        ensure!(
+            previous.is_none_or(|end| if end.distance == 1 {
+                end.time == input.starts_at
+            } else {
+                end.time <= input.starts_at
+            }) && next.is_none_or(|start| if start.distance == 1 {
+                input.ends_at == start.time
+            } else {
+                input.ends_at <= start.time
+            }),
+            ContractError::InvalidCalendar
+        );
         0
     };
     let _ = days.insert(
@@ -93,30 +106,36 @@ fn set_day_availability(
     Ok(())
 }
 
-/// Compute the complete allocation before modifying any capacity bucket.
+fn check_deadline(
+    days: &StateMap<DayKey, DayCapacity>,
+    terms: &Terms,
+    deadline_day: Option<&DayCapacity>,
+) -> Result<(), ContractError> {
+    let deadline = terms.deadline;
+    let valid = if let Some(date) = deadline_day {
+        date.starts_at < deadline && deadline <= date.ends_at
+    } else {
+        let nominal = u64::from(terms.last_day) * DAY_MS;
+        let (previous, next) = neighboring_boundaries(days, terms.specialist, terms.last_day);
+        deadline.timestamp_millis() > nominal.saturating_sub(MAX_UTC_OFFSET_MS)
+            && deadline.timestamp_millis() <= nominal + DAY_MS + MAX_UTC_OFFSET_MS
+            && previous.is_none_or(|end| end.time < deadline)
+            && next.is_none_or(|start| deadline <= start.time)
+    };
+    ensure!(valid, ContractError::InvalidCalendar);
+    Ok(())
+}
+
+/// Submission only checks feasibility. Confirmation also collects the allocation
+/// to reserve after the full plan passes.
 pub(super) fn plan(
     state: &State,
     terms: &Terms,
     now: Timestamp,
     overtime: &[Overtime],
-) -> Result<Vec<Allocation>, ContractError> {
+    mut on_allocation: impl FnMut(Allocation),
+) -> Result<(), ContractError> {
     let specialist = terms.specialist;
-    // An unpublished deadline day has zero ordinary capacity. Its local UTC
-    // boundaries may be unknown even when earlier days can cover the work.
-    let deadline_day = state.days.get(&DayKey {
-        specialist,
-        day: terms.last_day,
-    });
-    let valid_deadline = match deadline_day {
-        Some(day) => day.starts_at < terms.deadline && terms.deadline <= day.ends_at,
-        None => {
-            let nominal = u64::from(terms.last_day) * DAY_MS;
-            let deadline = terms.deadline.timestamp_millis();
-            deadline > nominal.saturating_sub(MAX_UTC_OFFSET_MS)
-                && deadline <= nominal + DAY_MS + MAX_UTC_OFFSET_MS
-        }
-    };
-    ensure!(valid_deadline, ContractError::InvalidCalendar);
     ensure!(
         overtime.len() <= (terms.last_day - terms.first_day + 1) as usize
             && overtime.windows(2).all(|pair| pair[0].day < pair[1].day),
@@ -125,10 +144,12 @@ pub(super) fn plan(
     let mut extras = overtime.iter().rev().peekable();
     let mut remaining = terms.minutes;
     let mut extra_total = 0u32;
-    let mut allocated = Vec::new();
     for day in (terms.first_day..=terms.last_day).rev() {
         let extra = extras.next_if(|entry| entry.day == day);
         let capacity = state.days.get(&DayKey { specialist, day });
+        if day == terms.last_day {
+            check_deadline(&state.days, terms, capacity.as_deref())?;
+        }
         let eligible =
             capacity.filter(|entry| entry.ends_at > now && entry.starts_at < terms.deadline);
         let ordinary_minutes = eligible
@@ -148,7 +169,7 @@ pub(super) fn plan(
             0
         };
         if ordinary_minutes > 0 || overtime_minutes > 0 {
-            allocated.push(Allocation {
+            on_allocation(Allocation {
                 day,
                 ordinary_minutes,
                 overtime_minutes,
@@ -166,5 +187,5 @@ pub(super) fn plan(
         extra_total == remaining,
         ContractError::InsufficientCapacity
     );
-    Ok(allocated)
+    Ok(())
 }
