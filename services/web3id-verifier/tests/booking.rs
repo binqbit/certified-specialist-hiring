@@ -91,6 +91,115 @@ fn verified_confirmation(
 }
 
 #[test]
+fn local_credential_booking_and_audit() {
+    use auditor_interface::{
+        AuditAnswer, AuditVerdict, BinaryDecision, CaseCommitment, ReviewRound, SubmitReview,
+        VerdictSource,
+    };
+    use market::{
+        audit::{agreed_terms, audit_view, open_case, opening, POLICY_DOCUMENT, WINDOWS},
+        AUDITOR, BUYER_DEPOSIT, INITIAL_PAYMENT, WORK,
+    };
+    use marketplace::{Reserves, SubmitAuditableRequest};
+
+    let mut fixture = Fixture::new();
+    fixture.set_day(FIRST_DAY, 60);
+    let request = fixture.request_params(BUYER, 1, agreed_terms(&fixture));
+    let id = request.id;
+    let buyer_before = fixture.account_balance(BUYER);
+    let funding = fixture
+        .call(
+            BUYER,
+            "submitAuditableRequest",
+            INITIAL_PAYMENT,
+            &SubmitAuditableRequest {
+                request,
+                policy_document: POLICY_DOCUMENT,
+                windows: WINDOWS,
+            },
+        )
+        .unwrap();
+    assert_eq!(fixture.balance(), INITIAL_PAYMENT);
+    assert_eq!(
+        fixture.account_balance(BUYER),
+        buyer_before - INITIAL_PAYMENT - funding.transaction_fee
+    );
+
+    let global = GlobalContext::generate_size("synthetic booking parameters".into(), 1);
+    let confirmation = verified_confirmation(&fixture, &global, id, 1);
+    let specialist_before = fixture.account_balance(SPECIALIST);
+    let confirmed = fixture.confirm(&confirmation);
+    assert_eq!(
+        fixture.account_balance(SPECIALIST),
+        specialist_before - SPECIALIST_DEPOSIT - confirmed.transaction_fee
+    );
+    let booked = fixture.request(id);
+    assert_eq!(booked.status, RequestStatus::Confirmed);
+    assert_eq!(
+        booked.reserves,
+        Reserves {
+            work: WORK,
+            buyer: BUYER_DEPOSIT,
+            specialist: SPECIALIST_DEPOSIT,
+        }
+    );
+    assert_eq!(fixture.day(FIRST_DAY).reserved_minutes, 60);
+
+    let opening = opening(id);
+    let key = open_case(&mut fixture, BUYER, &opening).unwrap();
+    assert_eq!(key.consumer, fixture.address);
+    fixture.registry_call(
+        SPECIALIST,
+        "respondCase",
+        &CaseCommitment {
+            key,
+            digest: [0x55; 32],
+        },
+    );
+    fixture
+        .chain
+        .tick_block_time(Duration::from_millis(WINDOWS.response_ms))
+        .unwrap();
+    for (round, answer, report) in [
+        (ReviewRound::First, AuditAnswer::Insufficient, [0x56; 32]),
+        (ReviewRound::Repeat, AuditAnswer::Yes, [0x57; 32]),
+    ] {
+        assert_eq!(
+            audit_view::<Option<AuditVerdict>>(&fixture, "viewVerdict", &key),
+            None
+        );
+        fixture.registry_call(
+            AUDITOR,
+            "submitReview",
+            &SubmitReview {
+                key,
+                round,
+                answer,
+                report,
+            },
+        );
+    }
+    assert_eq!(
+        audit_view::<Option<AuditVerdict>>(&fixture, "viewVerdict", &key),
+        Some(AuditVerdict {
+            key,
+            subject: booked.terms_digest,
+            question: opening.question,
+            decision: BinaryDecision::Yes,
+            source: VerdictSource::Panel(ReviewRound::Repeat),
+        })
+    );
+    assert_eq!(fixture.request(id), booked);
+    assert_eq!(fixture.balance(), WORK + BUYER_DEPOSIT + SPECIALIST_DEPOSIT);
+    assert_eq!(
+        fixture
+            .chain
+            .contract_balance(fixture.config.auditor_registry),
+        Some(Amount::zero())
+    );
+}
+
+#[test]
 fn wallet_proof_funds_a_booking_and_live_cis4_revocation_blocks_the_next_confirmation() {
     let mut fixture = Fixture::new();
     let global = GlobalContext::generate_size("synthetic booking parameters".into(), 1);

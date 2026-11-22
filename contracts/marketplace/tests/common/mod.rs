@@ -1,3 +1,6 @@
+#[allow(dead_code)]
+pub mod audit;
+
 use std::path::{Path, PathBuf};
 
 use auditor_interface::{
