@@ -6,7 +6,7 @@ revision=a760ba0d5a127bf4dec50698ef3974a406ba6ca5
 source_url="https://raw.githubusercontent.com/Concordium/concordium-rust-smart-contracts/$revision/examples/credential-registry"
 export RUSTUP_TOOLCHAIN=1.99.1
 cargo_path="$(rustup which cargo)"
-export PATH="$(dirname -- "$cargo_path"):$PATH"
+export PATH="${cargo_path%/*}:$PATH"
 # Preserve the Cargo registry prefix embedded in the fixture's panic locations.
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 mkdir -p -- "$CARGO_HOME"

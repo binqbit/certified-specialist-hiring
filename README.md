@@ -25,7 +25,7 @@ docker compose cp test:/workspace/target/concordium/marketplace.schema.bin targe
 docker compose down
 ```
 
-The audit module and schema are in the same directory as `audit.wasm.v1` and `audit.schema.bin`. Use the module reference from the exact artifact you deploy. A native build under a different Cargo home can embed different dependency paths and produce a different module hash with the same ABI.
+The audit module and schema are in the same directory as `audit.wasm.v1` and `audit.schema.bin`. Use the module reference from the exact artifact you deploy. A native build under a different Cargo home can embed different dependency paths and produce a different module hash with the same ABI. The CIS-4 fixture includes its own procedure for rebuilding the pinned upstream bytes. [Rebuild the credential registry](tests/fixtures/cis4/README.md#verify-the-fixture)
 
 ## Docs
 
