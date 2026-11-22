@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
+import './service-detail.css';
 import {
   ArrowRight,
   ArrowUpRight,
-  BadgeCheck,
   BookOpen,
   Check,
   ChevronDown,
@@ -49,27 +49,25 @@ export function ProgrammeLinks() {
       {catalogue.data.specialties.map((s) => (
         <section key={s.id}>
           <h3>{s.title}</h3>
-          <ul className="credential-list">
+          <ul className="programme-list">
             {s.recommendations.map((p) => (
               <li key={p.programmeId}>
-                <div>
-                  <strong>{p.title}</strong>
-                  <span>
-                    {p.issuer} · {p.programmeId}
-                  </span>
-                  <p>{p.rationale}</p>
-                  <div className="inline-links">
-                    <a href={p.sourceUrl} target="_blank" rel="noreferrer">
-                      Programme <ArrowUpRight size={13} />
-                    </a>
-                    <a
-                      href={p.verificationUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Issuer verification <ArrowUpRight size={13} />
-                    </a>
-                  </div>
+                <h4>{p.title}</h4>
+                <p className="programme-issuer">
+                  {p.issuer} <code>{p.programmeId}</code>
+                </p>
+                <p>{p.rationale}</p>
+                <div className="inline-links">
+                  <a href={p.sourceUrl} target="_blank" rel="noreferrer">
+                    Programme <ArrowUpRight size={14} />
+                  </a>
+                  <a
+                    href={p.verificationUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Issuer verification <ArrowUpRight size={14} />
+                  </a>
                 </div>
               </li>
             ))}
@@ -121,24 +119,23 @@ function OfferCard({
   const offerPath = '/offers/' + offer.id + queryString;
   return (
     <article className="offer-card">
-      <div className="card-top">
-        <Avatar name={offer.ownerName} />
-        <div>
-          <span className="owner">{offer.ownerName}</span>
-          <Specialty value={offer.specialty} />
-        </div>
-      </div>
+      <Specialty value={offer.specialty} />
       <h3>
         <a href={link(offerPath)}>{offer.title}</a>
       </h3>
       <p className="card-description">{offer.description}</p>
-      <div className="credential-count">
-        <BadgeCheck size={16} />
-        {offer.qualifications.length === 0
-          ? 'No qualifications listed'
-          : offer.qualifications.length +
-            ' listed qualification' +
-            (offer.qualifications.length === 1 ? '' : 's')}
+      <div className="card-owner">
+        <Avatar name={offer.ownerName} small />
+        <div>
+          <span className="owner">{offer.ownerName}</span>
+          <span className="credential-count">
+            {offer.qualifications.length === 0
+              ? 'No qualifications listed'
+              : offer.qualifications.length +
+                ' listed qualification' +
+                (offer.qualifications.length === 1 ? '' : 's')}
+          </span>
+        </div>
       </div>
       <footer>
         <span className="rate">
@@ -237,21 +234,18 @@ export function Directory({
             fetchPriority="high"
           />
         </div>
-      </section>
-      {brief && actor && <SelectedBrief id={brief} actor={actor} />}
-      <section className="directory listing">
-        <div className="toolbar">
+        <div role="search" aria-label="Filter services" className="toolbar">
           <label className="search">
             <Search size={18} />
-            <span className="sr-only">Search specialists and services</span>
+            <span className="sr-only">Search by service, specialist, issuer or qualification</span>
             <input
               type="search"
-              placeholder="Search specialists, services or qualifications"
+              placeholder="Search the directory"
               value={search}
               onChange={(e) => filter(e.target.value, specialty, sort)}
             />
           </label>
-          <label className="select-field">
+          <label className="select-field specialty-filter">
             <SlidersHorizontal size={16} />
             <span className="sr-only">Specialty</span>
             <select
@@ -265,7 +259,7 @@ export function Directory({
             </select>
             <ChevronDown size={14} />
           </label>
-          <label className="select-field">
+          <label className="select-field sort-filter">
             <span className="sort-label">Sort</span>
             <select
               aria-label="Sort services"
@@ -278,10 +272,13 @@ export function Directory({
             <ChevronDown size={14} />
           </label>
         </div>
+      </section>
+      {brief && actor && <SelectedBrief id={brief} actor={actor} />}
+      <section className="directory listing">
         <div className="section-head">
           <h2>
             Available services{' '}
-            {all.data && <span className="count">{records.length}</span>}
+            {all.data && <span className="count">{filtered.length}</span>}
           </h2>
           {actor ? (
             <GoLink kind="text" to="/offers/new">
@@ -299,8 +296,10 @@ export function Directory({
         </div>
         {(search || specialty) && (
           <div className="filter-summary" role="status">
-            {filtered.length} matching{' '}
-            {filtered.length === 1 ? 'service' : 'services'}
+            <span>
+              {filtered.length} matching {filtered.length === 1 ? 'service' : 'services'}
+              {specialty && ' in ' + specialty}
+            </span>
             <button onClick={() => filter('', '', sort)}>
               Clear filters <X size={13} />
             </button>
@@ -389,65 +388,66 @@ export function OfferDetail({
   return (
     <>
       <Back to={directoryPath}>Directory</Back>
-      <div className="detail-grid">
-        <div className="stack">
-          <div className="page-title">
-            <Specialty value={o.specialty} />
-            <h1>{o.title}</h1>
-            <div className="person">
-              <Avatar name={o.ownerName} small />
-              {o.ownerName}
-              {o.ownerId.startsWith('local:') && (
-                <span className="quiet">· Local account</span>
-              )}
+      <article className="service-sheet" aria-labelledby="service-title">
+        <header className="service-masthead">
+          <div className="service-identity">
+            <div className="service-context">
+              <Specialty value={o.specialty} />
+              <span>Offer revision {o.revision}</span>
+            </div>
+            <h1 id="service-title">{o.title}</h1>
+            <div className="service-specialist">
+              <Avatar name={o.ownerName} />
+              <div>
+                <strong>{o.ownerName}</strong>
+                {o.ownerId.startsWith('local:') && <small>Local account</small>}
+              </div>
             </div>
           </div>
-          <section className="panel">
+          <section className="service-terms" aria-labelledby="service-terms-title">
+            <h2 id="service-terms-title">Service terms</h2>
+            <p className="service-rate">
+              <strong>{ccd(o.hourlyRateMicroCcd)} CCD</strong> per hour
+            </p>
+            <p className="service-quote-note">
+              The specialist quotes a fixed price after reviewing your brief.
+            </p>
+            <div className="service-action">
+              {own ? (
+                <GoLink to={'/offers/' + id + '/edit'}>Edit offer</GoLink>
+              ) : o.published ? (
+                <button
+                  className="button primary"
+                  onClick={() => requireSignIn('/share/' + id + query)}
+                >
+                  <FilePlus2 size={16} />
+                  Share a brief
+                </button>
+              ) : (
+                <p>Unpublished</p>
+              )}
+              {own && o.published && (
+                <span className="quiet">
+                  <Check size={14} />
+                  Published in directory
+                </span>
+              )}
+            </div>
+          </section>
+        </header>
+        <div className="service-information">
+          <section className="service-overview">
             <h2>Service overview</h2>
             <p className="prose">{o.description}</p>
           </section>
           <Qualifications offer={o} />
-          {o.ownerId.startsWith('wallet:testnet:') && (
-            <PortfolioPanel
-              account={o.ownerId.slice('wallet:testnet:'.length)}
-            />
-          )}
         </div>
-        <aside className="panel summary">
-          <h2>Service terms</h2>
-          <div className="summary-rate">
-            <strong>{ccd(o.hourlyRateMicroCcd)} CCD</strong>
-            <span> per hour</span>
-          </div>
-          <p className="muted">
-            The specialist quotes a fixed price after reviewing your brief.
-          </p>
-          <div className="subtle-row">
-            <span>Offer revision</span>
-            <strong>{o.revision}</strong>
-          </div>
-          {own ? (
-            <GoLink to={'/offers/' + id + '/edit'}>Edit offer</GoLink>
-          ) : o.published ? (
-            <button
-              className="button primary"
-              onClick={() => requireSignIn('/share/' + id + query)}
-            >
-              <FilePlus2 size={16} />
-              Share a brief
-            </button>
-          ) : (
-            <p>Unpublished</p>
-          )}
-          {own && o.published && (
-            <span className="quiet">
-              <Check size={14} />
-              Published in directory
-            </span>
-          )}
-        </aside>
-      </div>
-      <Programmes />
+        {o.ownerId.startsWith('wallet:testnet:') && (
+          <PortfolioPanel
+            account={o.ownerId.slice('wallet:testnet:'.length)}
+          />
+        )}
+      </article>
     </>
   );
 }

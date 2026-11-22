@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  BadgeCheck,
+  BookOpen,
   BriefcaseBusiness,
   Cloud,
   Database,
@@ -257,20 +257,21 @@ export function ClaimList({ claims }: { claims: Qualification[] }) {
 }
 export function Qualifications({ offer }: { offer: Offer }) {
   return (
-    <section className="panel">
-      <h2>
-        <BadgeCheck size={20} />
-        Qualifications
-      </h2>
-      <p className="muted">
-        Listed by the specialist. Check the issuer and source before relying on
-        a qualification.
-      </p>
-      {offer.qualifications.length === 0 ? (
-        <p>No qualifications listed.</p>
+    <section className="service-qualifications">
+      <h2>Qualifications</h2>
+      {offer.qualifications.length ? (
+        <>
+          <p>Listed by the specialist. Check each qualification with its issuer.</p>
+          <ClaimList claims={offer.qualifications} />
+        </>
       ) : (
-        <ClaimList claims={offer.qualifications} />
+        <p>No qualifications listed.</p>
       )}
+      <a className="service-guide-link" href={link('/guide')}>
+        <BookOpen size={15} />
+        Qualification guide
+        <ArrowRight size={14} />
+      </a>
     </section>
   );
 }

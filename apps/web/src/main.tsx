@@ -105,7 +105,7 @@ function App() {
             check a qualification listed by a specialist.
           </p>
         </div>
-        <section className="panel">
+        <section className="programme-library">
           <h2>Recommended programmes</h2>
           <ProgrammeLinks />
         </section>

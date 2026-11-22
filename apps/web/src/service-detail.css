@@ -1,0 +1,211 @@
+.service-sheet {
+  --service-padding: clamp(22px, 3.4vw, 52px);
+  --service-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.service-masthead,
+.service-information {
+  display: grid;
+  grid-template-columns: var(--service-columns);
+}
+.service-masthead {
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  background: linear-gradient(108deg, #123d47, #0c2838 62%, #0a2332);
+  border-bottom: 1px solid var(--line);
+}
+.service-masthead::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0;
+  background: repeating-radial-gradient(ellipse 52% 190% at 3% -110%, transparent 0 26px, rgb(132 232 211 / 13%) 27px, transparent 28px 44px);
+  mask-image: linear-gradient(100deg, transparent 13%, black 51%, transparent 73%);
+}
+.service-identity,
+.service-terms,
+.service-overview,
+.service-qualifications {
+  min-width: 0;
+  padding: var(--service-padding);
+}
+.service-context,
+.service-specialist,
+.service-action,
+.service-guide-link {
+  display: flex;
+  align-items: center;
+}
+.service-context {
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.service-context .specialty {
+  margin: 0;
+  font: inherit;
+  color: var(--accent);
+}
+.service-context > span + span {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--control-line);
+}
+.service-identity h1 {
+  margin: 15px 0 22px;
+  max-width: 24ch;
+  font-size: clamp(32px, 3.8vw, 54px);
+  line-height: 1.06;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+.service-specialist {
+  gap: 11px;
+}
+.service-specialist strong,
+.service-specialist small {
+  display: block;
+}
+.service-specialist strong {
+  font-size: 15px;
+  font-weight: 620;
+}
+.service-specialist small {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.service-terms {
+  margin-block: clamp(24px, 3vw, 40px);
+  padding-block: 0;
+  border-inline-start: 1px solid var(--line);
+}
+.service-terms h2 {
+  font-size: 13px;
+  font-weight: 570;
+  letter-spacing: 0.015em;
+  color: var(--muted);
+}
+.service-rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 7px;
+  font-size: 14px;
+  color: var(--muted);
+  margin: 5px 0;
+}
+.service-rate strong {
+  color: var(--ink);
+  font-size: clamp(26px, 2.5vw, 34px);
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.045em;
+}
+.service-quote-note,
+.service-qualifications > p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.service-quote-note {
+  max-width: 42ch;
+}
+.service-action {
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 16px;
+}
+.service-information h2 {
+  font-size: clamp(20px, 1.65vw, 25px);
+}
+.service-overview .prose {
+  max-width: 60ch;
+  margin-top: 13px;
+  font-size: clamp(15px, 1.15vw, 17px);
+  line-height: 1.7;
+}
+.service-qualifications > p {
+  margin-top: 12px;
+}
+.service-qualifications .credential-list {
+  margin: 16px 0;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--control-line);
+}
+.service-qualifications .credential-list li {
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.service-qualifications .credential-list li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.service-qualifications .credential-list strong {
+  font-size: 15px;
+}
+.service-guide-link {
+  gap: 7px;
+  width: fit-content;
+  min-height: 32px;
+  margin-top: 12px;
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--muted);
+}
+.service-guide-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.service-sheet > .portfolio {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.service-sheet .portfolio .disclosure,
+.service-sheet .portfolio .disclosed {
+  padding-inline: var(--service-padding);
+}
+@media (max-width: 740px) {
+  .service-sheet {
+    --service-columns: minmax(0, 1fr);
+  }
+  .service-terms {
+    margin: 0 var(--service-padding) var(--service-padding);
+    padding: 18px 0 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+  .service-qualifications {
+    margin-inline: var(--service-padding);
+    padding-inline: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (min-width: 465px) and (max-width: 740px) {
+  .service-terms {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 18px;
+  }
+  .service-quote-note {
+    grid-column: 1;
+  }
+  .service-action {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    align-self: center;
+    justify-self: end;
+    flex-direction: column;
+    align-items: flex-end;
+    margin: 0;
+  }
+}

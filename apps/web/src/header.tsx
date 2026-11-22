@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import {
-  BriefcaseBusiness,
+  BadgeCheck,
   LayoutGrid,
   Menu,
   UserCircle2,
@@ -76,7 +76,7 @@ export function Header({
       <div className="header-inner">
         <a className="brand" href={link('/directory')} onClick={follow}>
           <span className="brand-icon">
-            <BriefcaseBusiness size={24} strokeWidth={1.85} />
+            <BadgeCheck size={24} strokeWidth={1.85} />
           </span>
           <span>
             Certified<small>Specialist hiring</small>
