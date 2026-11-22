@@ -96,7 +96,7 @@ def update():
         compose("build")
         compose("run", "--rm", "--no-deps", "bootstrap", "--check")
         services = compose("ps", "--status", "running", "--services", "api", "worker",
-                           stdout=subprocess.PIPE, text=True).stdout.splitlines()
+                           stdout=subprocess.PIPE, text=True).stdout.split()
         try:
             if services:
                 compose("stop", *services)

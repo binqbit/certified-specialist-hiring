@@ -65,8 +65,8 @@ def fetch(url):
         return error.code, json.load(error)
 
 
-def eventually(description, check):
-    deadline = time.monotonic() + 60
+def eventually(description, check, timeout=60):
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         try:
             if check():
@@ -150,16 +150,26 @@ def exercise(source, restore):
     failed = source.compose("run", "--rm", "--no-deps", "migrate", capture_output=True, check=False)
     assert failed.returncode and "previously applied but has been modified" in failed.stdout + failed.stderr
     eventually("checksum mismatch to fail readiness", lambda: fetch(api + "/readyz")[0] == 503)
+    rejected = source.manage("update", capture_output=True, check=False)
+    assert rejected.returncode and "Update incomplete" in rejected.stderr
+    assert not source.compose("ps", "--services", "--status", "running", "api", "worker",
+                              capture_output=True).stdout.split()
     assert bytes.fromhex(checksum)
     source.sql(f"UPDATE public._sqlx_migrations SET checksum=decode('{checksum}','hex') WHERE version={int(version)}")
-    eventually("valid migration history", lambda: fetch(api + "/readyz")[0] == 200)
+    source.manage("update")
+    api = source.url("api", 8080)
+    assert fetch(api + "/readyz")[0] == 200
 
     source.compose("stop", "postgres")
     eventually("DB outage readiness", lambda: fetch(api + "/readyz")[0] == 503)
     assert fetch(api + "/livez") == (200, {"status": "alive"})
     eventually("DB outage in monitoring", lambda: monitored_targets(prom, "csh_backend_ready == 0") == jobs)
+    firing = 'ALERTS{alertname="BackendUnavailable",alertstate="firing"} == 1'
+    eventually("both sustained-outage alerts to fire",
+               lambda: monitored_targets(prom, firing) == jobs, timeout=110)
     source.compose("start", "postgres")
     eventually("database reconnect", lambda: monitored_targets(prom, "csh_backend_ready == 1") == jobs)
+    eventually("both alerts to resolve", lambda: not monitored_targets(prom, firing))
 
     # An independent marker proves that both the named volume and a fresh restore retain data.
     marker = uuid4().hex
@@ -168,10 +178,22 @@ def exercise(source, restore):
     archive = Path(source.manage("backup", stdout=subprocess.PIPE).stdout.strip())
     with archive.open("rb") as stream:
         assert stream.read(5) == b"PGDMP"
+    archives = set(archive.parent.glob("*.dump"))
     check_credential_preflight(source)
-    assert list(archive.parent.glob("*.dump")) == [archive]
+    assert set(archive.parent.glob("*.dump")) == archives
+    # An unwritable backup destination aborts the release after writers are paused.
+    # Reuse the archive itself as a non-directory, leaving the valid dump intact.
+    failed = subprocess.run(
+        [str(ROOT / "infra/backend/manage"), "update"], cwd=ROOT,
+        env={**source.env, "CSH_BACKEND_BACKUP_DIR": str(archive)},
+        capture_output=True, text=True,
+    )
+    assert failed.returncode and str(archive) in failed.stderr
+    assert fetch(source.url("api", 8080) + "/readyz")[0] == 200
+    source.compose("exec", "-T", "worker", "curl", "--fail", "--silent",
+                   "http://127.0.0.1:8080/readyz")
     source.manage("update")
-    assert len(list(archive.parent.glob("*.dump"))) == 2
+    assert len(set(archive.parent.glob("*.dump")) - archives) == 1
     assert fetch(source.url("api", 8080) + "/readyz")[0] == 200
     assert source.sql("SELECT value FROM public.restore_check") == marker
     assert source.sql(history_sql) == history

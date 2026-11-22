@@ -30,6 +30,8 @@ The one-shot jobs should show exit code zero. A live HTTP process returns 200 at
 
 In Prometheus, inspect `up` for scrape reachability and `csh_backend_ready` for dependency health. `csh_worker_heartbeat_last_success_timestamp_seconds` shows the last successful heartbeat in this process. `BackendUnavailable` fires after a target stays unreachable or unready for one minute. Inspect firing alerts in the local Prometheus interface. The Rust services emit JSON logs and honor `RUST_LOG` (default `info`).
 
+Run `python3 tests/backend/check.py` to repeat the CI lifecycle checks locally. It creates two disposable Compose projects on automatically assigned ports, exercises database outages, alert firing and recovery, failed updates and a restore, and removes its own volumes on exit.
+
 ## Update the running backend
 
 Check out the desired revision and run the update from the same project and secrets configuration as the existing stack.
