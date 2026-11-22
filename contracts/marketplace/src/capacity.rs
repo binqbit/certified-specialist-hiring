@@ -189,3 +189,19 @@ pub(super) fn plan(
     );
     Ok(())
 }
+
+#[receive(
+    contract = "marketplace",
+    name = "viewDay",
+    parameter = "DayKey",
+    return_value = "Option<DayCapacity>",
+    error = "ContractError"
+)]
+fn view_day(
+    ctx: &ReceiveContext,
+    host: &Host<State>,
+) -> Result<Option<DayCapacity>, ContractError> {
+    let mut key: DayKey = parameter(ctx.parameter_cursor())?;
+    key.specialist = canonical(key.specialist);
+    Ok(host.state().days.get(&key).map(|day| *day))
+}
