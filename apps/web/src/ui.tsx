@@ -182,18 +182,21 @@ export const statusLabel: Record<Proposal['status'], string> = {
 export function Status({ value }: { value: Proposal['status'] }) {
   return <span className={'status ' + value}>{statusLabel[value]}</span>;
 }
-export function Specialty({ value }: { value: string }) {
+export function specialtyIcon(value: string) {
   const text = value.toLowerCase();
-  const Icon = text.includes('cloud')
+  return text.includes('cloud')
     ? Cloud
     : text.includes('data')
       ? Database
       : text.includes('platform')
         ? Layers3
         : BriefcaseBusiness;
+}
+export function Specialty({ value }: { value: string }) {
+  const Icon = specialtyIcon(value);
   return (
     <span className="specialty">
-      <Icon size={15} />
+      <Icon size={15} aria-hidden="true" />
       {value}
     </span>
   );

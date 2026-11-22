@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import './service-detail.css';
 import {
+  ArrowDownAZ,
+  ArrowDownNarrowWide,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -8,11 +10,12 @@ import {
   ChevronDown,
   FilePlus2,
   Search,
-  SlidersHorizontal,
+  LayoutGrid,
   X,
 } from 'lucide-react';
 import type { Actor, Brief, Offer } from './api';
 import { useQuery } from './api';
+import { ChoiceField } from './ChoiceField';
 import { PortfolioPanel } from './portfolio';
 import {
   Avatar,
@@ -25,6 +28,7 @@ import {
   Loading,
   Qualifications,
   Specialty,
+  specialtyIcon,
 } from './ui';
 
 interface Programme {
@@ -171,7 +175,7 @@ export function Directory({
   }, []);
   const search = params.get('q') || '';
   const specialty = params.get('specialty') || '';
-  const sort = params.get('sort') || 'name';
+  const sort = params.get('sort') === 'rate' ? 'rate' : 'name';
   const brief = actor ? params.get('brief') || undefined : undefined;
   function filter(q: string, s: string, o: string) {
     const next = new URLSearchParams();
@@ -187,7 +191,8 @@ export function Directory({
     setParams(next);
   }
   const records = all.data || [];
-  const specialties = [...new Set(records.map((r) => r.specialty))].sort();
+  const specialties = new Set(records.map((r) => r.specialty));
+  if (specialty) specialties.add(specialty);
   const query = search.trim().toLocaleLowerCase();
   const filtered = records
     .filter(
@@ -247,32 +252,32 @@ export function Directory({
               onChange={(e) => filter(e.target.value, specialty, sort)}
             />
           </label>
-          <label className="select-field specialty-filter">
-            <SlidersHorizontal size={16} />
-            <span className="sr-only">Specialty</span>
-            <select
-              value={specialty}
-              onChange={(e) => filter(search, e.target.value, sort)}
-            >
-              <option value="">All specialties</option>
-              {specialties.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-            </select>
-            <ChevronDown size={14} />
-          </label>
-          <label className="select-field sort-filter">
-            <span className="sort-label">Sort</span>
-            <select
-              aria-label="Sort services"
-              value={sort}
-              onChange={(e) => filter(search, specialty, e.target.value)}
-            >
-              <option value="name">A–Z</option>
-              <option value="rate">Lowest rate</option>
-            </select>
-            <ChevronDown size={14} />
-          </label>
+          <ChoiceField
+            compact
+            className="specialty-filter"
+            label="Specialty"
+            value={specialty}
+            onChange={(selected) => filter(search, selected, sort)}
+            options={[
+              { value: '', label: 'All specialties', icon: LayoutGrid },
+              ...[...specialties].sort().map((label) => ({
+                value: label,
+                label,
+                icon: specialtyIcon(label),
+              })),
+            ]}
+          />
+          <ChoiceField
+            compact
+            className="sort-filter"
+            label="Sort services"
+            value={sort}
+            onChange={(selected) => filter(search, specialty, selected)}
+            options={[
+              { value: 'name', label: 'Title A–Z', icon: ArrowDownAZ },
+              { value: 'rate', label: 'Lowest rate', icon: ArrowDownNarrowWide },
+            ]}
+          />
         </div>
       </section>
       {brief && actor && <SelectedBrief id={brief} actor={actor} />}

@@ -482,20 +482,16 @@ main:has(> .form-panel) {
   background: #0b202e;
   border-top: 1px solid #2a4856;
 }
-.search,
-.select-field {
+.search {
   display: flex;
   align-items: center;
   gap: 8px;
   border: 1px solid var(--control-line);
-  background: var(--paper);
+  background: #112c3a;
   border-radius: 8px;
-  min-height: 42px;
+  min-height: 44px;
   color: var(--muted);
   padding: 0 12px;
-}
-.search {
-  background: #112c3a;
   flex: 1;
   min-width: 90px;
 }
@@ -509,59 +505,18 @@ main:has(> .form-panel) {
   background: transparent;
   font-size: 14px;
 }
-.search:focus-within,
-.select-field:focus-within {
+.search:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
-.select-field {
-  position: relative;
-  flex: none;
-  padding: 0;
-  font-size: 13px;
+.toolbar .choice-field .choice-trigger {
+  min-height: 44px;
 }
-.specialty-filter {
-  width: 218px;
+.toolbar .specialty-filter {
+  flex: 0 0 218px;
 }
-.sort-filter {
-  width: 154px;
-}
-.select-field select {
-  width: 100%;
-  min-width: 0;
-  align-self: stretch;
-  appearance: none;
-  background: transparent;
-  border: none;
-  color: var(--ink);
-  outline: none;
-  font-weight: 530;
-  padding: 8px 30px 8px 39px;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-.sort-filter select {
-  padding-left: 43px;
-}
-.select-field > svg,
-.sort-label {
-  position: absolute;
-  pointer-events: none;
-}
-.specialty-filter > svg:first-child,
-.sort-label {
-  left: 12px;
-}
-.select-field > svg:last-child {
-  right: 10px;
-}
-select option {
-  background: var(--paper);
-  color: var(--ink);
-}
-.sort-label {
-  color: var(--muted);
-  white-space: nowrap;
+.toolbar .sort-filter {
+  flex: 0 0 160px;
 }
 .filter-summary {
   display: flex;
@@ -1064,6 +1019,7 @@ select option {
   min-width: 0;
 }
 .field > span,
+.field > label,
 .qual-field legend {
   font-size: 14px;
   font-weight: 625;
@@ -1583,26 +1539,31 @@ dialog::backdrop {
 @media (max-width: 750px) {
   .toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(151px, 0.6fr);
+    grid-template-columns: minmax(0, 1fr) minmax(156px, 0.6fr);
   }
   .toolbar .search {
     grid-column: 1/-1;
   }
-  .select-field {
-    min-width: 0;
-    width: auto;
+}
+@media (max-width: 460px) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(128px, 0.62fr);
+  }
+  .toolbar .choice-field .choice-trigger {
+    padding-inline: 6px;
+    gap: 5px;
+    font-size: 13px;
+  }
+  .toolbar .choice-leading {
+    width: 16px;
+  }
+  .toolbar .choice-chevron {
+    width: 12px;
   }
 }
-@media (max-width: 430px) {
+@media (max-width: 374px) {
   .toolbar {
-    grid-template-columns: minmax(0, 1fr) 110px;
-  }
-  .specialty-filter > svg:first-child,
-  .sort-label {
-    display: none;
-  }
-  .select-field select {
-    padding-inline: 8px 25px;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 380px) {
@@ -1660,19 +1621,6 @@ dialog::backdrop {
   }
 }
 @media (max-width: 340px) {
-  .toolbar {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .specialty-filter > svg:first-child,
-  .sort-label {
-    display: block;
-  }
-  .specialty-filter select {
-    padding-left: 39px;
-  }
-  .sort-filter select {
-    padding-left: 43px;
-  }
   .header-inner:has(.workspace-link) .brand > span:last-child {
     position: absolute;
     width: 1px;

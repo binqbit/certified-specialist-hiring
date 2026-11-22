@@ -16,25 +16,95 @@ async function noHorizontalScroll(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 }
 
-test('selected directory filters remain legible across compact layouts', async ({ page }) => {
+async function chooseOption(page, field, optionName) {
+  await field.click();
+  await page.getByRole('listbox').getByRole('option', { name: optionName, exact: true }).click();
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+}
+
+test('directory choices distinguish keyboard focus from the applied specialty and sort', async ({ page }) => {
   await page.goto('/');
   const specialty = page.getByRole('combobox', { name: 'Specialty', exact: true });
   const sort = page.getByRole('combobox', { name: 'Sort services' });
-  await specialty.selectOption('Platform engineering');
-  await sort.selectOption('rate');
+  const aws = page.getByRole('link', { name: 'AWS architecture readiness review' });
+  const csv = page.getByRole('link', { name: 'CSV data quality review' });
+  await expect(aws).toBeVisible();
+  await expect(csv).toBeVisible();
+
+  const list = page.getByRole('listbox');
+  await specialty.press('Space');
+  const all = list.getByRole('option', { name: 'All specialties' });
+  await expect(all).toHaveAttribute('aria-selected', 'true');
+  await expect(all.locator('svg.lucide-check')).toBeVisible();
+  const cloud = list.getByRole('option', { name: 'Cloud architecture' });
+  const data = list.getByRole('option', { name: 'Data quality' });
+  const platform = list.getByRole('option', { name: 'Platform engineering' });
+  const icons = [];
+  for (const option of [cloud, data, platform]) {
+    const icon = option.locator('svg').first();
+    await expect(icon).toBeVisible();
+    icons.push(await icon.getAttribute('class'));
+  }
+  expect(new Set(icons).size).toBe(3);
+  await specialty.press('ArrowDown');
+  await expect(specialty).toHaveAttribute('aria-activedescendant', await cloud.getAttribute('id'));
+  await expect(cloud).toHaveAttribute('aria-selected', 'false');
+  await expect(csv).toBeVisible();
+  await specialty.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(specialty).toBeFocused();
+  await expect(specialty).toContainText('All specialties');
+  await expect(page).not.toHaveURL(/specialty=/);
+
+  await specialty.press('Enter');
+  await page.keyboard.type('cl');
+  await expect(specialty).toHaveAttribute('aria-activedescendant', await cloud.getAttribute('id'));
+  await specialty.press('Enter');
+  await expect(specialty).toContainText('Cloud architecture');
+  await expect(page).toHaveURL(/specialty=Cloud(?:%20|\+)architecture/);
+  await expect(aws).toBeVisible();
+  await expect(csv).toBeHidden();
+  await specialty.click();
+  await expect(cloud.locator('svg.lucide-check')).toBeVisible();
+  await page.getByRole('searchbox').click();
+  await expect(list).toBeHidden();
+  await chooseOption(page, specialty, 'All specialties');
+  await chooseOption(page, sort, 'Lowest rate');
+  await expect(page).toHaveURL(/sort=rate/);
+  const titles = page.getByRole('article').getByRole('heading', { level: 3 })
+    .filter({ hasText: /^(CSV data quality review|Kubernetes deployment review|AWS architecture readiness review)$/ });
+  await expect(titles).toHaveText(['CSV data quality review', 'Kubernetes deployment review', 'AWS architecture readiness review']);
+});
+
+test('directory choices and their selected labels fit compact screens', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('link', { name: 'Kubernetes deployment review' })).toBeVisible();
+  const specialty = page.getByRole('combobox', { name: 'Specialty', exact: true });
+  const sort = page.getByRole('combobox', { name: 'Sort services' });
+  await chooseOption(page, specialty, 'Platform engineering');
+  await chooseOption(page, sort, 'Lowest rate');
   await page.evaluate(() => document.fonts.ready);
-  for (const width of [280, 320, 361, 390, 431, 768]) {
+  for (const width of [280, 320, 361, 375, 390, 431, 768]) {
     await page.setViewportSize({ width, height: 844 });
     await noHorizontalScroll(page);
-    for (const field of [specialty, sort]) {
-      const fits = await field.evaluate((select) => {
-        const style = getComputedStyle(select);
-        const context = document.createElement('canvas').getContext('2d');
-        context.font = style.font;
-        const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        return context.measureText(select.selectedOptions[0].text).width <= available;
+    for (const [field, selected] of [[specialty, 'Platform engineering'], [sort, 'Lowest rate']]) {
+      const label = field.getByText(selected, { exact: true });
+      await expect(label).toBeVisible();
+      const singleLine = await label.evaluate(el => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return el.scrollWidth <= el.clientWidth + 1 && text.getClientRects().length === 1;
       });
-      expect(fits, `Selected option should fit at ${width}px`).toBe(true);
+      expect(singleLine, `Selected option should fit on one line at ${width}px`).toBe(true);
+      await field.click();
+      const list = page.getByRole('listbox');
+      const option = list.getByRole('option', { name: selected, exact: true });
+      await expect(option).toHaveAttribute('aria-selected', 'true');
+      await expect(option.locator('svg.lucide-check')).toBeVisible();
+      const box = await list.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      await field.press('Escape');
     }
   }
 });
@@ -48,7 +118,7 @@ test('directory search, issuer sources and qualification guide are usable on a n
   await search.fill('no such service in this workspace');
   await expect(page.getByRole('heading', { name: 'No matching services' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await page.getByRole('combobox', { name: 'Specialty' }).selectOption('Data quality');
+  await chooseOption(page, page.getByRole('combobox', { name: 'Specialty' }), 'Data quality');
   await search.fill('ISTQB');
   await expect(page.getByRole('article')).toHaveCount(1);
   await noHorizontalScroll(page);
@@ -59,10 +129,10 @@ test('directory search, issuer sources and qualification guide are usable on a n
   await expect(search).toHaveValue('ISTQB');
   await page.getByRole('banner').getByRole('link', { name: /^Certified/ }).click();
   await expect(search).toHaveValue('');
-  await expect(page.getByRole('combobox', { name: 'Specialty' })).toHaveValue('');
+  await expect(page.getByRole('combobox', { name: 'Specialty' })).toContainText('All specialties');
   await page.goBack();
   await expect(search).toHaveValue('ISTQB');
-  await expect(page.getByRole('combobox', { name: 'Specialty' })).toHaveValue('Data quality');
+  await expect(page.getByRole('combobox', { name: 'Specialty' })).toContainText('Data quality');
   const menu = page.getByRole('button', { name: /navigation/i });
   const guide = page.getByRole('link', { name: 'Qualifications', exact: true });
   await expect(guide).toBeHidden();
