@@ -84,7 +84,7 @@ export function OfferForm({
           qualifications.
         </p>
       </div>
-      <form className="form-panel" onSubmit={submit}>
+      <form className="form-panel workspace-form" onSubmit={submit}>
         <Fields>
           <Field label="Service title">
             <input

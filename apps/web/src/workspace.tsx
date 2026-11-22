@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import './workspace.css';
 import type { ReactNode } from 'react';
 import { ChevronRight, FileText, Handshake, Store } from 'lucide-react';
 import { useQuery } from './api';
@@ -33,7 +34,7 @@ export function Workspace({
     { id: 'offers', label: 'My offers', icon: Store },
   ];
   return (
-    <>
+    <div className="workspace-home">
       <div className="page-title">
         <h1>My workspace</h1>
         <p>
@@ -64,7 +65,7 @@ export function Workspace({
           </Suspense>
         </div>
       )}
-    </>
+    </div>
   );
 }
 function Row({

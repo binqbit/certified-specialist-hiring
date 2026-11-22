@@ -242,6 +242,9 @@ export function AccountDialog({
                   <button
                     type="button"
                     className="persona"
+                    aria-current={
+                      session.actor?.id === a.id ? 'true' : undefined
+                    }
                     key={a.id}
                     disabled={!!busy}
                     onClick={() => handle(a.id)}

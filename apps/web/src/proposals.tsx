@@ -100,7 +100,7 @@ function QuoteForm({
           {p.title} · {p.offerTitle}
         </p>
       </div>
-      <form className="form-panel" onSubmit={submit}>
+      <form className="form-panel workspace-form" onSubmit={submit}>
         <Fields>
           <Field label="Scope of work">
             <textarea
@@ -250,20 +250,36 @@ function Review({
     }
   }
   const required = p.requiredQualification;
+  const sharedBrief = (
+    <section className="record-reading stack compact">
+      <h2>
+        <FileText size={19} />
+        Shared brief
+      </h2>
+      <p className="prose">{p.description}</p>
+      <div>
+        <h3>Acceptance criteria</h3>
+        <p className="prose">{p.criteria}</p>
+      </div>
+      <p className="muted">
+        Requested deadline · {dateLabel(p.deadline)} (UTC)
+      </p>
+    </section>
+  );
   return (
     <>
       <Back to="/workspace/proposals">Shared proposals</Back>
-      <div className="page-title">
-        <Status value={p.status} />
-        <h1>{p.title}</h1>
-        <p>
-          {p.specialistName} · {p.offerTitle}
-        </p>
-      </div>
-      <div className="detail-grid">
-        <div className="stack">
-          {latest && (
-            <section className="panel">
+      <article className="work-record">
+        <header className="page-title record-heading">
+          <Status value={p.status} />
+          <h1>{p.title}</h1>
+          <p>
+            {p.specialistName} · {p.offerTitle}
+          </p>
+        </header>
+        <div className="record-lead">
+          {latest ? (
+            <section className="record-reading">
               <div className="section-head">
                 <h2>
                   {p.status === 'agreed' ? 'Agreed terms' : 'Latest quote'}
@@ -272,22 +288,63 @@ function Review({
               </div>
               <TermsBody terms={latest} />
             </section>
+          ) : (
+            sharedBrief
           )}
-          <section className="panel stack compact">
-            <h2>
-              <FileText size={19} />
-              Shared brief
-            </h2>
-            <p className="prose">{p.description}</p>
-            <div>
-              <h3>Acceptance criteria</h3>
-              <p className="prose">{p.criteria}</p>
+          <aside className="record-actions">
+            <div className="section-head">
+              <h2>Proposal actions</h2>
+              <button className="text-link" onClick={reload}>
+                Refresh proposal
+              </button>
             </div>
-            <p className="muted">
-              Requested deadline · {dateLabel(p.deadline)} (UTC)
+            <p>
+              {open
+                ? action
+                : p.status === 'agreed'
+                  ? 'Both parties have agreed to the latest quoted terms.'
+                  : 'This proposal is closed.'}
             </p>
-          </section>
-          <section className="panel">
+            <div className="record-controls">
+              {open && !client && (
+                <GoLink to={'/proposals/' + p.id + '/quote'}>
+                  {latest ? 'Revise quote' : 'Prepare quote'}
+                </GoLink>
+              )}
+              {client && p.status === 'quoted' && latest && (
+                <BudgetDecision
+                  actor={actor}
+                  p={p}
+                  terms={latest}
+                  onAgree={() => setConfirm('agree')}
+                />
+              )}
+              {open && (
+                <button
+                  className="button secondary"
+                  onClick={() => setConfirm('decline')}
+                >
+                  Close proposal
+                </button>
+              )}
+            </div>
+            <div className="info-note">
+              <LockKeyhole size={16} />
+              <span>
+                This workspace records off-chain terms. Funding and holder
+                verification require a separate wallet action.
+              </span>
+            </div>
+          </aside>
+        </div>
+        {p.status === 'agreed' && (
+          <Suspense fallback={<Loading />}>
+            <BookingHandoff proposal={p} actor={actor} />
+          </Suspense>
+        )}
+        <div className="record-evidence">
+          {latest && sharedBrief}
+          <section className="record-reading">
             <h2>Required qualification</h2>
             {required ? (
               <>
@@ -320,73 +377,27 @@ function Review({
               </details>
             )}
           </section>
-          {p.versions.length > 1 && (
-            <section className="panel">
-              <h2>
-                <History size={18} />
-                Previous quotes
-              </h2>
-              {p.versions
-                .slice(0, -1)
-                .reverse()
-                .map((v) => (
-                  <details key={v.revision} className="revision">
-                    <summary>
-                      Revision {v.revision} · {ccd(v.priceMicroCcd)} CCD
-                    </summary>
-                    <TermsBody terms={v} />
-                  </details>
-                ))}
-            </section>
-          )}
         </div>
-        <aside className="panel summary">
-          <h2>Proposal actions</h2>
-          <p>
-            {open
-              ? action
-              : p.status === 'agreed'
-                ? 'Both parties have agreed to the latest quoted terms.'
-                : 'This proposal is closed.'}
-          </p>
-          {open && !client && (
-            <GoLink to={'/proposals/' + p.id + '/quote'}>
-              {latest ? 'Revise quote' : 'Prepare quote'}
-            </GoLink>
-          )}
-          {client && p.status === 'quoted' && latest && (
-            <BudgetDecision
-              actor={actor}
-              p={p}
-              terms={latest}
-              onAgree={() => setConfirm('agree')}
-            />
-          )}
-          {open && (
-            <button
-              className="button secondary"
-              onClick={() => setConfirm('decline')}
-            >
-              Close proposal
-            </button>
-          )}
-          <button className="text-link" onClick={reload}>
-            Refresh proposal
-          </button>
-          <div className="info-note">
-            <LockKeyhole size={16} />
-            <span>
-              This workspace records off-chain terms. Funding and holder
-              verification require a separate wallet action.
-            </span>
-          </div>
-        </aside>
-      </div>
-      {p.status === 'agreed' && (
-        <Suspense fallback={<Loading />}>
-          <BookingHandoff proposal={p} actor={actor} />
-        </Suspense>
-      )}
+        {p.versions.length > 1 && (
+          <section className="record-reading record-history">
+            <h2>
+              <History size={18} />
+              Previous quotes
+            </h2>
+            {p.versions
+              .slice(0, -1)
+              .reverse()
+              .map((v) => (
+                <details key={v.revision} className="revision">
+                  <summary>
+                    Revision {v.revision} · {ccd(v.priceMicroCcd)} CCD
+                  </summary>
+                  <TermsBody terms={v} />
+                </details>
+              ))}
+          </section>
+        )}
+      </article>
       {confirm && (
         <Dialog
           title={

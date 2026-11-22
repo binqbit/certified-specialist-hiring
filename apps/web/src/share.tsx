@@ -79,7 +79,7 @@ export function Share({
           review them here before sharing.
         </Empty>
       ) : (
-        <section className="form-panel">
+        <section className="form-panel workspace-form">
           <Field label="Private brief">
             <select value={selected} onChange={(e) => select(e.target.value)}>
               <option value="">Select a brief</option>

@@ -10,17 +10,19 @@ import { confirmFunded, finalized, prove, submit } from './transaction';
 
 function ReviewTerms({ r }: { r: Review }) {
   const money = (label: string, n: string) => (
-    <div className="subtle-row">
-      <span>{label}</span>
-      <strong>{formatCCD(n)}</strong>
+    <div>
+      <dt>{label}</dt>
+      <dd>{formatCCD(n)}</dd>
     </div>
   );
   return (
     <div className="stack compact">
-      {money('Work price', r.workPrice)}
-      {money('Client dispute deposit', r.buyerDeposit)}
-      {money('Specialist dispute deposit', r.specialistDeposit)}
-      {money('Client funds at submission', r.amount)}
+      <dl className="funding-amounts">
+        {money('Work price', r.workPrice)}
+        {money('Client dispute deposit', r.buyerDeposit)}
+        {money('Specialist dispute deposit', r.specialistDeposit)}
+        {money('Client funds at submission', r.amount)}
+      </dl>
       <p>
         Network fees are shown separately in Wallet. Confirmation reserves{' '}
         {r.minutes} minutes and the specialist deposit.

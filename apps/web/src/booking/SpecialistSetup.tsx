@@ -206,7 +206,7 @@ function Summary({ change }: { change: Change }) {
 
 export function SpecialistSetup({ actor }: { actor: Actor }) {
   return (
-    <section className="panel stack">
+    <section className="specialist-setup stack">
       <h2>On-chain booking settings</h2>
       {actor.id.startsWith('wallet:testnet:') ? (
         <WalletSetup key={actor.id} actor={actor} />
@@ -421,7 +421,7 @@ function WalletSetup({ actor }: { actor: Actor }) {
           </div>
         </div>
       ) : (
-        <>
+        <div className="setup-forms">
           <form
             className="stack compact"
             onSubmit={(e) => void review(e, 'offer')}
@@ -541,7 +541,7 @@ function WalletSetup({ actor }: { actor: Actor }) {
               Review availability
             </button>
           </form>
-        </>
+        </div>
       )}
     </div>
   );

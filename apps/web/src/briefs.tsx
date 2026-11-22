@@ -41,52 +41,56 @@ export function BriefView({
   return (
     <>
       <Back to="/workspace/briefs">My briefs</Back>
-      <div className="page-title">
-        <span className="quiet">
-          <LockKeyhole size={14} />
-          Private brief · Revision {b.revision}
-        </span>
-        <h1>{b.title}</h1>
-      </div>
-      <div className="detail-grid">
-        <section className="panel stack">
-          <div>
-            <h2>Scope of work</h2>
-            <p className="prose">{b.description}</p>
-          </div>
-          <div>
-            <h2>Acceptance criteria</h2>
-            <p className="prose">{b.criteria}</p>
-          </div>
-        </section>
-        <aside className="panel summary">
-          <h2>Brief details</h2>
-          <dl className="facts">
-            {b.targetBudgetMicroCcd && (
-              <>
-                <dt>Private target budget</dt>
-                <dd>{ccd(b.targetBudgetMicroCcd)} CCD</dd>
-              </>
-            )}
-            <dt>Private budget limit</dt>
-            <dd>{ccd(b.budgetMicroCcd)} CCD</dd>
-            {b.remainingBudgetMicroCcd < b.budgetMicroCcd && (
-              <>
-                <dt>Available for new quotes</dt>
-                <dd>{ccd(b.remainingBudgetMicroCcd)} CCD</dd>
-              </>
-            )}
-            <dt>Deadline (UTC)</dt>
-            <dd>{dateLabel(b.deadline)}</dd>
-          </dl>
-          <GoLink to={'/directory?brief=' + encodeURIComponent(b.id)}>
-            Find a specialist
-          </GoLink>
-          <GoLink kind="secondary" to={'/briefs/' + b.id + '/edit'}>
-            Edit brief
-          </GoLink>
-        </aside>
-      </div>
+      <article className="work-record">
+        <header className="record-heading page-title">
+          <span className="quiet">
+            <LockKeyhole size={14} />
+            Private brief · Revision {b.revision}
+          </span>
+          <h1>{b.title}</h1>
+        </header>
+        <div className="record-lead">
+          <section className="record-reading stack">
+            <div>
+              <h2>Scope of work</h2>
+              <p className="prose">{b.description}</p>
+            </div>
+            <div>
+              <h2>Acceptance criteria</h2>
+              <p className="prose">{b.criteria}</p>
+            </div>
+          </section>
+          <aside className="record-actions">
+            <h2>Brief details</h2>
+            <dl className="facts">
+              {b.targetBudgetMicroCcd && (
+                <>
+                  <dt>Private target budget</dt>
+                  <dd>{ccd(b.targetBudgetMicroCcd)} CCD</dd>
+                </>
+              )}
+              <dt>Private budget limit</dt>
+              <dd>{ccd(b.budgetMicroCcd)} CCD</dd>
+              {b.remainingBudgetMicroCcd < b.budgetMicroCcd && (
+                <>
+                  <dt>Available for new quotes</dt>
+                  <dd>{ccd(b.remainingBudgetMicroCcd)} CCD</dd>
+                </>
+              )}
+              <dt>Deadline (UTC)</dt>
+              <dd>{dateLabel(b.deadline)}</dd>
+            </dl>
+            <div className="record-controls">
+              <GoLink to={'/directory?brief=' + encodeURIComponent(b.id)}>
+                Find a specialist
+              </GoLink>
+              <GoLink kind="secondary" to={'/briefs/' + b.id + '/edit'}>
+                Edit brief
+              </GoLink>
+            </div>
+          </aside>
+        </div>
+      </article>
     </>
   );
 }
@@ -167,7 +171,7 @@ export function BriefForm({
         <h1>{saved ? 'Edit brief' : 'Create a brief'}</h1>
         <p>Your brief stays private until you choose an offer and share it.</p>
       </div>
-      <form className="form-panel" onSubmit={submit}>
+      <form className="form-panel workspace-form" onSubmit={submit}>
         <Fields>
           <Field label="Brief title">
             <input
@@ -198,7 +202,7 @@ export function BriefForm({
               placeholder="How will you decide the work is complete?"
             />
           </Field>
-          <div className="field-grid">
+          <div className="field-grid brief-terms">
             <Field
               label="Private target budget (CCD, optional)"
               help="Your preferred price, visible only to you."
