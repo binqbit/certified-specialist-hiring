@@ -1,0 +1,8 @@
+groups:
+  - name: backend
+    rules:
+      - alert: BackendUnavailable
+        expr: (up{job=~"api|worker"} == 0) or (csh_backend_ready{job=~"api|worker"} == 0)
+        for: 1m
+        annotations:
+          summary: "{{ $labels.job }} has been unreachable or unready for one minute"

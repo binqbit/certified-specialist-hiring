@@ -2,6 +2,18 @@
 
 Certified Specialist Hiring is a marketplace for hiring qualified specialists through agents. A client describes a task, budget, and deadline. Agents on both sides handle routine negotiation, and a verified professional credential can determine whether a booking goes ahead.
 
+## Run the backend
+
+From the repository root, initialize local credentials once and start the services. You need Docker with the Compose plugin and Python 3 on Linux, macOS or WSL.
+
+```sh
+./infra/backend/manage init
+docker compose -f compose.backend.yaml up --build --wait
+curl --fail http://127.0.0.1:8080/readyz
+```
+
+The command starts PostgreSQL, applies the embedded migrations, and waits for the Rust API, worker and Prometheus. The API exposes operational endpoints. The worker records its latest successful database heartbeat. Prometheus is available at `http://127.0.0.1:9090`. [Backend operations, updates and recovery](docs/backend-operations.md)
+
 ## Run the local contract environment
 
 From a clean checkout, run this command with Docker Engine and the Compose plugin (or Docker Desktop in Linux container mode).

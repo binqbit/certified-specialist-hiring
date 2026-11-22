@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Initialize local credentials, back up PostgreSQL, or update an existing stack."""
+
+import argparse
+import fcntl
+import json
+import os
+import secrets
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SECRET_NAMES = ("postgres_password", "migrator_password", "runtime_password")
+
+
+def compose(*args, **kwargs):
+    return subprocess.run(
+        ["docker", "compose", "-f", "compose.backend.yaml", *args],
+        cwd=ROOT, check=True, **kwargs,
+    )
+
+
+def secrets_directory():
+    # Ask Compose to resolve paths so .env, exported settings and relative paths
+    # have exactly the same meaning during initialization and container startup.
+    result = compose("config", "--format", "json", stdout=subprocess.PIPE)
+    return Path(json.loads(result.stdout)["secrets"]["runtime_password"]["file"]).parent
+
+
+def init_secrets():
+    dest = secrets_directory()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if not dest.exists():
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            staged = Path(tmp) / "secrets"
+            staged.mkdir(mode=0o700)
+            for name in SECRET_NAMES:
+                path = staged / name
+                path.write_text(secrets.token_hex(32) + "\n", encoding="ascii")
+                # File-backed Compose secrets retain their host permissions.
+                # The private parent protects host access; container UIDs can read the mount.
+                path.chmod(0o444)
+            try:
+                staged.rename(dest)
+            except OSError:
+                if not dest.is_dir():
+                    raise
+    if dest.is_symlink() or dest.stat().st_mode & 0o077:
+        raise SystemExit(f"Expected a private secrets directory with mode 0700 at {dest}")
+    for name in SECRET_NAMES:
+        path = dest / name
+        if path.is_symlink() or not path.is_file() or not path.stat().st_size:
+            raise SystemExit(f"Restore the missing credential file {path} from your backup.")
+    print(f"Credentials ready in {dest}")
+
+
+def backup():
+    dest = ROOT / os.environ.get("CSH_BACKEND_BACKUP_DIR", ".local/backend/backups")
+    dest.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    with tempfile.NamedTemporaryFile(dir=dest, prefix=f"csh-{stamp}-", suffix=".partial",
+                                     delete=False) as output:
+        partial = Path(output.name)
+        try:
+            compose("exec", "-T", "postgres", "pg_dump", "-U", "postgres", "-Fc", "csh",
+                    stdout=output)
+            output.flush()
+            os.fsync(output.fileno())
+            with partial.open("rb") as source:
+                compose("exec", "-T", "postgres", "pg_restore", "--list",
+                        stdin=source, stdout=subprocess.DEVNULL)
+            archive = partial.with_suffix(".dump")
+            partial.rename(archive)
+            directory_fd = os.open(dest, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        finally:
+            partial.unlink(missing_ok=True)
+    print(archive, flush=True)
+    return archive
+
+
+def update():
+    # Serialize operators using the same local project and credentials.
+    with (secrets_directory() / "postgres_password").open("rb") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("An update is already running with these backend credentials.")
+        compose("build")
+        compose("run", "--rm", "--no-deps", "bootstrap", "--check")
+        services = compose("ps", "--status", "running", "--services", "api", "worker",
+                           stdout=subprocess.PIPE, text=True).stdout.splitlines()
+        try:
+            if services:
+                compose("stop", *services)
+            archive = backup()
+        except (OSError, subprocess.CalledProcessError, KeyboardInterrupt):
+            if services:
+                compose("start", "--wait", "--wait-timeout", "90", *services)
+            raise
+        try:
+            compose("up", "--no-build", "--wait", "--wait-timeout", "180")
+        except (subprocess.CalledProcessError, KeyboardInterrupt):
+            print(f"Update incomplete. Inspect Compose logs. Pre-update database: {archive}",
+                  file=sys.stderr)
+            raise
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["init", "backup", "update"])
+    action = parser.parse_args().action
+    os.umask(0o077)
+    try:
+        {"init": init_secrets, "backup": backup, "update": update}[action]()
+    except subprocess.CalledProcessError as exc:
+        sys.exit(exc.returncode or 1)
+    except OSError as exc:
+        sys.exit(str(exc))

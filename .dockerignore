@@ -5,6 +5,12 @@
 !apps/
 !apps/backend/
 !apps/backend/**
+!infra/
+!infra/backend/
+!infra/backend/postgres/
+!infra/backend/postgres/bootstrap.sh
+!infra/backend/monitoring/
+!infra/backend/monitoring/*.yml
 !contracts/
 !contracts/**
 !crates/
