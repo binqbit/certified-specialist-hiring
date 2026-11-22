@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Exercise the backend on two disposable, independently named Compose projects."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+from uuid import uuid4
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Stack:
+    def __init__(self, directory):
+        self.env = {
+            **os.environ,
+            "COMPOSE_PROJECT_NAME": f"csh-backend-check-{uuid4().hex[:12]}",
+            "CSH_BACKEND_SECRETS_DIR": str(directory / "secrets"),
+            "CSH_BACKEND_BACKUP_DIR": str(directory / "backups"),
+            "CSH_API_PORT": "0",
+            "CSH_PROMETHEUS_PORT": "0",
+        }
+
+    def compose(self, *args, **options):
+        return subprocess.run(
+            ["docker", "compose", "-f", "compose.backend.yaml", *args],
+            cwd=ROOT, env=self.env, check=options.pop("check", True), text=True, **options,
+        )
+
+    def manage(self, action, **options):
+        return subprocess.run(
+            [str(ROOT / "infra/backend/manage"), action],
+            cwd=ROOT, env=self.env, check=options.pop("check", True), text=True, **options,
+        )
+
+    def sql(self, statement):
+        result = self.compose(
+            "exec", "-T", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
+            "-U", "postgres", "-d", "csh", "-f", "-",
+            input=statement, stdout=subprocess.PIPE,
+        )
+        return result.stdout.strip()
+
+    def url(self, service, port):
+        result = self.compose("port", service, str(port), capture_output=True)
+        address = result.stdout.strip()
+        assert address.startswith("127.0.0.1:"), address
+        return f"http://{address}"
+
+    def start(self, *services):
+        self.compose("up", "--build", "--wait", "--wait-timeout", "180", *services)
+
+
+def fetch(url):
+    try:
+        with urlopen(url, timeout=4) as response:
+            return response.status, json.load(response)
+    except HTTPError as error:
+        return error.code, json.load(error)
+
+
+def eventually(description, check):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            if check():
+                return
+        except (URLError, TimeoutError, ConnectionError):
+            pass
+        time.sleep(1)
+    raise RuntimeError(f"Timed out waiting for {description}")
+
+
+def monitored_targets(prometheus, query):
+    status, reply = fetch(prometheus + "/api/v1/query?" + urlencode({"query": query}))
+    if status != 200 or reply["status"] != "success":
+        raise RuntimeError(f"Prometheus query failed: {reply}")
+    return {series["metric"]["job"] for series in reply["data"]["result"]}
+
+
+def check_runtime_grants(stack):
+    assert stack.sql("""
+        SELECT NOT has_schema_privilege('csh_app','public','CREATE')
+           AND NOT pg_has_role('csh_app','csh_migrator','MEMBER')
+           AND NOT has_table_privilege('csh_app','public._sqlx_migrations','UPDATE')
+           AND has_column_privilege('csh_app','public.worker_heartbeat','last_seen_at','UPDATE');
+    """) == "t"
+
+
+def server_start_ticks(stack):
+    # Linux /proc field 22 identifies when PID 1 in each container was started.
+    return {
+        role: stack.compose("exec", "-T", role, "cat", "/proc/1/stat",
+                            capture_output=True).stdout.split()[21]
+        for role in ("api", "worker")
+    }
+
+
+def check_credential_preflight(stack):
+    starts = server_start_ticks(stack)
+    password = Path(stack.env["CSH_BACKEND_SECRETS_DIR"]) / "runtime_password"
+    with tempfile.TemporaryDirectory(dir=password.parent) as tmp:
+        original = Path(tmp) / "original"
+        original.hardlink_to(password)
+        invalid = Path(tmp) / "invalid"
+        invalid.write_text(uuid4().hex + uuid4().hex + "\n", encoding="ascii")
+        invalid.chmod(0o444)
+        # Existing containers keep the original bind mount. New update jobs read this file.
+        invalid.replace(password)
+        try:
+            failed = stack.manage("update", capture_output=True, check=False)
+            assert failed.returncode and 'password authentication failed for user "csh_app"' in (
+                failed.stdout + failed.stderr
+            )
+            assert server_start_ticks(stack) == starts
+        finally:
+            original.replace(password)
+
+
+def exercise(source, restore):
+    source.manage("init")
+    source.start()
+    api = source.url("api", 8080)
+    prom = source.url("prometheus", 9090)
+    assert fetch(api + "/livez") == (200, {"status": "alive"})
+    assert fetch(api + "/readyz") == (200, {"status": "ready"})
+    jobs = {"api", "worker"}
+    eventually("both scrape targets", lambda: monitored_targets(prom, "up == 1") == jobs)
+    eventually("both services ready", lambda: monitored_targets(prom, "csh_backend_ready == 1") == jobs)
+    _, rules = fetch(prom + "/api/v1/rules")
+    assert any(r["name"] == "BackendUnavailable"
+               for group in rules["data"]["groups"] for r in group["rules"])
+    assert source.sql("SELECT last_seen_at IS NOT NULL FROM public.worker_heartbeat WHERE id=1") == "t"
+    check_runtime_grants(source)
+
+    # No revision or checksum may silently change during a repeated migration.
+    history_sql = "SELECT version,success,encode(checksum,'hex'),installed_on FROM public._sqlx_migrations ORDER BY version"
+    history = source.sql(history_sql)
+    assert history
+    source.compose("run", "--rm", "--no-deps", "migrate")
+    assert source.sql(history_sql) == history
+    version, _, checksum, _ = history.splitlines()[0].split("|")
+    source.sql(f"UPDATE public._sqlx_migrations SET checksum=decode('00','hex') WHERE version={int(version)}")
+    failed = source.compose("run", "--rm", "--no-deps", "migrate", capture_output=True, check=False)
+    assert failed.returncode and "previously applied but has been modified" in failed.stdout + failed.stderr
+    eventually("checksum mismatch to fail readiness", lambda: fetch(api + "/readyz")[0] == 503)
+    assert bytes.fromhex(checksum)
+    source.sql(f"UPDATE public._sqlx_migrations SET checksum=decode('{checksum}','hex') WHERE version={int(version)}")
+    eventually("valid migration history", lambda: fetch(api + "/readyz")[0] == 200)
+
+    source.compose("stop", "postgres")
+    eventually("DB outage readiness", lambda: fetch(api + "/readyz")[0] == 503)
+    assert fetch(api + "/livez") == (200, {"status": "alive"})
+    eventually("DB outage in monitoring", lambda: monitored_targets(prom, "csh_backend_ready == 0") == jobs)
+    source.compose("start", "postgres")
+    eventually("database reconnect", lambda: monitored_targets(prom, "csh_backend_ready == 1") == jobs)
+
+    # An independent marker proves that both the named volume and a fresh restore retain data.
+    marker = uuid4().hex
+    source.sql("CREATE TABLE public.restore_check (value text PRIMARY KEY);"
+               f"INSERT INTO public.restore_check VALUES ('{marker}');")
+    archive = Path(source.manage("backup", stdout=subprocess.PIPE).stdout.strip())
+    with archive.open("rb") as stream:
+        assert stream.read(5) == b"PGDMP"
+    check_credential_preflight(source)
+    assert list(archive.parent.glob("*.dump")) == [archive]
+    source.manage("update")
+    assert len(list(archive.parent.glob("*.dump"))) == 2
+    assert fetch(source.url("api", 8080) + "/readyz")[0] == 200
+    assert source.sql("SELECT value FROM public.restore_check") == marker
+    assert source.sql(history_sql) == history
+    source.compose("down")
+    source.start()
+    assert source.sql("SELECT value FROM public.restore_check") == marker
+
+    restore.manage("init")
+    restore.start("postgres")
+    restore.compose("run", "--rm", "--no-deps", "bootstrap")
+    with archive.open("rb") as stream:
+        restore.compose("exec", "-T", "postgres", "pg_restore", "--single-transaction",
+                        "--exit-on-error", "-U", "postgres", "-d", "csh", stdin=stream)
+    restore.start()
+    assert fetch(restore.url("api", 8080) + "/readyz")[0] == 200
+    assert restore.sql("SELECT value FROM public.restore_check") == marker
+    assert restore.sql(history_sql) == history
+    check_runtime_grants(restore)
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="csh-backend-check-") as tmp:
+        source, restore = (Stack(Path(tmp) / name) for name in ("source", "restore"))
+        try:
+            exercise(source, restore)
+        except BaseException:
+            for stack in (source, restore):
+                stack.compose("ps", "-a", check=False)
+                stack.compose("logs", "--tail", "30", check=False)
+            raise
+        finally:
+            failures = []
+            for stack in (source, restore):
+                result = stack.compose("down", "--volumes", "--rmi", "all", check=False)
+                if result.returncode:
+                    failures.append(stack.env["COMPOSE_PROJECT_NAME"])
+            if failures:
+                raise RuntimeError(f"Could not clean up test projects: {', '.join(failures)}")
+    print("Backend startup, monitoring, migrations, recovery, update and restore passed.")
+
+
+if __name__ == "__main__":
+    main()
