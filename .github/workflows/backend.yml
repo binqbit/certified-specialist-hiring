@@ -16,6 +16,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check backend formatting and lint
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt -p backend -- --check
+          cargo clippy --locked -p backend --all-targets -- -D warnings
       - name: Test backend runtime
         run: cargo test --locked -p backend
       - name: Exercise service lifecycle with PostgreSQL and Prometheus
