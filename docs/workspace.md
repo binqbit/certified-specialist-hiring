@@ -1,0 +1,62 @@
+# Marketplace workspace
+
+Start the backend stack, then open the specialist directory. Rust serves the React application and JSON API at the same origin. The browser stores the session in an HTTP-only cookie. PostgreSQL holds private briefs, published and draft service offers, invitations and quote revisions. [Start the stack](../README.md#run-the-marketplace-workspace) · [Open the directory](http://127.0.0.1:8080)
+
+## Try the local journey
+
+1. In **Specialist directory**, search by service, specialist, issuer or qualification, filter by specialty, or sort by lowest hourly rate. Open **CSV data quality review** to inspect Olena Kovalenko’s service and the source for her listed qualification. **Qualification guide** opens the marketplace’s recommended programmes and issuer verification resources.
+2. Choose **Sign in → Maya Chen**, then **Create a brief**. Enter the scope, acceptance criteria, UTC deadline and private spending limit. You can also record a preferred target. Choose **Save private brief → Find a specialist**, open Olena’s offer, then choose **Share a brief**. Inspect the shared fields, select a required qualification if applicable, then choose **Share brief**. The invitation freezes the brief, offer and listed qualifications at those revisions. Both budget figures stay private.
+3. In a second browser profile, sign in as **Olena Kovalenko**. Open **Shared proposals**, select Maya’s brief and choose **Prepare quote**. Review the scope, acceptance criteria and deadline. Enter the fixed price in CCD and the effort in minutes, then **Send quote**. Use **Revise quote** to send a new version while negotiation remains open. Both parties can inspect previous quotes.
+4. As Maya, open the proposal and choose **Refresh proposal**. Review the latest quote, remaining work budget and qualification requirement. Choose **Agree to terms**, review the version and **Confirm agreement**. Each agreed work price counts against the same brief’s limit. Above the remaining limit, Maya can edit her private budget or Olena can revise the quote. The local **Booking** section records the boundary between this agreement and wallet funding.
+5. In **My service offers**, **Create offer** saves a private draft. Select **Publish in directory** when ready. Edit the saved offer and clear that checkbox to unpublish it. Existing invitations retain the snapshot shared with their recipients.
+
+Compose enables five synthetic local accounts and seeds three sample services. Anyone with access to the loopback workspace can choose any of those accounts. Use synthetic content for this profile. Data persists in the PostgreSQL volume, including changes to the visibility of a sample offer. To use the public directory without persona sign-in, set `CSH_LOCAL_PERSONAS=false` and leave the wallet settings unset. The directory then shows published services belonging to real accounts.
+
+## Wallet sign-in and booking
+
+Wallet sign-in requires a Testnet node, a configured public origin and Concordium Wallet for Web. Booking also requires a deployed marketplace and audit contract, a published qualification policy, an issued credential in the specialist’s wallet, and a matching Web3 ID verifier. Set the following environment variables on the host before starting or updating the Compose stack.
+
+| Setting | Purpose |
+| --- | --- |
+| `CSH_LOCAL_PERSONAS=false` | Enables the deployment to use wallet accounts. |
+| `CSH_PUBLIC_ORIGIN` | Exact browser origin, including a nondefault port. For a remote deployment, terminate HTTPS and preserve the original Host header. |
+| `CSH_TESTNET_NODE` | Concordium gRPC v2 endpoint origin. Remote endpoints require HTTPS. The server checks Testnet genesis and reads finalized blocks. |
+| `CSH_MARKET_INDEX`, `CSH_MARKET_SUBINDEX`, `CSH_MARKET_MODULE` | Instance coordinates and exact module reference for the deployed marketplace. |
+| `CSH_VERIFIER_URL` | Fixed verifier origin for the same network, instance, module and verifier key. Remote origins require HTTPS. Loopback URLs resolve inside the API container. |
+
+Choose **Sign in with Concordium Wallet** and approve the short-lived message bound to the origin and selected account. The server checks the signatures against the account’s finalized keys and thresholds. Spending requires a separate transaction approval. Changing the wallet account or network ends the current workspace session. The API holds no spending key. [Configure the Web3 ID verifier](../services/web3id-verifier/README.md)
+
+1. As the specialist, open **My service offers → On-chain booking settings**. Enter the publisher and ID of an existing auditor list, review its revision and members, and approve the offer update in Wallet. Under **Daily availability**, review the civil date, free minutes and published day boundaries before approving the update.
+2. When creating or editing a directory offer, add a qualification with its issuer and source. To bind a wallet booking, import a published Web3 ID policy with matching registry evidence from the specialist's finalized portfolio, or supply the exact policy ID. The client can inspect **On-chain portfolio** on the offer page, then select the qualification when sharing a brief. Issuer resources and published policy metadata help assess the programme. The specialist proves possession later for that specific booking.
+3. After agreement, open **Booking** as the client. Select the independent panel members, strict-majority threshold, separate fallback auditor, dispute policy, four review windows and each party’s compensation limit. **Review funding and fees** shows the fixed work price and separate deposits. Each deposit covers the fees for both possible panel rounds, the fallback and that party’s compensation limit. Approve **Fund request in Wallet** after reviewing the amounts. Wallet displays the network fee separately.
+4. As the specialist, open the same proposal’s **Booking** section. Review the funded request and the selected terms. Choose **Prove qualification in Wallet**, inspect the disclosure request, then **Confirm booking and deposit in Wallet**. Confirmation reserves the agreed hours and specialist deposit together. Before confirmation the client can withdraw a pending request. The agreed date runs through 23:59:59.999 UTC, and expiry is the earlier of that deadline and 48 hours from preparation.
+5. **Refresh finalized state** shows the status and separate reserves reported by the contract. After an interrupted submission, choose **Check finalized result** and inspect the transaction in Wallet before retrying. The booking ID is stable for the same agreement and deployment.
+
+The current marketplace Wasm retains escrow after confirmation. Delivery, acceptance and withdrawal of earnings require later contract transitions.
+
+## API
+
+All routes below begin with `/api`. Private reads require the session cookie. Send `X-CSH-Request: 1` on mutations. Include `X-CSH-Actor` with the current actor ID on authenticated product mutations, and on sign-out to protect against a session switch in another tab. For offer, brief, invitation, quote and decision writes, send one `Idempotency-Key` per intent. Retry with the same key and original payload. For edits or decisions, send the revision the owner reviewed. A revision conflict requires a fresh read before applying a new change.
+
+| Resource | Operations |
+| --- | --- |
+| `/session`, `/session/local`, `/session/challenge`, `/session/verify` | Read or end a session, select a synthetic local account or prove control of a wallet account. |
+| `/offers`, `/offers/mine`, `/offers/{id}` | Browse published services, inspect private drafts as the owner, create and revise listings. |
+| `/qualifications/recommendations`, `/chain/specialists/{account}/qualifications` | Read the advisory catalogue or inspect the specialist’s portfolio at a pinned finalized block. |
+| `/briefs`, `/briefs/{id}` | Create, list, read and edit the owner’s private briefs and budgets. |
+| `/proposals`, `/proposals/{id}`, `/proposals/{id}/quote`, `/proposals/{id}/decision` | Invite a specialist, view a shared snapshot and quote revisions, agree or decline. |
+| `/specialist/setup`, `/specialist/setup/offer`, `/specialist/setup/availability` | Read the signed-in specialist’s setup and prepare their own wallet updates. |
+| `/proposals/{id}/booking`, `/proposals/{id}/booking/prepare` | Read the current booking or prepare the buyer’s reviewed funding call. |
+| `/chain`, `/chain/challenges`, `/chain/presentations` | Read deployment pins, request a booking challenge and verify a presentation through the configured verifier. |
+
+## Verification
+
+```sh
+npm --prefix tests/e2e ci
+(cd tests/e2e && npx playwright install chromium)
+python3 tests/backend/check.py --browser
+```
+
+The suite starts disposable Compose projects, tests concurrent writes and access checks, restores the database, and opens Chromium in separate client, specialist and observer sessions. Set `CSH_CHROMIUM_PATH` to use an existing Chromium executable. For frontend development, run `npm --prefix apps/web ci`, then `npm --prefix apps/web run dev` against the default local backend at port 8080. Theme variables and responsive layouts live in `apps/web/src/style.css`.
+
+The local contract profile executes the workspace funding payload against the marketplace, audit and CIS-4 Wasm modules and checks Web3 ID proof interoperability. Public Testnet confirmation requires a separate run with an issued credential, wallet consent and funded accounts. [Run the local contract environment](../README.md#run-the-local-contract-environment)

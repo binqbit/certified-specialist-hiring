@@ -1,6 +1,6 @@
 # Local backend operations
 
-The backend has one Rust crate and two processes. The API exposes health and metrics over HTTP. The worker records a heartbeat in PostgreSQL so an operator can verify it still has write access. The worker and API share the same release image and embedded migration history. Booking and dispute state remains in the contracts. [Start the backend](../README.md#run-the-backend)
+The backend has one Rust crate and two processes. The API serves the browser workspace, marketplace API, health checks and metrics over HTTP. The worker records a heartbeat in PostgreSQL so an operator can verify it still has write access. The worker and API share the same release image and embedded migration history. Booking and dispute state remains in the contracts. [Start the backend](../README.md#run-the-marketplace-workspace)
 
 ## Services and data
 
@@ -9,7 +9,7 @@ The backend has one Rust crate and two processes. The API exposes health and met
 | `postgres` | PostgreSQL 18 uses the project’s `pgdata` volume. Only the Compose network exposes the database. |
 | `bootstrap` | With the local administrator credential, creates the migration and application roles and grants database access. Repeated execution preserves existing role passwords. |
 | `migrate` | Runs `api migrate` as `csh_migrator`. SQLx takes a PostgreSQL advisory lock, runs pending migrations and records their checksums. A failed job blocks startup of the API and worker. |
-| `api` | Serves `/livez`, `/readyz` and `/metrics` on loopback port 8080. |
+| `api` | Serves the web bundle at `/`, product routes at `/api`, and `/livez`, `/readyz`, `/metrics` on loopback port 8080. |
 | `worker` | Runs an independent dependency check, updates the singleton heartbeat row and exposes the same endpoints inside Compose. |
 | `prometheus` | Scrapes both processes every 10 seconds. Its query and alert interfaces listen on loopback port 9090. A separate volume retains samples for seven days or until the configured 512 MB block retention limit is reached. |
 
@@ -30,7 +30,7 @@ The one-shot jobs should show exit code zero. A live HTTP process returns 200 at
 
 In Prometheus, inspect `up` for scrape reachability and `csh_backend_ready` for dependency health. `csh_worker_heartbeat_last_success_timestamp_seconds` shows the last successful heartbeat in this process. `BackendUnavailable` fires after a target stays unreachable or unready for one minute. Inspect firing alerts in the local Prometheus interface. The Rust services emit JSON logs and honor `RUST_LOG` (default `info`).
 
-Run `python3 tests/backend/check.py` to repeat the CI lifecycle checks locally. It creates two disposable Compose projects on automatically assigned ports, exercises database outages, alert firing and recovery, failed updates and a restore, and removes its own volumes on exit.
+Run `python3 tests/backend/check.py` to repeat the CI lifecycle checks locally. It creates two disposable Compose projects on automatically assigned ports, exercises database outages, alert firing and recovery, failed updates and a restore, and removes its own volumes on exit. It also exercises account changes, private data access, concurrent proposals and safe retries. Pass `--browser` after installing the [browser test dependencies](workspace.md#verification) to exercise the UI against the restored database.
 
 ## Update the running backend
 
@@ -42,7 +42,7 @@ Check out the desired revision and run the update from the same project and secr
 
 The helper builds the new images while the current services run and verifies all three credentials over TCP. It pauses the writers, takes a PostgreSQL archive, checks its table of contents, and then runs bootstrap and migrations before starting the new binaries. The command succeeds when all long-running services are healthy. If the pause or backup fails, the helper restarts the application processes that were running before the update. After a migration or startup failure, keep the database and archive, inspect the failed service logs, and deploy a corrected revision. A previous binary can serve a database only if it accepts that database’s migration history.
 
-Add each schema change as a new numbered SQL file under `apps/backend/migrations/`. Keep applied files immutable. Update explicit runtime grants in the migration that introduces a table or column. The migration role owns the schema. The application role can read the migration ledger and update the heartbeat timestamp. PostgreSQL major-version upgrades require a separate migration to a fresh volume.
+Add each schema change as a new numbered SQL file under `apps/backend/migrations/`. Keep applied files immutable. Update explicit runtime grants in the migration that introduces a table or column. The migration role owns the schema. The application role can read the migration ledger, update the heartbeat timestamp and access the workspace tables through explicit grants. PostgreSQL major-version upgrades require a separate migration to a fresh volume.
 
 ## Back up and restore
 

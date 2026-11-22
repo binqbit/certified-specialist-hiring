@@ -5,6 +5,8 @@
 !apps/
 !apps/backend/
 !apps/backend/**
+!apps/web/
+!apps/web/**
 !infra/
 !infra/backend/
 !infra/backend/postgres/

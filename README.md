@@ -2,7 +2,7 @@
 
 Certified Specialist Hiring is a marketplace for hiring qualified specialists through agents. A client describes a task, budget, and deadline. Agents on both sides handle routine negotiation, and a verified professional credential can determine whether a booking goes ahead.
 
-## Run the backend
+## Run the marketplace workspace
 
 From the repository root, initialize local credentials once and start the services. You need Docker with the Compose plugin and Python 3 on Linux, macOS or WSL.
 
@@ -12,7 +12,9 @@ docker compose -f compose.backend.yaml up --build --wait
 curl --fail http://127.0.0.1:8080/readyz
 ```
 
-The command starts PostgreSQL, applies the embedded migrations, and waits for the Rust API, worker and Prometheus. The API exposes operational endpoints. The worker records its latest successful database heartbeat. Prometheus is available at `http://127.0.0.1:9090`. [Backend operations, updates and recovery](docs/backend-operations.md)
+Open the [specialist directory](http://127.0.0.1:8080). The Rust API serves the React application and stores offers, private briefs and shared proposals in PostgreSQL. In the local profile, select **Sign in → Maya Chen**, open **CSV data quality review** and share a brief with Olena Kovalenko. Open a separate browser profile as Olena to quote, then review the same version as Maya. Local accounts and listings are synthetic. The [workspace guide](docs/workspace.md) covers the user flows, API, and Testnet wallet configuration.
+
+For an existing stack, run `./infra/backend/manage update` to back up the application database, apply migrations and restart the services. The worker and [Prometheus](http://127.0.0.1:9090) report service health. [Backend operations and recovery](docs/backend-operations.md)
 
 ## Run the local contract environment
 
