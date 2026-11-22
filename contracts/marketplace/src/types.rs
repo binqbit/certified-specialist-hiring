@@ -1,0 +1,180 @@
+use concordium_std::*;
+
+pub type Digest = [u8; 32];
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Config {
+    pub network: Digest,
+    pub registry: ContractAddress,
+    pub registry_module: ModuleReference,
+    pub scope: Digest,
+    pub verifier: PublicKeyEd25519,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetOffer {
+    pub revision: u64,
+    pub enabled: bool,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayKey {
+    pub specialist: AccountAddress,
+    pub day: u32,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayAvailability {
+    pub day: u32,
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
+    pub free_minutes: u32,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DayCapacity {
+    pub starts_at: Timestamp,
+    pub ends_at: Timestamp,
+    pub free_minutes: u32,
+    pub reserved_minutes: u64,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Terms {
+    pub specialist: AccountAddress,
+    pub offer_revision: u64,
+    pub agreement_hash: Digest,
+    pub policy_hash: Digest,
+    pub first_day: u32,
+    pub last_day: u32,
+    pub deadline: Timestamp,
+    pub expires_at: Timestamp,
+    pub minutes: u32,
+    pub work_price: Amount,
+    pub buyer_deposit: Amount,
+    pub specialist_deposit: Amount,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug)]
+pub struct SubmitRequest {
+    pub id: Digest,
+    pub salt: Digest,
+    pub terms: Terms,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug)]
+pub struct Attestation {
+    pub holder: PublicKeyEd25519,
+    pub nonce: Digest,
+    pub expires_at: Timestamp,
+    pub signature: SignatureEd25519,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Overtime {
+    pub day: u32,
+    pub minutes: u32,
+}
+
+#[derive(Serialize, SchemaType, Clone, Debug)]
+pub struct ConfirmRequest {
+    pub id: Digest,
+    pub terms_digest: Digest,
+    pub attestation: Attestation,
+    pub overtime: Vec<Overtime>,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Allocation {
+    pub day: u32,
+    pub ordinary_minutes: u32,
+    pub overtime_minutes: u32,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reserves {
+    pub work: Amount,
+    pub buyer: Amount,
+    pub specialist: Amount,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestStatus {
+    Pending,
+    Confirmed,
+    Withdrawn,
+    Expired,
+}
+
+#[derive(Serialize, SchemaType, Clone, Debug, PartialEq, Eq)]
+pub struct Request {
+    pub buyer: AccountAddress,
+    pub terms: Terms,
+    pub terms_digest: Digest,
+    pub status: RequestStatus,
+    pub reserves: Reserves,
+    pub allocations: Vec<Allocation>,
+}
+
+/// V1 events. Append future variants to preserve these wire tags.
+#[derive(Serialize, SchemaType, Debug, PartialEq, Eq)]
+pub enum Event {
+    OfferSet {
+        specialist: AccountAddress,
+        revision: u64,
+        enabled: bool,
+    },
+    DayAvailabilitySet {
+        specialist: AccountAddress,
+        day: u32,
+        free_minutes: u32,
+    },
+    RequestSubmitted {
+        id: Digest,
+        buyer: AccountAddress,
+        specialist: AccountAddress,
+        terms_digest: Digest,
+        work: Amount,
+        buyer_deposit: Amount,
+    },
+    RequestConfirmed {
+        id: Digest,
+        terms_digest: Digest,
+        specialist_deposit: Amount,
+    },
+    RequestClosed {
+        id: Digest,
+        status: RequestStatus,
+        refunded: Amount,
+    },
+}
+
+#[derive(Serialize, SchemaType, Reject, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContractError {
+    #[from(ParseError)]
+    ParseParameter,
+    Unauthorized,
+    InvalidConfig,
+    InvalidOffer,
+    InvalidCalendar,
+    InvalidTerms,
+    WrongAmount,
+    RequestExists,
+    RequestNotFound,
+    NotPending,
+    RequestExpired,
+    TooEarly,
+    TermsMismatch,
+    InsufficientCapacity,
+    InvalidOvertime,
+    InvalidAttestation,
+    AttestationExpired,
+    NonceUsed,
+    RegistryUnavailable,
+    CredentialInactive,
+    ArithmeticOverflow,
+    #[from(TransferError)]
+    TransferFailed,
+    #[from(LogError)]
+    LogFailed,
+}
