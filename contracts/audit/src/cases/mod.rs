@@ -4,15 +4,15 @@ use super::*;
 mod reviews;
 mod settlements;
 
-fn deadline(start: Timestamp, span_ms: u64) -> Result<Timestamp, RegistryError> {
+fn deadline(start: Timestamp, span_ms: u64) -> Result<Timestamp, AuditError> {
     start
         .checked_add(Duration::from_millis(span_ms))
-        .ok_or(RegistryError::ArithmeticOverflow)
+        .ok_or(AuditError::ArithmeticOverflow)
 }
 
 // A completed round can advance early; a timed-out round always ends at its
 // agreed deadline, independent of when anyone next reads or updates the case.
-fn advance(case: &mut AuditCase, at: Timestamp) -> Result<(), RegistryError> {
+fn advance(case: &mut AuditCase, at: Timestamp) -> Result<(), AuditError> {
     let (next, span_ms) = match case.phase {
         CasePhase::Response => (CasePhase::Panel(ReviewRound::First), case.windows.first_ms),
         CasePhase::Panel(ReviewRound::First) => (
@@ -24,14 +24,14 @@ fn advance(case: &mut AuditCase, at: Timestamp) -> Result<(), RegistryError> {
             case.phase = CasePhase::Unresolved;
             return Ok(());
         }
-        _ => return Err(RegistryError::WrongPhase),
+        _ => return Err(AuditError::WrongPhase),
     };
     case.phase = next;
     case.deadline = deadline(at, span_ms)?;
     Ok(())
 }
 
-fn advance_elapsed(case: &mut AuditCase, now: Timestamp) -> Result<(), RegistryError> {
+fn advance_elapsed(case: &mut AuditCase, now: Timestamp) -> Result<(), AuditError> {
     while now >= case.deadline
         && matches!(
             case.phase,
@@ -48,11 +48,11 @@ fn validate_panel(
     panel: &mut AuditPanel,
     claimant: AccountAddress,
     respondent: AccountAddress,
-) -> Result<(), RegistryError> {
+) -> Result<(), AuditError> {
     let count = panel.members.len();
     ensure!(
         valid_threshold(count, panel.threshold),
-        RegistryError::InvalidPanel
+        AuditError::InvalidPanel
     );
     panel.fallback = canonical(panel.fallback);
     for member in &mut panel.members {
@@ -63,12 +63,12 @@ fn validate_panel(
             *account != claimant
                 && *account != respondent
                 && !panel.members[..index].contains(account),
-            RegistryError::InvalidPanel
+            AuditError::InvalidPanel
         );
         // Changes to availability and rates do not revoke an earlier appointment.
         ensure!(
             state.auditors.get(account).is_some(),
-            RegistryError::UnknownAuditor
+            AuditError::UnknownAuditor
         );
     }
     Ok(())
@@ -79,7 +79,7 @@ fn validate_panel(
     name = "openCase",
     parameter = "OpenCase",
     return_value = "CaseKey",
-    error = "RegistryError",
+    error = "AuditError",
     mutable,
     enable_logger
 )]
@@ -87,9 +87,9 @@ fn open_case(
     ctx: &ReceiveContext,
     host: &mut Host<State>,
     logger: &mut Logger,
-) -> Result<CaseKey, RegistryError> {
+) -> Result<CaseKey, AuditError> {
     let Address::Contract(consumer) = ctx.sender() else {
-        return Err(RegistryError::Unauthorized);
+        return Err(AuditError::Unauthorized);
     };
     let mut input: OpenCase = parameter(ctx.parameter_cursor())?;
     let key = CaseKey {
@@ -103,16 +103,16 @@ fn open_case(
             && input.subject != [0; 32]
             && input.question != [0; 32]
             && input.evidence != [0; 32],
-        RegistryError::InvalidCase
+        AuditError::InvalidCase
     );
     let now = ctx.metadata().slot_time();
     ensure!(
         input.windows.deadline_from(now).is_some(),
-        RegistryError::InvalidCase
+        AuditError::InvalidCase
     );
     let deadline = deadline(now, input.windows.response_ms)?;
     let state = host.state_mut();
-    ensure!(state.cases.get(&key).is_none(), RegistryError::CaseExists);
+    ensure!(state.cases.get(&key).is_none(), AuditError::CaseExists);
     validate_panel(state, &mut input.panel, claimant, respondent)?;
     let case = AuditCase {
         subject: input.subject,
@@ -131,7 +131,7 @@ fn open_case(
         settlement_offer: None,
     };
     let _ = state.cases.insert(key, case);
-    logger.log(&RegistryEvent::CaseOpened { key })?;
+    logger.log(&AuditEvent::CaseOpened { key })?;
     Ok(key)
 }
 
@@ -139,7 +139,7 @@ fn open_case(
     contract = "auditor_registry",
     name = "respondCase",
     parameter = "CaseCommitment",
-    error = "RegistryError",
+    error = "AuditError",
     mutable,
     enable_logger
 )]
@@ -147,23 +147,23 @@ fn respond_case(
     ctx: &ReceiveContext,
     host: &mut Host<State>,
     logger: &mut Logger,
-) -> Result<(), RegistryError> {
+) -> Result<(), AuditError> {
     let respondent = sender(ctx)?;
     let CaseCommitment { key, digest } = parameter(ctx.parameter_cursor())?;
-    ensure!(digest != [0; 32], RegistryError::InvalidCase);
+    ensure!(digest != [0; 32], AuditError::InvalidCase);
     let mut case = host
         .state_mut()
         .cases
         .get_mut(&key)
-        .ok_or(RegistryError::UnknownCase)?;
-    ensure!(respondent == case.respondent, RegistryError::Unauthorized);
+        .ok_or(AuditError::UnknownCase)?;
+    ensure!(respondent == case.respondent, AuditError::Unauthorized);
     ensure!(
         case.phase == CasePhase::Response && ctx.metadata().slot_time() < case.deadline,
-        RegistryError::WrongPhase
+        AuditError::WrongPhase
     );
-    ensure!(case.response.is_none(), RegistryError::AlreadyResponded);
+    ensure!(case.response.is_none(), AuditError::AlreadyResponded);
     case.response = Some(digest);
-    logger.log(&RegistryEvent::ResponseRecorded { key })?;
+    logger.log(&AuditEvent::ResponseRecorded { key })?;
     Ok(())
 }
 
@@ -172,9 +172,9 @@ fn respond_case(
     name = "viewCase",
     parameter = "CaseKey",
     return_value = "Option<AuditCase>",
-    error = "RegistryError"
+    error = "AuditError"
 )]
-fn view_case(ctx: &ReceiveContext, host: &Host<State>) -> Result<Option<AuditCase>, RegistryError> {
+fn view_case(ctx: &ReceiveContext, host: &Host<State>) -> Result<Option<AuditCase>, AuditError> {
     let key = parameter(ctx.parameter_cursor())?;
     let Some(stored) = host.state().cases.get(&key) else {
         return Ok(None);

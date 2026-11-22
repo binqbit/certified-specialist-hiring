@@ -9,7 +9,7 @@ Install Rust through rustup. The repository toolchain file selects Rust 1.99.1 a
 ```sh
 cargo install --locked --version 5.0.0 cargo-concordium
 mkdir -p target/concordium
-for contract in auditor-registry marketplace
+for contract in audit marketplace
 do
   (cd "contracts/$contract" && cargo concordium build --skip-wasm-opt \
     --out "../../target/concordium/$contract.wasm.v1" \
@@ -61,7 +61,7 @@ Read the trusted list from the offer. Call `auditor_registry.quotePanel` with th
 
 Each party's deposit must cover the selected members' first-round fees, their repeat-round fees and the fallback's fee. The difference between that party's deposit and the quoted arbitration budget is its maximum compensation reserve. For example, if the panel totals 12 CCD for the first round and 8 CCD for the second, and the fallback quotes 5 CCD, the arbitration budget is 25 CCD. Deposits of 35 and 28 CCD cover compensation of up to 10 and 3 CCD respectively. These figures are reserves. Booking does not pay a reviewer.
 
-The request stores the quote at submission. Both parties can inspect the original list revision, accounts, threshold and individual terms through `viewRequest`. Confirmation approves this snapshot even if a publisher subsequently changes its list or a member changes availability. For a confirmed booking, the marketplace passes this frozen panel to the audit contract. Assigned auditors send their reports and votes directly to that contract. [Audit contract interface](../auditor-registry/README.md)
+The request stores the quote at submission. Both parties can inspect the original list revision, accounts, threshold and individual terms through `viewRequest`. Confirmation approves this snapshot even if a publisher subsequently changes its list or a member changes availability. For a confirmed booking, the marketplace passes this frozen panel to the audit contract. Assigned auditors send their reports and votes directly to that contract. [Audit contract interface](../audit/README.md)
 
 ## Opening an audit case
 

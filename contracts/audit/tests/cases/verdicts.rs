@@ -17,7 +17,7 @@ fn consumers_can_reuse_case_ids_without_sharing_questions_votes_or_verdicts() {
     assert_eq!(registry.verdict(key), None);
     rejected(
         registry.update(PUBLISHER, "openCase", &open),
-        RegistryError::Unauthorized,
+        AuditError::Unauthorized,
     );
     registry.open(first, &open);
     let another = OpenCase {
@@ -26,7 +26,7 @@ fn consumers_can_reuse_case_ids_without_sharing_questions_votes_or_verdicts() {
     };
     rejected(
         registry.call_as_consumer(first, "openCase", &another),
-        RegistryError::CaseExists,
+        AuditError::CaseExists,
     );
     let other = registry.open(second, &another);
     assert_eq!(registry.case(key).question, open.question);
@@ -51,7 +51,7 @@ fn consumers_can_reuse_case_ids_without_sharing_questions_votes_or_verdicts() {
         .unwrap();
     rejected(
         registry.vote(key, AUDITOR_A, First, No, 9),
-        RegistryError::DuplicateReview,
+        AuditError::DuplicateReview,
     );
     registry.vote(other, AUDITOR_A, First, No, 6).unwrap();
     assert_eq!(
@@ -172,7 +172,7 @@ fn both_panel_rounds_keep_all_reports_and_only_the_named_fallback_can_break_a_de
         decision,
         source: VerdictSource::Fallback(FALLBACK),
     };
-    registry.assert_event(&final_receipt, RegistryEvent::VerdictIssued { verdict });
+    registry.assert_event(&final_receipt, AuditEvent::VerdictIssued { verdict });
     assert_eq!(registry.verdict(key), Some(verdict));
     assert_eq!(registry.case(key).fallback_report, Some([34; 32]));
     let tally = RoundTally {

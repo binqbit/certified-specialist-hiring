@@ -20,7 +20,7 @@ struct State<S: HasStateApi = StateApi> {
 }
 
 #[derive(Serialize, SchemaType, Debug, PartialEq, Eq)]
-pub enum RegistryEvent {
+pub enum AuditEvent {
     AuditorPublished {
         account: AccountAddress,
         revision: u64,
@@ -54,7 +54,7 @@ pub enum RegistryEvent {
 }
 
 #[derive(Serialize, SchemaType, Reject, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RegistryError {
+pub enum AuditError {
     #[from(ParseError)]
     ParseParameter,
     Unauthorized,
@@ -78,10 +78,10 @@ pub enum RegistryError {
 
 #[init(
     contract = "auditor_registry",
-    event = "RegistryEvent",
-    error = "RegistryError"
+    event = "AuditEvent",
+    error = "AuditError"
 )]
-fn init(ctx: &InitContext, builder: &mut StateBuilder) -> Result<State, RegistryError> {
+fn init(ctx: &InitContext, builder: &mut StateBuilder) -> Result<State, AuditError> {
     parameter::<()>(ctx.parameter_cursor())?;
     Ok(State {
         auditors: builder.new_map(),
@@ -93,11 +93,11 @@ fn init(ctx: &InitContext, builder: &mut StateBuilder) -> Result<State, Registry
     })
 }
 
-fn parameter<T: Deserial>(mut input: impl HasParameter) -> Result<T, RegistryError> {
+fn parameter<T: Deserial>(mut input: impl HasParameter) -> Result<T, AuditError> {
     let value = input.get()?;
     ensure!(
         input.cursor_position() == input.size(),
-        RegistryError::ParseParameter
+        AuditError::ParseParameter
     );
     Ok(value)
 }
@@ -106,10 +106,10 @@ fn canonical(account: AccountAddress) -> AccountAddress {
     account.get_alias_unchecked(0)
 }
 
-fn sender(ctx: &ReceiveContext) -> Result<AccountAddress, RegistryError> {
+fn sender(ctx: &ReceiveContext) -> Result<AccountAddress, AuditError> {
     match ctx.sender() {
         Address::Account(account) => Ok(canonical(account)),
-        Address::Contract(_) => Err(RegistryError::Unauthorized),
+        Address::Contract(_) => Err(AuditError::Unauthorized),
     }
 }
 

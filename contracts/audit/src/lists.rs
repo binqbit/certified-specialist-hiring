@@ -4,7 +4,7 @@ use super::*;
     contract = "auditor_registry",
     name = "publishList",
     parameter = "PublishList",
-    error = "RegistryError",
+    error = "AuditError",
     mutable,
     enable_logger
 )]
@@ -12,7 +12,7 @@ fn publish_list(
     ctx: &ReceiveContext,
     host: &mut Host<State>,
     logger: &mut Logger,
-) -> Result<(), RegistryError> {
+) -> Result<(), AuditError> {
     let publisher = sender(ctx)?;
     let PublishList {
         id,
@@ -25,13 +25,13 @@ fn publish_list(
             && name.len() <= MAX_LIST_NAME_BYTES
             && !members.is_empty()
             && members.len() <= MAX_LIST_MEMBERS,
-        RegistryError::InvalidList
+        AuditError::InvalidList
     );
     let key = ListKey { publisher, id };
     let state = host.state_mut();
     ensure!(
         revision > state.latest_lists.get(&key).map_or(0, |r| *r),
-        RegistryError::InvalidRevision
+        AuditError::InvalidRevision
     );
 
     for member in &mut members {
@@ -40,18 +40,18 @@ fn publish_list(
     members.sort_unstable();
     ensure!(
         members.windows(2).all(|pair| pair[0] != pair[1]),
-        RegistryError::InvalidList
+        AuditError::InvalidList
     );
     ensure!(
         members
             .iter()
             .all(|account| state.auditors.get(account).is_some()),
-        RegistryError::UnknownAuditor
+        AuditError::UnknownAuditor
     );
     let list = ListRef { key, revision };
     let _ = state.lists.insert(list, AuditorList { name, members });
     let _ = state.latest_lists.insert(key, revision);
-    logger.log(&RegistryEvent::ListPublished { list })?;
+    logger.log(&AuditEvent::ListPublished { list })?;
     Ok(())
 }
 
@@ -60,12 +60,9 @@ fn publish_list(
     name = "viewListRevision",
     parameter = "ListKey",
     return_value = "Option<u64>",
-    error = "RegistryError"
+    error = "AuditError"
 )]
-fn view_list_revision(
-    ctx: &ReceiveContext,
-    host: &Host<State>,
-) -> Result<Option<u64>, RegistryError> {
+fn view_list_revision(ctx: &ReceiveContext, host: &Host<State>) -> Result<Option<u64>, AuditError> {
     let mut key: ListKey = parameter(ctx.parameter_cursor())?;
     key.publisher = canonical(key.publisher);
     Ok(host
@@ -80,12 +77,9 @@ fn view_list_revision(
     name = "viewList",
     parameter = "ListRef",
     return_value = "Option<AuditorList>",
-    error = "RegistryError"
+    error = "AuditError"
 )]
-fn view_list(
-    ctx: &ReceiveContext,
-    host: &Host<State>,
-) -> Result<Option<AuditorList>, RegistryError> {
+fn view_list(ctx: &ReceiveContext, host: &Host<State>) -> Result<Option<AuditorList>, AuditError> {
     let list = parameter::<ListRef>(ctx.parameter_cursor())?.canonical();
     Ok(host.state().lists.get(&list).map(|value| value.clone()))
 }
@@ -95,9 +89,9 @@ fn view_list(
     name = "hasList",
     parameter = "ListRef",
     return_value = "bool",
-    error = "RegistryError"
+    error = "AuditError"
 )]
-fn has_list(ctx: &ReceiveContext, host: &Host<State>) -> Result<bool, RegistryError> {
+fn has_list(ctx: &ReceiveContext, host: &Host<State>) -> Result<bool, AuditError> {
     let list = parameter::<ListRef>(ctx.parameter_cursor())?.canonical();
     let state = host.state();
     let Some(latest) = state.latest_lists.get(&list.key) else {

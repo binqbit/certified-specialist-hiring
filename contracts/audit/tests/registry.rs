@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use auditor_registry::*;
+use audit::*;
 use concordium_smart_contract_testing::*;
 use concordium_std::{Deserial, Serial};
 
@@ -57,8 +57,7 @@ impl Registry {
         let module_path = std::env::var_os(CONTRACT_MODULE_OUTPUT_PATH_ENV_VAR)
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../target/concordium/auditor-registry.wasm.v1")
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/concordium/audit.wasm.v1")
             });
         let module = chain
             .module_deploy_v1(
@@ -95,8 +94,8 @@ impl Registry {
         )
     }
 
-    fn assert_event(&self, update: &ContractInvokeSuccess, expected: RegistryEvent) {
-        let events: Vec<RegistryEvent> = update
+    fn assert_event(&self, update: &ContractInvokeSuccess, expected: AuditEvent) {
+        let events: Vec<AuditEvent> = update
             .events()
             .filter(|(address, _)| *address == self.address)
             .flat_map(|(_, events)| events.iter())
@@ -121,7 +120,7 @@ impl Registry {
     }
 }
 
-fn rejected<T: std::fmt::Debug>(result: Result<T, ContractInvokeError>, expected: RegistryError) {
+fn rejected<T: std::fmt::Debug>(result: Result<T, ContractInvokeError>, expected: AuditError) {
     let error = result.expect_err("expected registry rejection");
     assert_eq!(error.parse_return_value(), Ok(expected), "{error:?}");
 }
@@ -216,7 +215,7 @@ fn auditors_control_their_own_versioned_terms_across_aliases() {
     let result = registry.update(alias, "setAuditor", &original).unwrap();
     registry.assert_event(
         &result,
-        RegistryEvent::AuditorPublished {
+        AuditEvent::AuditorPublished {
             account: AUDITOR_A,
             revision: 1,
         },
@@ -231,7 +230,7 @@ fn auditors_control_their_own_versioned_terms_across_aliases() {
     for revision in [1, 2] {
         rejected(
             registry.update(alias, "setAuditor", &terms(revision, 150)),
-            RegistryError::InvalidRevision,
+            AuditError::InvalidRevision,
         );
     }
     rejected(
@@ -243,7 +242,7 @@ fn auditors_control_their_own_versioned_terms_across_aliases() {
                 ..terms(3, 5)
             },
         ),
-        RegistryError::InvalidTerms,
+        AuditError::InvalidTerms,
     );
     assert_eq!(
         registry
@@ -303,13 +302,13 @@ fn publishers_have_independent_lists_and_cannot_replace_prior_versions() {
         .unwrap();
     registry.assert_event(
         &result,
-        RegistryEvent::ListPublished {
+        AuditEvent::ListPublished {
             list: list_ref(PUBLISHER, 5, 3),
         },
     );
     rejected(
         registry.update(PUBLISHER, "publishList", &first),
-        RegistryError::InvalidRevision,
+        AuditError::InvalidRevision,
     );
     for (reference, name, members) in [
         (
@@ -389,7 +388,7 @@ fn malformed_list_revisions_leave_the_previous_tip_intact() {
     ] {
         rejected(
             registry.update(PUBLISHER, "publishList", &invalid),
-            RegistryError::InvalidList,
+            AuditError::InvalidList,
         );
         assert_eq!(
             registry
@@ -413,7 +412,7 @@ fn malformed_list_revisions_leave_the_previous_tip_intact() {
                 ..valid.clone()
             },
         ),
-        RegistryError::UnknownAuditor,
+        AuditError::UnknownAuditor,
     );
     registry.update(PUBLISHER, "publishList", &valid).unwrap();
 }
@@ -456,7 +455,7 @@ fn quotes_pin_list_revision_panel_order_threshold_and_each_current_fee() {
     };
     rejected(
         registry.view::<PanelQuote>("quotePanel", &second_list),
-        RegistryError::InvalidPanel,
+        AuditError::InvalidPanel,
     );
     registry
         .update(AUDITOR_A, "setAuditor", &terms(2, 16))
@@ -498,7 +497,7 @@ fn quotes_validate_nonempty_distinct_members_fallback_membership_and_strict_majo
         };
         rejected(
             registry.view::<PanelQuote>("quotePanel", &invalid),
-            RegistryError::InvalidPanel,
+            AuditError::InvalidPanel,
         );
     }
     for (members, threshold) in [
@@ -535,7 +534,7 @@ fn unavailable_auditors_in_either_role_stop_new_quotes() {
             .unwrap();
         rejected(
             registry.view::<PanelQuote>("quotePanel", &choice),
-            RegistryError::AuditorUnavailable,
+            AuditError::AuditorUnavailable,
         );
         let overlapping_roles = PanelSelection {
             members: vec![account],
@@ -545,7 +544,7 @@ fn unavailable_auditors_in_either_role_stop_new_quotes() {
         };
         rejected(
             registry.view::<PanelQuote>("quotePanel", &overlapping_roles),
-            RegistryError::InvalidPanel,
+            AuditError::InvalidPanel,
         );
         registry
             .update(account, "setAuditor", &terms(3, 8))
@@ -587,7 +586,7 @@ fn every_selected_round_fits_the_budget_and_unused_rates_do_not_enter_the_sum() 
             .unwrap();
         rejected(
             registry.view::<PanelQuote>("quotePanel", &choice),
-            RegistryError::ArithmeticOverflow,
+            AuditError::ArithmeticOverflow,
         );
     }
     registry
@@ -598,7 +597,7 @@ fn every_selected_round_fits_the_budget_and_unused_rates_do_not_enter_the_sum() 
         .unwrap();
     rejected(
         registry.view::<PanelQuote>("quotePanel", &choice),
-        RegistryError::ArithmeticOverflow,
+        AuditError::ArithmeticOverflow,
     );
 }
 
@@ -630,7 +629,7 @@ fn panel_size_limit_accepts_distinct_members_at_the_boundary() {
     };
     rejected(
         registry.view::<PanelQuote>("quotePanel", &proposed),
-        RegistryError::InvalidPanel,
+        AuditError::InvalidPanel,
     );
     proposed.members.pop();
     let quote: PanelQuote = registry.view("quotePanel", &proposed).unwrap();
@@ -654,7 +653,7 @@ fn account_roles_cannot_be_published_by_a_contract_on_behalf_of_its_invoker() {
                 Energy::from(500_000),
                 action,
             ),
-            RegistryError::Unauthorized,
+            AuditError::Unauthorized,
         );
     }
     assert_eq!(

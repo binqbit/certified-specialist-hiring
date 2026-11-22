@@ -6,7 +6,7 @@ fn decide(
     decision: BinaryDecision,
     source: VerdictSource,
     logger: &mut Logger,
-) -> Result<(), RegistryError> {
+) -> Result<(), AuditError> {
     let verdict = AuditVerdict {
         key,
         subject: case.subject,
@@ -16,7 +16,7 @@ fn decide(
     };
     case.settlement_offer = None;
     case.phase = CasePhase::Decided(verdict);
-    logger.log(&RegistryEvent::VerdictIssued { verdict })?;
+    logger.log(&AuditEvent::VerdictIssued { verdict })?;
     Ok(())
 }
 
@@ -24,7 +24,7 @@ fn decide(
     contract = "auditor_registry",
     name = "submitReview",
     parameter = "SubmitReview",
-    error = "RegistryError",
+    error = "AuditError",
     mutable,
     enable_logger
 )]
@@ -32,7 +32,7 @@ fn submit_review(
     ctx: &ReceiveContext,
     host: &mut Host<State>,
     logger: &mut Logger,
-) -> Result<(), RegistryError> {
+) -> Result<(), AuditError> {
     let auditor = sender(ctx)?;
     let SubmitReview {
         key,
@@ -40,21 +40,18 @@ fn submit_review(
         answer,
         report,
     } = parameter(ctx.parameter_cursor())?;
-    ensure!(report != [0; 32], RegistryError::InvalidCase);
+    ensure!(report != [0; 32], AuditError::InvalidCase);
     let state = host.state_mut();
-    let mut case = state
-        .cases
-        .get_mut(&key)
-        .ok_or(RegistryError::UnknownCase)?;
+    let mut case = state.cases.get_mut(&key).ok_or(AuditError::UnknownCase)?;
     let now = ctx.metadata().slot_time();
     advance_elapsed(&mut case, now)?;
     ensure!(
         case.phase == CasePhase::Panel(round),
-        RegistryError::WrongPhase
+        AuditError::WrongPhase
     );
     ensure!(
         case.panel.members.contains(&auditor),
-        RegistryError::Unauthorized
+        AuditError::Unauthorized
     );
     let review = ReviewKey {
         key,
@@ -64,9 +61,9 @@ fn submit_review(
     let vacant = state
         .reviews
         .entry(review)
-        .vacant_or(RegistryError::DuplicateReview)?;
+        .vacant_or(AuditError::DuplicateReview)?;
     vacant.insert(ReviewRecord { answer, report });
-    logger.log(&RegistryEvent::ReviewSubmitted { review })?;
+    logger.log(&AuditEvent::ReviewSubmitted { review })?;
 
     let threshold = case.panel.threshold;
     let count = case.panel.members.len();
@@ -105,7 +102,7 @@ fn submit_review(
     contract = "auditor_registry",
     name = "submitFallback",
     parameter = "SubmitFallback",
-    error = "RegistryError",
+    error = "AuditError",
     mutable,
     enable_logger
 )]
@@ -113,22 +110,22 @@ fn submit_fallback(
     ctx: &ReceiveContext,
     host: &mut Host<State>,
     logger: &mut Logger,
-) -> Result<(), RegistryError> {
+) -> Result<(), AuditError> {
     let account = sender(ctx)?;
     let SubmitFallback {
         key,
         decision,
         report,
     } = parameter(ctx.parameter_cursor())?;
-    ensure!(report != [0; 32], RegistryError::InvalidCase);
+    ensure!(report != [0; 32], AuditError::InvalidCase);
     let mut case = host
         .state_mut()
         .cases
         .get_mut(&key)
-        .ok_or(RegistryError::UnknownCase)?;
+        .ok_or(AuditError::UnknownCase)?;
     advance_elapsed(&mut case, ctx.metadata().slot_time())?;
-    ensure!(case.phase == CasePhase::Fallback, RegistryError::WrongPhase);
-    ensure!(case.panel.fallback == account, RegistryError::Unauthorized);
+    ensure!(case.phase == CasePhase::Fallback, AuditError::WrongPhase);
+    ensure!(case.panel.fallback == account, AuditError::Unauthorized);
     case.fallback_report = Some(report);
     decide(
         &mut case,
@@ -144,12 +141,12 @@ fn submit_fallback(
     name = "viewVerdict",
     parameter = "CaseKey",
     return_value = "Option<AuditVerdict>",
-    error = "RegistryError"
+    error = "AuditError"
 )]
 fn view_verdict(
     ctx: &ReceiveContext,
     host: &Host<State>,
-) -> Result<Option<AuditVerdict>, RegistryError> {
+) -> Result<Option<AuditVerdict>, AuditError> {
     let key = parameter(ctx.parameter_cursor())?;
     Ok(host
         .state()
@@ -166,12 +163,12 @@ fn view_verdict(
     name = "viewReview",
     parameter = "ReviewKey",
     return_value = "Option<ReviewRecord>",
-    error = "RegistryError"
+    error = "AuditError"
 )]
 fn view_review(
     ctx: &ReceiveContext,
     host: &Host<State>,
-) -> Result<Option<ReviewRecord>, RegistryError> {
+) -> Result<Option<ReviewRecord>, AuditError> {
     let mut review: ReviewKey = parameter(ctx.parameter_cursor())?;
     review.auditor = canonical(review.auditor);
     Ok(host.state().reviews.get(&review).map(|record| *record))

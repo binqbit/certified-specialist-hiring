@@ -194,7 +194,7 @@ impl Fixture {
         );
         let auditors = initialize(
             &mut chain,
-            repo.join("target/concordium/auditor-registry.wasm.v1"),
+            repo.join("target/concordium/audit.wasm.v1"),
             "init_auditor_registry",
             &(),
         );

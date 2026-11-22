@@ -21,7 +21,7 @@ fn case_authority_and_deadlines_apply_even_when_nobody_advances_the_case() {
             &response,
         )
         .unwrap();
-    registry.assert_event(&receipt, RegistryEvent::ResponseRecorded { key });
+    registry.assert_event(&receipt, AuditEvent::ResponseRecorded { key });
     assert!(registry
         .update(OTHER_PUBLISHER, "respondCase", &response)
         .is_err());
@@ -46,7 +46,7 @@ fn case_authority_and_deadlines_apply_even_when_nobody_advances_the_case() {
         .is_err());
     rejected(
         registry.vote(key, AUDITOR_A, ReviewRound::First, AuditAnswer::Yes, 0),
-        RegistryError::InvalidCase,
+        AuditError::InvalidCase,
     );
     let invalid = SubmitReview {
         key,
@@ -56,7 +56,7 @@ fn case_authority_and_deadlines_apply_even_when_nobody_advances_the_case() {
     };
     rejected(
         registry.call_as_consumer(consumer, "submitReview", &invalid),
-        RegistryError::Unauthorized,
+        AuditError::Unauthorized,
     );
     assert_eq!(report(&registry, key, ReviewRound::First, AUDITOR_A), None);
     registry
@@ -121,7 +121,7 @@ fn only_matching_commitments_from_both_parties_settle_a_case_without_a_verdict()
     };
     rejected(
         registry.update(AUDITOR_A, "agreeSettlement", &proposal),
-        RegistryError::Unauthorized,
+        AuditError::Unauthorized,
     );
     registry
         .update(PUBLISHER, "agreeSettlement", &proposal)
@@ -136,7 +136,7 @@ fn only_matching_commitments_from_both_parties_settle_a_case_without_a_verdict()
         .unwrap();
     rejected(
         registry.update(OTHER_PUBLISHER, "withdrawSettlement", &key),
-        RegistryError::Unauthorized,
+        AuditError::Unauthorized,
     );
     registry
         .update(PUBLISHER, "withdrawSettlement", &key)
@@ -246,7 +246,7 @@ fn opening_validates_the_panel_and_procedure_before_a_case_id_is_used() {
     unregistered.panel.members[0] = account(93);
     rejected(
         registry.call_as_consumer(consumer, "openCase", &unregistered),
-        RegistryError::UnknownAuditor,
+        AuditError::UnknownAuditor,
     );
     let key = registry.open(consumer, &valid);
     let stored = registry.case(key);
