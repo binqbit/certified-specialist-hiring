@@ -40,7 +40,7 @@ export const documents = {
   privacy: {
     title: 'Privacy policy',
     intro: `${contact.name} operates Certified Specialist Hiring. This policy explains what the service stores, who can see it and what you can change.`,
-    dated: true,
+    updated: '2026-11-24',
     sections: [
       {
         id: 'directory', title: 'Your public listing',
@@ -54,6 +54,14 @@ export const documents = {
         text: [
           'The workspace stores drafts, budgets, invitations, quotes and agreement revisions in PostgreSQL. A saved brief and its budget are private to the client in the application. Sharing a brief gives the selected specialist its scope, acceptance criteria, deadline and selected qualification. Your budget stays private.',
           'The parties can read their shared proposal and earlier quotes. Editing a listing or brief does not rewrite snapshots already shared. The operator manages the database and its backups. Use synthetic information in a local workspace, where people can switch between sample accounts.',
+        ],
+      },
+      {
+        id: 'negotiation', title: 'Negotiation settings and agent activity',
+        text: [
+          'For each proposal, the specialist can save a private price range, maximum effort and latest delivery date. The workspace records changes to those limits, when the specialist gives permission to publish a quote, when that permission expires and when it is revoked.',
+          'Each participant can see their own agent activity, including private drafts, requests for their review, proposed terms and the recorded outcome. When a quote is published, both participants can read its price, effort and deadline alongside the shared scope and acceptance criteria. The specialist’s limits and activity history stay private in the application.',
+          'The workspace keeps these records after permission expires or is revoked. Earlier quotes remain available in the shared proposal.',
         ],
       },
       {
@@ -86,7 +94,7 @@ export const documents = {
   terms: {
     title: 'Terms of use',
     intro: `${contact.name} provides Certified Specialist Hiring for publishing services, exchanging proposals and preparing bookings. These terms apply when you use the service.`,
-    dated: true,
+    updated: '2026-11-23',
     sections: [
       {
         id: 'use', title: 'Using the workspace',

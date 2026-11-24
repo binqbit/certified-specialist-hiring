@@ -1,0 +1,387 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import type { Actor, Proposal } from './api';
+import { message, useQuery, useWrite } from './api';
+import {
+  ccd,
+  dateLabel,
+  duration,
+  ErrorBox,
+  Field,
+  Loading,
+  micros,
+  MoneyInput,
+  today,
+} from './ui';
+import './AgentNegotiation.css';
+
+interface Settings {
+  policyRevision: number;
+  mandateRevision: number;
+  minPriceMicroCcd: number | null;
+  maxPriceMicroCcd: number | null;
+  maxMinutes: number | null;
+  latestDeadline: string | null;
+  canProposeQuote: boolean;
+  expiresAt: string | null;
+}
+interface AgentContext {
+  role: 'client' | 'specialist';
+  status: Proposal['status'];
+  revision: number;
+  settings: Settings;
+}
+interface Receipt {
+  outcome: 'quotePublished' | 'draft' | 'ownerReview';
+  reason: string;
+  terms: { priceMicroCcd: number; minutes: number; deadline: string } | null;
+  quoteRevision: number | null;
+  createdAt: string;
+}
+
+const outcomes = {
+  quotePublished: 'Quote published',
+  draft: 'Private draft',
+  ownerReview: 'Review requested',
+};
+const reasons: Record<string, string> = {
+  withinMandate: 'Within your limits and permission.',
+  quoteMandateRequired: 'Your permission is required to publish this quote.',
+  outsidePolicy: 'These terms exceed your saved limits.',
+  requestedByOwnerAgent: 'Your agent requested a decision.',
+};
+
+function timestamp(value: string) {
+  return new Date(value).toLocaleString('en', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+}
+
+function Activity({ path, actor }: { path: string; actor: Actor }) {
+  const history = useQuery<{ items: Receipt[] }>(path + '/intents', actor.id);
+  return (
+    <section className="stack compact">
+      <div className="section-head">
+        <h3>Your agent activity</h3>
+        <button className="text-link" onClick={history.reload}>
+          Refresh activity
+        </button>
+      </div>
+      {history.error ? (
+        <ErrorBox retry={history.reload}>{history.error}</ErrorBox>
+      ) : !history.data ? (
+        <Loading />
+      ) : history.data.items.length === 0 ? (
+        <p className="muted">No agent activity for this proposal yet.</p>
+      ) : (
+        <ul className="agent-receipts">
+          {history.data.items.map((receipt, index) => (
+            <li key={receipt.createdAt + '-' + index}>
+              <strong>{outcomes[receipt.outcome]}</strong>
+              {receipt.quoteRevision != null && (
+                <> · revision {receipt.quoteRevision}</>
+              )}
+              <small>{timestamp(receipt.createdAt)}</small>
+              <p>{reasons[receipt.reason]}</p>
+              {receipt.terms && (
+                <p>
+                  {ccd(receipt.terms.priceMicroCcd)} CCD ·{' '}
+                  {duration(receipt.terms.minutes)} · due{' '}
+                  {dateLabel(receipt.terms.deadline)} UTC
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function SpecialistControls({
+  ctx,
+  path,
+  actor,
+  updated,
+  refresh,
+}: {
+  ctx: AgentContext;
+  path: string;
+  actor: Actor;
+  updated: (message: string) => void;
+  refresh: () => void;
+}) {
+  const s = ctx.settings;
+  const change = useWrite(actor);
+  const [error, setError] = useState('');
+  const [editedLimits, setEditedLimits] = useState(false);
+  const [expiry, setExpiry] = useState('');
+  const [now, setNow] = useState(Date.now);
+  const until = Date.parse(s.expiresAt ?? '');
+  const selected = Date.parse(expiry);
+  const active = s.canProposeQuote && until > now;
+  const open = ctx.status === 'invited' || ctx.status === 'quoted';
+  const canEnable =
+    !editedLimits &&
+    s.policyRevision > 0 &&
+    !!s.latestDeadline &&
+    s.latestDeadline >= today();
+
+  // Update an open panel when the saved permission or the selected time expires.
+  useEffect(() => {
+    const clock = Date.now();
+    const next = Math.min(...[until, selected].filter((t) => t > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.min(2_147_483_647, Math.max(0, next - clock + 1)),
+    );
+    return () => window.clearTimeout(timer);
+  }, [until, selected, now]);
+
+  async function policy(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError('');
+    const form = new FormData(event.currentTarget);
+    try {
+      const minPriceMicroCcd = micros(String(form.get('minPrice')));
+      const maxPriceMicroCcd = micros(String(form.get('maxPrice')));
+      if (minPriceMicroCcd > maxPriceMicroCcd)
+        throw Error('Maximum price must cover the minimum price.');
+      const result = await change.write<Settings>(
+        path + '/policy',
+        {
+          expectedProposalRevision: ctx.revision,
+          expectedPolicyRevision: s.policyRevision,
+          minPriceMicroCcd,
+          maxPriceMicroCcd,
+          maxMinutes: Number(form.get('minutes')),
+          latestDeadline: form.get('deadline'),
+        },
+        'PUT',
+      );
+      if (result) updated('Private quote limits saved.');
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  async function mandate(allow: boolean) {
+    setError('');
+    if (allow && !(selected > Date.now())) {
+      setError('Choose a future expiry in your local time.');
+      return;
+    }
+    const result = await change.write<Settings>(
+      path + '/mandate',
+      {
+        expectedProposalRevision: ctx.revision,
+        expectedPolicyRevision: s.policyRevision,
+        expectedMandateRevision: s.mandateRevision,
+        allowProposeQuote: allow,
+        expiresAt: allow ? new Date(selected).toISOString() : null,
+      },
+      'PUT',
+    );
+    if (result)
+      updated(
+        allow ? 'Quote permission enabled.' : 'Quote permission revoked.',
+      );
+  }
+
+  if (!open)
+    return <p className="muted">Negotiation has ended for this proposal.</p>;
+  return (
+    <>
+      <form
+        className="fields"
+        onSubmit={policy}
+        onChange={() => setEditedLimits(true)}
+      >
+        <h3>Private quote limits</h3>
+        <div className="field-grid">
+          <Field label="Minimum fixed price (CCD)">
+            <MoneyInput
+              name="minPrice"
+              value={s.minPriceMicroCcd ?? undefined}
+            />
+          </Field>
+          <Field label="Maximum fixed price (CCD)">
+            <MoneyInput
+              name="maxPrice"
+              value={s.maxPriceMicroCcd ?? undefined}
+            />
+          </Field>
+          <Field label="Maximum effort (minutes)">
+            <input
+              name="minutes"
+              type="number"
+              min="1"
+              max="2147483647"
+              defaultValue={s.maxMinutes ?? ''}
+              required
+            />
+          </Field>
+          <Field label="Latest delivery date (UTC)">
+            <input
+              name="deadline"
+              type="date"
+              min={today()}
+              defaultValue={s.latestDeadline ?? ''}
+              required
+            />
+          </Field>
+        </div>
+        {active && (
+          <p className="muted">
+            Saving new limits revokes the current permission.
+          </p>
+        )}
+        <div className="form-actions">
+          <button
+            className="button secondary"
+            disabled={!editedLimits || change.busy || change.conflict}
+          >
+            Save quote limits
+          </button>
+        </div>
+      </form>
+      <section className="stack compact">
+        <h3>Quote permission</h3>
+        <p>
+          Your agent may propose a price, effort and deadline within your saved
+          limits. Changes to the shared scope or acceptance criteria require
+          fresh permission. You and the client keep the final decision.
+        </p>
+        {active ? (
+          <>
+            <p>Enabled until {timestamp(s.expiresAt!)}.</p>
+            <div className="form-actions">
+              <button
+                className="button secondary"
+                disabled={change.busy || change.conflict}
+                onClick={() => mandate(false)}
+              >
+                Revoke permission
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              {s.expiresAt && until <= now
+                ? 'Permission expired on ' + timestamp(s.expiresAt) + '.'
+                : 'Permission is off.'}{' '}
+              {!canEnable && 'Save current quote limits to enable it.'}
+            </p>
+            {canEnable && (
+              <form
+                className="fields"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void mandate(true);
+                }}
+              >
+                <Field label="Permission expires (your local time)">
+                  <input
+                    required
+                    type="datetime-local"
+                    value={expiry}
+                    onChange={(e) => setExpiry(e.target.value)}
+                  />
+                </Field>
+                <div className="form-actions">
+                  <button
+                    className="button secondary"
+                    disabled={
+                      change.busy || change.conflict || !(selected > Date.now())
+                    }
+                  >
+                    Enable quote permission
+                  </button>
+                </div>
+              </form>
+            )}
+          </>
+        )}
+      </section>
+      {(error || change.error) && (
+        <ErrorBox
+          retry={change.conflict ? refresh : undefined}
+          label="Discard edits and reload settings"
+        >
+          {error || change.error}
+        </ErrorBox>
+      )}
+    </>
+  );
+}
+
+function PrivateWorkspace({
+  proposal,
+  actor,
+  reloadProposal,
+}: {
+  proposal: Proposal;
+  actor: Actor;
+  reloadProposal: () => void;
+}) {
+  const path = '/proposals/' + encodeURIComponent(proposal.id) + '/agent';
+  const context = useQuery<AgentContext>(path + '/context', actor.id);
+  const [notice, setNotice] = useState('');
+  function updated(text: string) {
+    setNotice(text);
+    context.reload();
+  }
+  return (
+    <div className="agent-content stack">
+      {notice && <p role="status">{notice}</p>}
+      {context.error ? (
+        <ErrorBox retry={context.reload}>{context.error}</ErrorBox>
+      ) : !context.data ? (
+        <Loading />
+      ) : context.data.revision !== proposal.revision ? (
+        <ErrorBox retry={reloadProposal} label="Refresh proposal">
+          The proposal has changed. Review the latest terms.
+        </ErrorBox>
+      ) : (
+        context.data.role === 'specialist' && (
+          <SpecialistControls
+            ctx={context.data}
+            actor={actor}
+            path={path}
+            updated={updated}
+            refresh={context.reload}
+          />
+        )
+      )}
+      <Activity path={path} actor={actor} />
+    </div>
+  );
+}
+
+export function AgentNegotiation(props: {
+  proposal: Proposal;
+  actor: Actor;
+  reloadProposal: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="agent-negotiation record-history"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>
+        {props.proposal.specialistId === props.actor.id
+          ? 'Private agent settings and activity'
+          : 'Private agent activity'}
+      </summary>
+      {open && <PrivateWorkspace {...props} />}
+    </details>
+  );
+}

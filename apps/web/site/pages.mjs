@@ -50,6 +50,9 @@ function documentHtml(slug, doc) {
         ${section.email ? `<div class="article-links"><a dir="ltr" href="mailto:${email}">${email}</a></div>` : ''}
       </section>`).join('');
   const contents = doc.sections.map((s) => `<a href="#${s.id}">${escape(s.title)}</a>`).join('');
+  const updated = doc.updated && new Date(doc.updated).toLocaleDateString('en-GB', {
+    day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
+  });
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -77,7 +80,7 @@ function documentHtml(slug, doc) {
     <div class="intro">
       <h1>${escape(doc.title)}</h1>
       <p>${escape(doc.intro)}</p>
-      ${doc.dated ? '<time datetime="2026-11-23">Updated 23 November 2026</time>' : ''}
+      ${updated ? `<time datetime="${escape(doc.updated)}">Updated ${updated}</time>` : ''}
     </div>
     <div class="reading">
       <nav class="contents" aria-label="On this page"><strong>On this page</strong>${contents}</nav>

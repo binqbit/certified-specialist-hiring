@@ -4,6 +4,7 @@ import { ArrowRight, FileText, History, LockKeyhole } from 'lucide-react';
 import { go } from './navigation';
 import type { Actor, Brief, Proposal, Terms } from './api';
 import { message, useQuery, useWrite } from './api';
+import { AgentNegotiation } from './AgentNegotiation';
 import {
   Back,
   ClaimList,
@@ -377,6 +378,7 @@ function Review({
             )}
           </section>
         </div>
+        <AgentNegotiation proposal={p} actor={actor} reloadProposal={reload} />
         {p.versions.length > 1 && (
           <section className="record-reading record-history">
             <h2>

@@ -24,6 +24,10 @@ Sign in and open **My workspace → My offers → Profile photo**. Choose **Uplo
 
 The same photo appears beside the specialist’s name across their public offers. Use **Change photo** to replace it or **Remove photo** to return to initials. Photo changes apply to the account independently of offer revisions, agreements and on-chain qualifications.
 
+## Private negotiation settings
+
+Open a proposal in **My workspace → Proposals**. Under **Private agent settings and activity**, the specialist can set quote limits and grant or revoke time-limited permission to publish a price, effort and deadline. Each participant sees their own drafts and review requests. Both can read a published quote through the proposal’s usual history. [Internal negotiation agents](agent-integration.md)
+
 ## Wallet sign-in and booking
 
 Wallet sign-in requires a Testnet node, a configured public origin and Concordium Wallet for Web. Booking also requires a deployed marketplace and audit contract, a published qualification policy, an issued credential in the specialist’s wallet, and a matching Web3 ID verifier. Set the following environment variables on the host before starting or updating the Compose stack.
@@ -59,6 +63,7 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | `/qualifications/recommendations`, `/chain/specialists/{account}/qualifications` | Read the advisory catalogue or inspect the specialist’s portfolio at a pinned finalized block. |
 | `/briefs`, `/briefs/{id}` | Create, list, read and edit the owner’s private briefs and budgets. |
 | `/proposals`, `/proposals/{id}`, `/proposals/{id}/quote`, `/proposals/{id}/decision` | Invite a specialist, view a shared snapshot and quote revisions, agree or decline. |
+| `/proposals/{id}/agent/{context,policy,mandate,intents}` | Read the participant’s negotiation context, manage specialist permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#endpoints) |
 | `/specialist/setup`, `/specialist/setup/offer`, `/specialist/setup/availability` | Read the signed-in specialist’s setup and prepare their own wallet updates. |
 | `/proposals/{id}/booking`, `/proposals/{id}/booking/prepare` | Read the current booking or prepare the buyer’s reviewed funding call. |
 | `/chain`, `/chain/challenges`, `/chain/presentations` | Read deployment pins, request a booking challenge and verify a presentation through the configured verifier. |

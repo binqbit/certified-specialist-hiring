@@ -1,0 +1,32 @@
+.agent-negotiation > summary {
+  padding: 16px var(--record-pad);
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 600;
+}
+.agent-content {
+  padding: 4px var(--record-pad) var(--record-pad);
+  max-width: 760px;
+}
+.agent-content section,
+.agent-content form {
+  min-width: 0;
+}
+.agent-content input {
+  max-width: 100%;
+}
+.agent-receipts {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agent-receipts li {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.agent-receipts small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}

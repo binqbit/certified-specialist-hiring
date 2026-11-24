@@ -32,6 +32,8 @@ flowchart LR
 
 The marketplace owns bookings and escrow. The audit contract owns reviewer registration, lists, case proceedings and final verdicts. Anyone can read a verdict directly from the audit contract using the originating contract address and case ID. Delivery receipts and the allocation and withdrawal of funds after confirmation are later stages.
 
+The Rust backend prepares separate client and specialist negotiation contexts and validates each proposed agent action before it can enter the shared quote history. Owners can already exercise these controls in their workspace. Model execution and automated candidate selection are subsequent integration steps. [Internal negotiation API](agent-integration.md)
+
 | Component | What it controls | What it does not decide |
 | --- | --- | --- |
 | Client and specialist agents | Each applies its owner's private policies, proposes terms, and escalates when information or authority is missing. | The agents do not set a qualification standard by themselves, or acquire spending or signing authority by seeing a policy. |
