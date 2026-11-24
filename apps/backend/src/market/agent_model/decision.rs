@@ -115,7 +115,7 @@ impl<'a> Context<'a> {
             current["criteria"] = terms["criteria"].clone();
         }
         let mut input = json!({
-            "role":snapshot["role"],"today":Utc::now().date_naive(),"proposalRevision":snapshot["revision"],
+            "role":snapshot["role"],"nowUtc":Utc::now().to_rfc3339(),"proposalRevision":snapshot["revision"],
             "brief":fields(brief,&["title","description","criteria","deadline"]),
             "briefEvidence":evidence(&brief["evidence"]),
             "offer":fields(offer,&["title","description","specialty","hourlyRateMicroCcd","deadlineRates"]),
@@ -152,39 +152,58 @@ impl<'a> Context<'a> {
         }
     }
 
-    fn schema(&self) -> Value {
+    fn schema_and_actions(&self) -> (Value, Vec<&'static str>) {
         let choice = |values: &[&str]| json!({"type":"string","enum":values});
         let object = |properties: Value| {
             let required: Vec<_> = properties.as_object().unwrap().keys().collect();
             json!({"type":"object","additionalProperties":false,"properties":properties,"required":required})
         };
         let mut variants = Vec::new();
+        let mut allowed = Vec::new();
+        let mut allow = |kind: &'static str, mut properties: Value| {
+            properties["kind"] = choice(&[kind]);
+            variants.push(object(properties));
+            allowed.push(kind);
+        };
         if self.can_quote && (self.specialist || self.latest.is_some()) {
             let kind = if self.specialist {
                 "proposeQuote"
             } else {
                 "proposeCounteroffer"
             };
-            variants.push(object(
-                json!({"kind":choice(&[kind]),"deadline":{"type":"string"},
-                "minutes":{"type":"integer"},"priceMicroCcd":{"type":"integer"}}),
-            ));
+            allow(
+                kind,
+                json!({
+                    "deadline":{"type":"string"}, "minutes":{"type":"integer"}, "priceMicroCcd":{"type":"integer"}
+                }),
+            );
         }
         if self.can_clarify {
-            variants.push(object(json!({"kind":choice(&["askClarification"]),
-                "topic":choice(&["scope","acceptanceCriteria","deadline","effort","qualification"])})));
+            allow(
+                "askClarification",
+                json!({"topic":choice(&["scope","acceptanceCriteria","deadline","effort","qualification"])}),
+            );
             let refs: Vec<_> = records(&self.input["questions"])
                 .filter(|q| q["fromOwner"] == false && q["answer"].is_null())
                 .map(|q| &q["ref"])
                 .collect();
             if !refs.is_empty() {
-                variants.push(object(json!({"kind":choice(&["answerClarification"]),
-                    "clarificationId":{"type":"string","enum":refs},"answer":choice(&["confirmed","needsRevision"])})));
+                allow(
+                    "answerClarification",
+                    json!({
+                        "clarificationId":{"type":"string","enum":refs}, "answer":choice(&["confirmed","needsRevision"])
+                    }),
+                );
             }
         }
-        variants.push(object(json!({"kind":choice(&["requestOwnerReview"]),
-            "reason":choice(&["reviewTerms","missingEvidence","clarifyScope","clarifyDeadline","ownerDecision"])})));
-        object(json!({"action":{"anyOf":variants},"explanation":{"type":"string"}}))
+        allow(
+            "requestOwnerReview",
+            json!({"reason":choice(&["reviewTerms","missingEvidence","clarifyScope","clarifyDeadline","ownerDecision"])}),
+        );
+        (
+            object(json!({"action":{"anyOf":variants},"explanation":{"type":"string"}})),
+            allowed,
+        )
     }
 
     fn parse(
@@ -285,9 +304,11 @@ pub(in crate::market) async fn decide(
     snapshot: &Value,
 ) -> std::result::Result<(Intent, String), DecisionError> {
     let model = model.ok_or(DecisionError::Unavailable)?;
-    let ctx = Context::new(snapshot);
+    let mut ctx = Context::new(snapshot);
+    let (schema, allowed_actions) = ctx.schema_and_actions();
+    ctx.input["allowedActions"] = json!(allowed_actions);
     let choice = model
-        .decide(INSTRUCTIONS, &ctx.input, "negotiation_turn", &ctx.schema())
+        .decide(INSTRUCTIONS, &ctx.input, "negotiation_turn", &schema)
         .await
         .map_err(|e| {
             if e.retryable() {
@@ -315,6 +336,27 @@ mod tests {
            "settings":{"policyRevision":3,"mandateRevision":2,"canProposeQuote":true,"canClarify":true},
            "private":{"remainingBudgetMicroCcd":6192,"matching":{"estimatedMinutes":15,"sharedEvidence":[{"url":"https://secret.invalid/private"}]}},
            "finalizedBooking":{"privateField":"never export"}})
+    }
+
+    #[test]
+    fn authorized_actions_and_current_time_are_explicit_for_each_role() {
+        for (role, action) in [
+            ("client", "proposeCounteroffer"),
+            ("specialist", "proposeQuote"),
+        ] {
+            let snapshot = snapshot(role);
+            let ctx = Context::new(&snapshot);
+            let (schema, allowed) = ctx.schema_and_actions();
+            assert!(allowed.contains(&action));
+            let variants = schema["properties"]["action"]["anyOf"].as_array().unwrap();
+            assert!(variants
+                .iter()
+                .map(|v| v["properties"]["kind"]["enum"][0].as_str().unwrap())
+                .eq(allowed));
+            assert!(
+                chrono::DateTime::parse_from_rfc3339(ctx.input["nowUtc"].as_str().unwrap()).is_ok()
+            );
+        }
     }
 
     #[test]
