@@ -32,6 +32,7 @@ ENV CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CAR
 COPY Cargo.toml Cargo.lock ./
 COPY apps/backend/ apps/backend/
 COPY apps/web/site/routes.json apps/web/site/
+COPY apps/web/src/work/schemas.json apps/web/src/work/
 COPY crates/ crates/
 COPY contracts/ contracts/
 COPY services/ services/

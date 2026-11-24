@@ -96,16 +96,25 @@ export async function confirm(wallet: WalletApi, challenge: Challenge, auth: Aut
 }
 
 export function matchesConfirmation(summary: BlockItemSummary | null, transactionHash: string, challenge: Challenge, authorization: Authorization): boolean {
+  return matchesDirectUpdate(summary, transactionHash, challenge.specialist, contract(challenge.marketplace), {
+    receiveName: 'marketplace.confirmRequest', amount: challenge.specialistDeposit, parameter: authorization.parameter,
+  });
+}
+
+export function matchesDirectUpdate(
+  summary: BlockItemSummary | null, transactionHash: string, signer: string, address: ContractAddress.Type,
+  reviewed: { receiveName: string; amount: string; parameter: string },
+): boolean {
   if (!summary || !isUpdateContractSummary(summary) ||
       !TransactionHash.equals(summary.hash, TransactionHash.fromHexString(transactionHash))) return false;
-  const specialist = AccountAddress.fromBase58(challenge.specialist);
-  if (!AccountAddress.isAlias(summary.sender, specialist)) return false;
+  const account = AccountAddress.fromBase58(signer);
+  if (!AccountAddress.isAlias(summary.sender, account)) return false;
   return summary.events.some(event =>
     event?.tag === 'Updated' && event.contractVersion === 1 &&
-    event.instigator.type === 'AddressAccount' && AccountAddress.isAlias(event.instigator.address, specialist) &&
-    ContractAddress.equals(event.address, contract(challenge.marketplace)) &&
-    ReceiveName.toString(event.receiveName) === 'marketplace.confirmRequest' &&
-    event.amount.microCcdAmount === BigInt(challenge.specialistDeposit) &&
-    Parameter.toHexString(event.message) === authorization.parameter
+    event.instigator.type === 'AddressAccount' && AccountAddress.isAlias(event.instigator.address, account) &&
+    ContractAddress.equals(event.address, address) &&
+    ReceiveName.toString(event.receiveName) === reviewed.receiveName &&
+    event.amount.microCcdAmount === BigInt(reviewed.amount) &&
+    Parameter.toHexString(event.message) === reviewed.parameter
   );
 }

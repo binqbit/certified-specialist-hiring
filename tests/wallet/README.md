@@ -1,6 +1,6 @@
 # Verify a qualification in the Concordium Wallet for Web
 
-Build the marketplace Wasm and its schema first. The browser build extracts the `marketplace.confirmRequest` parameter schema from `target/concordium/marketplace.schema.bin`. Use this client with the corresponding module. Install Node.js 24 and run the following commands in this directory. [Contract build instructions](../../contracts/marketplace/README.md)
+Build the marketplace and audit Wasm modules and their schemas first. The wallet tests compare each supported entrypoint with its compiled schema. The browser build extracts the `marketplace.confirmRequest` parameter schema from `target/concordium/marketplace.schema.bin`. Use this client with the corresponding module. Install Node.js 24 and run the following commands in this directory. [Contract build instructions](../../contracts/marketplace/README.md)
 
 ```sh
 npm ci

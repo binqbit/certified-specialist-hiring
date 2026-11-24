@@ -15,13 +15,12 @@ import {
   ReceiveName,
   TransactionHash,
   isRejectTransaction,
-  isUpdateContractSummary,
-  TransactionEventTag,
 } from '@concordium/web-sdk/types';
 import {
   checkWallet,
   confirm,
   confirmationParameters,
+  matchesDirectUpdate,
   present,
   type Authorization,
 } from 'qualified-booking-wallet/src/booking.ts';
@@ -289,18 +288,7 @@ export async function finalized(
       );
     return false;
   }
-  const exact =
-    isUpdateContractSummary(summary) &&
-    summary.events.some(
-      (e) =>
-        e?.tag === TransactionEventTag.Updated &&
-        e.instigator.type === 'AddressAccount' &&
-        AccountAddress.isAlias(sender, e.instigator.address) &&
-        ContractAddress.equals(address, e.address) &&
-        ReceiveName.toString(e.receiveName) === expected.receiveName &&
-        e.amount.microCcdAmount.toString() === expected.amount &&
-        Parameter.toHexString(e.message) === expected.parameter,
-    );
+  const exact = matchesDirectUpdate(summary, hash, AccountAddress.toBase58(sender), address, expected);
   if (!exact)
     throw Error(
       'This transaction differs from the reviewed booking action. Check its hash in Wallet.',
