@@ -1,4 +1,8 @@
 mod specialist;
+mod storage;
+mod work;
+pub(crate) use work::signing::run as run_delivery_signer;
+pub(crate) mod sync;
 mod terms;
 
 use auditor_interface::{AuditorList, AuditorQuote, PanelQuote};
@@ -42,6 +46,11 @@ enum AccessError {
     Market(market::MarketError),
     Booking(Error),
 }
+impl From<Error> for AccessError {
+    fn from(error: Error) -> Self {
+        Self::Booking(error)
+    }
+}
 impl IntoResponse for AccessError {
     fn into_response(self) -> Response {
         match self {
@@ -73,8 +82,13 @@ struct Workspace {
 pub fn router(pool: PgPool, mode: Mode) -> Router {
     Router::new()
         .route("/api/proposals/:id/booking", get(read))
+        .route(
+            "/api/proposals/:id/booking/finalized",
+            get(sync::projection),
+        )
         .route("/api/proposals/:id/booking/prepare", post(prepare))
         .merge(specialist::routes())
+        .merge(work::routes())
         .with_state(Workspace { pool, mode })
 }
 
@@ -99,10 +113,7 @@ impl Workspace {
     async fn snapshot(&self) -> ApiResult<Snapshot> {
         let (deployment, chain) = chain::configured().await.map_err(unavailable)?;
         let (market, block, now, config) = chain.finalized_market().await.map_err(unavailable)?;
-        let key = format!(
-            "testnet/{}/{}/{}",
-            deployment.market.index, deployment.market.subindex, deployment.module
-        );
+        let key = deployment.key();
         Ok(Snapshot {
             market,
             block,
@@ -165,20 +176,41 @@ fn request_summary(r: &Request) -> Value {
     json!({"status":format!("{:?}",r.status),"termsDigest":hex::encode(r.terms_digest),"agreementHash":hex::encode(r.terms.agreement_hash),
         "policyHash":hex::encode(r.terms.policy_hash),"policyId":hex::encode(r.terms.qualification),"workPrice":amount(r.terms.work_price),"buyerDeposit":amount(r.terms.buyer_deposit),
         "specialistDeposit":amount(r.terms.specialist_deposit),"deadline":terms::timestamp(r.terms.deadline),"expiresAt":terms::timestamp(r.terms.expires_at),
+        "firstDay":r.terms.first_day,"lastDay":r.terms.last_day,
+        "allocations":r.allocations.iter().map(|a| json!({"day":a.day,"ordinaryMinutes":a.ordinary_minutes,"overtimeMinutes":a.overtime_minutes})).collect::<Vec<_>>(),
         "reserves":{"work":amount(r.reserves.work),"client":amount(r.reserves.buyer),"specialist":amount(r.reserves.specialist)},
         "panel":panel(&r.panel)})
 }
+fn pending_capacity(
+    terms: &marketplace::Terms,
+    now: u64,
+    calendar: &[marketplace::BookingDay],
+) -> Value {
+    let mut missing = terms.minutes;
+    let mut eligible = Vec::new();
+    for (day, entry) in (terms.first_day..=terms.last_day).zip(calendar) {
+        if let Some(capacity) = entry
+            .capacity
+            .filter(|v| v.ends_at.timestamp_millis() > now && v.starts_at < terms.deadline)
+        {
+            eligible.push(day);
+            missing = missing.saturating_sub(capacity.free_minutes);
+        }
+    }
+    json!({"shortfall":missing,"eligibleDays":eligible,"deadlineValid":calendar.last().is_some_and(|v|v.utc_deadline_valid)})
+}
+
 async fn read(State(w): State<Workspace>, h: HeaderMap, Path(id): Path<String>) -> Reply {
     let (actor, p) = w.agreed(&h, &id).await?;
     if actor.id.starts_with("local:") {
         return Ok(Json(json!({"mode":"local"})));
     }
-    read_live(&w, &id, &p)
+    read_live(&w, &id, &p, &actor)
         .await
         .map(Json)
         .map_err(AccessError::Booking)
 }
-async fn read_live(w: &Workspace, id: &str, p: &Value) -> ApiResult<Value> {
+async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResult<Value> {
     let mut s = w.snapshot().await?;
     let buyer = terms::account(p["clientId"].as_str().unwrap_or_default())?;
     let specialist = terms::account(p["specialistId"].as_str().unwrap_or_default())?;
@@ -209,6 +241,19 @@ async fn read_live(w: &Workspace, id: &str, p: &Value) -> ApiResult<Value> {
                 return Err(bad("The finalized booking does not match this agreement."));
             }
             result["request"] = request_summary(&r);
+            if r.status == marketplace::RequestStatus::Pending && p["specialistId"] == actor.id {
+                let calendar = market::matching::calendar_at(
+                    s.market.clone(),
+                    s.block,
+                    s.now,
+                    specialist,
+                    r.terms.first_day,
+                    r.terms.last_day,
+                )
+                .await
+                .map_err(unavailable)?;
+                result["capacity"] = pending_capacity(&r.terms, s.now, &calendar);
+            }
             result["review"]=sqlx::query_scalar::<_,Value>("SELECT review FROM public.booking_reviews WHERE proposal_id=$1 AND deployment=$2 AND terms_digest=$3")
                 .bind(id).bind(&s.key).bind(r.terms_digest.as_slice()).fetch_optional(&w.pool).await.map_err(unavailable)?.unwrap_or(Value::Null);
             return Ok(result);

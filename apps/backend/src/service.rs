@@ -219,6 +219,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
         result = server.into_future() => result.context("serve backend HTTP")?,
         () = probe(role, &pool, tx, &telemetry) => anyhow::bail!("dependency monitor stopped"),
         () = market::agent_jobs::run(&pool,mode), if role==Role::Worker => anyhow::bail!("agent queue stopped"),
+        () = booking::sync::run(&pool,mode), if role==Role::Worker => anyhow::bail!("booking reconciliation stopped"),
     }
     if time::timeout(Duration::from_secs(3), pool.close())
         .await

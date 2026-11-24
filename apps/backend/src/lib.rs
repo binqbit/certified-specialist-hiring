@@ -55,6 +55,10 @@ pub async fn run(role: Role) -> ExitCode {
 async fn entrypoint(role: Role) -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if !args.is_empty() {
+        if role == Role::Worker && args.len() == 1 && args[0] == "delivery" {
+            let pool = database::pool(role)?;
+            return booking::run_delivery_signer(&pool).await;
+        }
         if role == Role::Api && args.len() == 1 && args[0] == "migrate" {
             let mode = identity::Settings::load()?.mode();
             database::migrate().await?;
@@ -65,7 +69,7 @@ async fn entrypoint(role: Role) -> Result<()> {
             }
             return Ok(());
         }
-        bail!("usage: api [migrate] or worker");
+        bail!("usage: api [migrate] or worker [delivery]");
     }
 
     let address = match env::var("CSH_LISTEN") {

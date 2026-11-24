@@ -119,6 +119,12 @@ services:
   worker:
     <<: *server
     command: ["worker"]
+    environment:
+      <<: *server-environment
+      CSH_MARKET_INDEX:
+      CSH_MARKET_SUBINDEX:
+      CSH_MARKET_MODULE:
+      CSH_VERIFIER_URL:
 
   prometheus:
     build:

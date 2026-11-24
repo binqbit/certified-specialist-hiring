@@ -72,6 +72,13 @@ pub(crate) async fn configured(
 }
 
 impl Deployment {
+    pub(crate) fn key(&self) -> String {
+        format!(
+            "testnet/{}/{}/{}",
+            self.market.index, self.market.subindex, self.module
+        )
+    }
+
     fn address(&self) -> Value {
         json!({"index":self.market.index.to_string(), "subindex":self.market.subindex.to_string()})
     }

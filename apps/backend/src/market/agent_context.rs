@@ -23,6 +23,8 @@ pub(crate) async fn read(pool: &PgPool, owner: &Actor, proposal_id: &str) -> Res
     let mut result = build(&mut tx, proposal_id, &owner.id).await?;
     let settings = super::agent_settings::load(&mut tx, proposal_id, &owner.id).await?;
     result["settings"] = json!(settings);
+    result["finalizedBooking"] =
+        json!(crate::booking::sync::for_proposal(&mut tx, proposal_id).await?);
     tx.commit().await?;
     Ok(result)
 }
