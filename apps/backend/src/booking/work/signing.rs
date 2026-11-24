@@ -156,8 +156,9 @@ async fn check(pool: &PgPool, deployment: &str, key: &SigningKey) -> anyhow::Res
         .view::<_, Option<WorkRecord>, ViewError>("viewWork", &id, block)
         .await?
         .context("missing work")?;
-    if hex::encode(w.agreement) != item.agreement || w.phase == WorkPhase::Closed {
-        // This agreement can never receive another version after supersession or closure.
+    if w.phase == WorkPhase::Closed {
+        // Only closure rules out a future match. A lagging finalized node may
+        // still be reporting the agreement version before this upload.
         sqlx::query(
             "UPDATE public.delivery_checks SET next_read='infinity'
             WHERE proposal_id=$1 AND deployment=$2 AND agreement=$3",

@@ -154,7 +154,8 @@ def exercise(source, restore):
     check_market(api)
     check_matching(api)
     check_agent_negotiation(api)
-    check_worker_turns(api,lambda: source.compose("stop","worker"),lambda: source.compose("start","worker"))
+    check_worker_turns(api, lambda: source.compose("stop", "worker"),
+                       lambda: source.compose("start", "worker"), source.sql)
     check_avatars(api)
 
     # No revision or checksum may silently change during a repeated migration.

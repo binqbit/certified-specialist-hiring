@@ -3,10 +3,10 @@ import json
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 
-def check_worker_turns(origin, stop_worker, start_worker):
+def check_worker_turns(origin, stop_worker, start_worker, sql):
     buyer, seller = "local:client", "local:specialist"
     cookies = {}
 
@@ -63,6 +63,12 @@ def check_worker_turns(origin, stop_worker, start_worker):
     assert review["terms"]==terms and review["proposalRevision"]==2
     stop_worker()
     try:
+        # Recreate a process loss after publication but before queue acknowledgement.
+        # A retry must recover its committed receipt even after its input revision changed.
+        job_id = UUID(created["jobId"])
+        sql(f"""UPDATE public.agent_jobs SET status='running',finished_at=NULL,
+                   available_at=clock_timestamp()-interval '1 second',lease=gen_random_uuid()
+                WHERE id='{job_id}'""")
         counter={**terms,"priceMicroCcd":9_000_000,"kind":"proposeCounteroffer",**versions(buyer)}
         resolved=request(buyer,"POST",agent+"/reviews/"+review["reviewId"]+"/resolve",
                          {"expectedProposalRevision":2,"resolution":"resume","nextIntent":counter})
@@ -75,3 +81,10 @@ def check_worker_turns(origin, stop_worker, start_worker):
     assert [(q["proposedBy"],q["priceMicroCcd"]) for q in p["versions"]]==[
         ("specialistAgent",10_000_000),("clientAgent",9_000_000)]
     assert all(not q["clientApproved"] and not q["specialistApproved"] for q in p["versions"])
+    until = time.monotonic() + 20
+    while time.monotonic() < until:
+        if sql(f"SELECT status FROM public.agent_jobs WHERE id='{job_id}'") == "completed":
+            break
+        time.sleep(0.1)
+    assert sql(f"SELECT attempts >= 2 AND status='completed' FROM public.agent_jobs WHERE id='{job_id}'") == "t"
+    assert len([r for r in request(seller, "GET", agent + "/intents")["items"] if r["kind"] == "proposeQuote"]) == 1
