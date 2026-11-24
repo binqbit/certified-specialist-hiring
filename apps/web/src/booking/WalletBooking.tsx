@@ -9,6 +9,7 @@ import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
 import type { Booking, Prepared, Review } from './model';
 import { checkAgreement } from './agreement';
 import { confirmFunded, finalized, prove, submit } from './transaction';
+import { ConfirmBooking } from './ConfirmBooking';
 
 function ReviewTerms({ r }: { r: Review }) {
   const money = (label: string, n: string) => (
@@ -424,7 +425,9 @@ export default function WalletBooking({
           )}
         </div>
       ) : !r ? (
-        p.status === 'legacyReview' ? <p>New funding requires both owners’ approval.</p> : client ? (
+        p.status === 'legacyReview' ? (
+          <p>New funding requires both owners’ approval.</p>
+        ) : client ? (
           <>
             {' '}
             {plan && (
@@ -511,17 +514,15 @@ export default function WalletBooking({
                 Withdraw pending request in Wallet
               </button>
             ) : proof ? (
-              <button
-                className="button primary"
-                disabled={busy}
-                onClick={() =>
+              <ConfirmBooking
+                booking={s}
+                busy={busy}
+                confirm={(days) =>
                   act(() =>
-                    send('confirm', () => confirmFunded(s, actor, proof)),
+                    send('confirm', () => confirmFunded(s, actor, proof, days)),
                   )
                 }
-              >
-                Confirm booking and deposit in Wallet
-              </button>
+              />
             ) : (
               <>
                 <p>

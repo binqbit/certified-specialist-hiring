@@ -23,6 +23,7 @@ import {
   matchesDirectUpdate,
   present,
   type Authorization,
+  type Overtime,
 } from 'qualified-booking-wallet/src/booking.ts';
 import {
   fundingParameters,
@@ -248,10 +249,17 @@ export async function confirmFunded(
   state: Booking,
   actor: Actor,
   proof: Awaited<ReturnType<typeof prove>>,
+  overtime: readonly Overtime[] = [],
 ) {
   const { wallet } = await connection(state, actor);
   await checkWallet(wallet, proof.challenge);
-  return confirm(wallet, proof.challenge, proof.auth, state.confirmSchema);
+  return confirm(
+    wallet,
+    proof.challenge,
+    proof.auth,
+    state.confirmSchema,
+    overtime,
+  );
 }
 export async function finalized(
   state: DeploymentPin,

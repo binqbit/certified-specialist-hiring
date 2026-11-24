@@ -76,23 +76,45 @@ export function confirmationParameters(challenge: Challenge, auth: Authorization
   return decoded as SmartContractParameters;
 }
 
-export async function confirm(wallet: WalletApi, challenge: Challenge, auth: Authorization, schema: string) {
+export type Overtime = { day: number; minutes: number };
+
+// The verifier authorizes the credential. Only the specialist chooses overtime
+// for this particular request. Start with the verified, empty-overtime payload.
+export function specialistConfirmation(challenge: Challenge, auth: Authorization, schema: string,
+  overtime: readonly Overtime[] = []) {
+  const verified = confirmationParameters(challenge, auth, schema);
+  const days = [...overtime].sort((a, b) => a.day - b.day);
+  let total = 0;
+  for (const [index, entry] of days.entries()) {
+    if (!Number.isSafeInteger(entry.day) || entry.day < 0 || entry.day > 0xffffffff ||
+        !Number.isSafeInteger(entry.minutes) || entry.minutes <= 0 || entry.minutes > 0xffffffff ||
+        days[index - 1]?.day === entry.day) throw Error('Choose distinct dates and positive whole minutes.');
+    total += entry.minutes;
+  }
+  if (days.length > 366 || total > challenge.minutes) throw Error('Overtime exceeds the booked effort.');
+  const args = { ...verified as Record<string, unknown>, overtime: days } as SmartContractParameters;
+  const parameter = Parameter.fromBase64SchemaType(schema, args);
+  return { args, parameter };
+}
+
+export async function confirm(wallet: WalletApi, challenge: Challenge, auth: Authorization, schema: string,
+  overtime: readonly Overtime[] = []) {
   const signer = await checkWallet(wallet, challenge);
-  const parameters = confirmationParameters(challenge, auth, schema);
+  const { args, parameter } = specialistConfirmation(challenge, auth, schema, overtime);
   const address = contract(challenge.marketplace);
   const amount = CcdAmount.fromMicroCcd(BigInt(challenge.specialistDeposit));
   const receiveName = ReceiveName.fromString('marketplace.confirmRequest');
   const client = new ConcordiumGRPCClient(await wallet.grpcTransport);
   const estimate = await client.invokeContract({
     invoker: AccountAddress.fromBase58(signer), contract: address, amount, method: receiveName,
-    parameter: Parameter.fromHexString(auth.parameter),
+    parameter,
   });
   if (estimate.tag !== 'success') throw Error('The contract would reject this confirmation. Review the booking again.');
   await checkWallet(wallet, challenge);
   return wallet.sendTransaction(signer, AccountTransactionType.Update, {
     address, amount, receiveName,
     maxContractExecutionEnergy: Energy.create(estimate.usedEnergy.value * 12n / 10n + 1n),
-  }, parameters, { type: 'parameter', value: schema });
+  }, args, { type: 'parameter', value: schema });
 }
 
 export function matchesConfirmation(summary: BlockItemSummary | null, transactionHash: string, challenge: Challenge, authorization: Authorization): boolean {

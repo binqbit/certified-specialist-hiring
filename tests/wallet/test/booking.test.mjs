@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { AccountAddress, CcdAmount, ContractAddress, ContractName, EntrypointName, Parameter, ReceiveName, TransactionHash } from '@concordium/web-sdk/types';
 import { getUpdateContractParameterSchema } from '@concordium/web-sdk/schema';
-import { present, confirmationParameters, formatCCD, matchesConfirmation } from '../src/booking.ts';
+import { present, confirmationParameters, specialistConfirmation, formatCCD, matchesConfirmation } from '../src/booking.ts';
 
 const moduleSchema = readFileSync(new URL('../../../target/concordium/marketplace.schema.bin', import.meta.url));
 const schema = Buffer.from(getUpdateContractParameterSchema(Uint8Array.from(moduleSchema).buffer,
@@ -51,6 +51,17 @@ test('checks the reviewed values against the encoded confirmRequest from the ver
     specialistDeposit: challenge.specialistDeposit, expiresAt, parameter: encode(payload) };
   const decoded = confirmationParameters(challenge, auth, schema);
   assert.equal(encode(decoded), auth.parameter);
+  const booking = { ...challenge, minutes: 60 };
+  const days = [{ day: 21002, minutes: 25 }, { day: 21000, minutes: 35 }];
+  const reviewed = specialistConfirmation(booking, auth, schema, days);
+  const expected = encode({ ...payload, overtime: [days[1], days[0]] });
+  assert.equal(Parameter.toHexString(reviewed.parameter), expected);
+  assert.equal(encode(reviewed.args), expected);
+  assert.equal(Parameter.toHexString(specialistConfirmation(booking, auth, schema).parameter), auth.parameter);
+  for (const invalid of [[days[0], days[0]], [{day: 21000, minutes: 0}], [{day: -1, minutes: 1}],
+    [{day: 21000, minutes: 61}], [{day: 21000, minutes: 0.5}]]) {
+    assert.throws(() => specialistConfirmation(booking, auth, schema, invalid));
+  }
   for (const change of [
     { parameter: encode({ ...payload, id: Array(32).fill(3) }) },
     { parameter: encode({ ...payload, overtime: [{ day: 1, minutes: 30 }] }) },

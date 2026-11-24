@@ -57,6 +57,7 @@ export interface Booking {
   marketplaceModule: string;
   confirmSchema: string;
   digestSchema: string;
+  capacity?: { shortfall: number; eligibleDays: number[]; deadlineValid: boolean };
   workFunding?: { deliveryKey: string | null };
   requestId?: string;
   review?: Review;
@@ -78,6 +79,13 @@ export interface Booking {
     specialistDeposit: string;
     expiresAt: string;
     deadline: string;
+    firstDay: number;
+    lastDay: number;
+    allocations: {
+      day: number;
+      ordinaryMinutes: number;
+      overtimeMinutes: number;
+    }[];
     reserves: { work: string; client: string; specialist: string };
   };
 }
