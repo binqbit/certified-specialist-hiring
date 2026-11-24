@@ -5,7 +5,12 @@ import { api, message } from '../api';
 import type { Actor, Proposal } from '../api';
 import { ChoiceField } from '../ChoiceField';
 import { ErrorBox, Field, GoLink } from '../ui';
-import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
+import {
+  formatCCD,
+  specialistConfirmation,
+  type Overtime,
+} from 'qualified-booking-wallet/src/booking.ts';
+import { Parameter } from '@concordium/web-sdk/types';
 import type { Booking, Prepared, Review } from './model';
 import { checkAgreement } from './agreement';
 import { confirmFunded, finalized, prove, submit } from './transaction';
@@ -255,6 +260,11 @@ type Marker = {
   action: string;
   id: string;
   digest: string;
+  confirmation?: {
+    amount: string;
+    parameter: string;
+    days: readonly Overtime[];
+  };
 };
 export default function WalletBooking({
   s,
@@ -316,7 +326,28 @@ export default function WalletBooking({
       if (active.current) setBusy(false);
     }
   }
-  async function reconcile(m: Marker) {
+  function checkUpdate(m: Marker, hash: string, walletHash: boolean) {
+    const expected = m.confirmation && {
+      receiveName: 'marketplace.confirmRequest',
+      amount: m.confirmation.amount,
+      parameter: m.confirmation.parameter,
+      walletHash,
+    };
+    return finalized(s, actor, hash, expected);
+  }
+  const [recoveryHash, setRecoveryHash] = useState('');
+  async function reconcile(m: Marker, justSubmitted = false) {
+    const supplied = m.hash || (m.confirmation && recoveryHash.trim());
+    if (supplied && (m.confirmation || justSubmitted)) {
+      if (!/^[a-f0-9]{64}$/i.test(supplied))
+        throw Error('Enter the transaction hash from Wallet.');
+      if (!(await checkUpdate(m, supplied, !!m.hash))) {
+        save(undefined);
+        throw Error(
+          'Wallet transaction rejected. Refresh the booking before trying again.',
+        );
+      }
+    }
     const fresh = await api<Booking>(
       '/proposals/' + p.id + '/booking',
       {},
@@ -337,7 +368,12 @@ export default function WalletBooking({
       if (active.current) reload();
       return;
     }
-    if (m.hash && !(await finalized(s, actor, m.hash))) {
+    if (
+      !m.confirmation &&
+      !justSubmitted &&
+      m.hash &&
+      !(await finalized(s, actor, m.hash))
+    ) {
       save(undefined);
       throw Error(
         'Wallet transaction rejected. Refresh the booking before trying again.',
@@ -348,7 +384,11 @@ export default function WalletBooking({
         'The expected change is not visible at the finalized block yet. Check wallet activity and refresh the result.',
       );
   }
-  async function send(action: string, f: () => Promise<string>) {
+  async function send(
+    action: string,
+    f: () => Promise<string>,
+    confirmation?: Marker['confirmation'],
+  ) {
     const r = plan?.review || s.review;
     if (!r) throw Error('Review the current terms first.');
     const m: Marker = {
@@ -356,6 +396,7 @@ export default function WalletBooking({
       action,
       id: r.requestId,
       digest: r.termsDigest,
+      confirmation,
     };
     save(m);
     const hash = await f();
@@ -363,13 +404,7 @@ export default function WalletBooking({
     save(m);
     if (active.current)
       setNotice('Submitted. Waiting for the finalized result.');
-    if (!(await finalized(s, actor, hash))) {
-      save(undefined);
-      throw Error(
-        'The contract transaction was rejected. Refresh to review the current terms.',
-      );
-    }
-    await reconcile(m);
+    await reconcile(m, true);
   }
   const r = s.request;
   return (
@@ -391,7 +426,7 @@ export default function WalletBooking({
             {formatCCD(r.reserves.specialist)}.
           </p>
           {s.review && <ReviewTerms r={s.review} />}
-          {r.status === 'Confirmed' && (
+          {r.status === 'Confirmed' && s.workAvailable && (
             <GoLink to={'/proposals/' + p.id + '/work'}>
               Open work and review
             </GoLink>
@@ -404,6 +439,34 @@ export default function WalletBooking({
             An earlier wallet action needs checking. Request {marker.id}
             {marker.hash && <> · Transaction {marker.hash}</>}
           </p>
+          {marker.confirmation && (
+            <>
+              <p>
+                Specialist deposit {formatCCD(marker.confirmation.amount)}.{' '}
+                {marker.confirmation.days.length
+                  ? 'Dated overtime for this request:'
+                  : 'No overtime was requested.'}
+              </p>
+              {marker.confirmation.days.length > 0 && (
+                <ul>
+                  {marker.confirmation.days.map((e) => (
+                    <li key={e.day}>
+                      {new Date(e.day * 86400000).toISOString().slice(0, 10)} ·{' '}
+                      {e.minutes} minutes
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!marker.hash && (
+                <Field label="Transaction hash from Wallet (if available)">
+                  <input
+                    value={recoveryHash}
+                    onChange={(e) => setRecoveryHash(e.target.value)}
+                  />
+                </Field>
+              )}
+            </>
+          )}
           <button
             className="button secondary"
             disabled={busy}
@@ -513,34 +576,35 @@ export default function WalletBooking({
               >
                 Withdraw pending request in Wallet
               </button>
-            ) : proof ? (
+            ) : (
               <ConfirmBooking
                 booking={s}
                 busy={busy}
-                confirm={(days) =>
-                  act(() =>
-                    send('confirm', () => confirmFunded(s, actor, proof, days)),
-                  )
+                hasProof={!!proof}
+                proceed={(days) =>
+                  act(async () => {
+                    if (proof) {
+                      const reviewed = specialistConfirmation(
+                        proof.challenge,
+                        proof.auth,
+                        s.confirmSchema,
+                        days,
+                      );
+                      await send(
+                        'confirm',
+                        () => confirmFunded(s, actor, proof, days),
+                        {
+                          amount: proof.auth.specialistDeposit,
+                          parameter: Parameter.toHexString(reviewed.parameter),
+                          days,
+                        },
+                      );
+                    } else {
+                      setProof(await prove(s, p, actor));
+                    }
+                  })
                 }
               />
-            ) : (
-              <>
-                <p>
-                  Wallet will ask you to disclose the qualification code and its
-                  account binding to this verifier.
-                </p>
-                <button
-                  className="button primary"
-                  disabled={busy}
-                  onClick={() =>
-                    act(async () => {
-                      setProof(await prove(s, p, actor));
-                    })
-                  }
-                >
-                  Prove qualification in Wallet
-                </button>
-              </>
             )}
           </div>
         )

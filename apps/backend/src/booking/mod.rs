@@ -137,6 +137,17 @@ impl Snapshot {
             entry.as_receive_name().get_chain_name() == "marketplace.submitWorkRequest"
         }))
     }
+    async fn confirmed_work(&mut self, id: [u8; 32]) -> ApiResult<bool> {
+        if !self.supports_work().await? {
+            return Ok(false);
+        }
+        let record = self
+            .market
+            .view::<_, Option<marketplace::WorkRecord>, ViewError>("viewWork", &id, self.block)
+            .await
+            .map_err(unavailable)?;
+        Ok(record.is_some())
+    }
     async fn audit(&self) -> ApiResult<ContractClient<()>> {
         let mut client = self.market.client.clone();
         let info = client
@@ -256,6 +267,9 @@ async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResu
             }
             result["review"]=sqlx::query_scalar::<_,Value>("SELECT review FROM public.booking_reviews WHERE proposal_id=$1 AND deployment=$2 AND terms_digest=$3")
                 .bind(id).bind(&s.key).bind(r.terms_digest.as_slice()).fetch_optional(&w.pool).await.map_err(unavailable)?.unwrap_or(Value::Null);
+            if r.status == marketplace::RequestStatus::Confirmed && !result["review"].is_null() {
+                result["workAvailable"] = json!(s.confirmed_work(request_id).await?);
+            }
             return Ok(result);
         }
     }

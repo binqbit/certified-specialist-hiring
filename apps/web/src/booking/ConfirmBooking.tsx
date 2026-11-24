@@ -12,11 +12,13 @@ const dayLabel = (day: number) =>
 export function ConfirmBooking({
   booking,
   busy,
-  confirm,
+  hasProof,
+  proceed,
 }: {
   booking: Booking;
   busy: boolean;
-  confirm: (overtime: Overtime[]) => void;
+  hasProof: boolean;
+  proceed: (overtime: Overtime[]) => void;
 }) {
   const [entries, setEntries] = useState<
     { key: number; date: string; minutes: string }[]
@@ -48,7 +50,7 @@ export function ConfirmBooking({
       className="fields"
       onSubmit={(event) => {
         event.preventDefault();
-        if (valid && !busy) confirm(overtime);
+        if (valid && !busy) proceed(overtime);
       }}
     >
       <fieldset disabled={busy}>
@@ -132,8 +134,16 @@ export function ConfirmBooking({
             : 'Choose distinct dates and enter whole minutes that total the current shortfall.'}
         </p>
       )}
+      {!hasProof && (
+        <p>
+          Wallet will ask you to disclose the qualification code and its account
+          binding to the verifier.
+        </p>
+      )}
       <button className="button primary" disabled={busy || !valid}>
-        Confirm booking and deposit in Wallet
+        {hasProof
+          ? 'Confirm booking and deposit in Wallet'
+          : 'Prove qualification in Wallet'}
       </button>
     </form>
   );

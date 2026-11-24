@@ -58,6 +58,7 @@ export interface Booking {
   confirmSchema: string;
   digestSchema: string;
   capacity?: { shortfall: number; eligibleDays: number[]; deadlineValid: boolean };
+  workAvailable?: boolean;
   workFunding?: { deliveryKey: string | null };
   requestId?: string;
   review?: Review;

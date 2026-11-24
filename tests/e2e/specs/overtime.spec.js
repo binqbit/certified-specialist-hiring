@@ -1,0 +1,351 @@
+import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+const source = JSON.parse(
+  readFileSync(
+    new URL('../../fixtures/wallet/work-funding-review.json', import.meta.url),
+  ),
+);
+const confirmSchema =
+  'FAAEAAAAAgAAAGlkEyAAAAACDAAAAHRlcm1zX2RpZ2VzdBMgAAAAAgsAAABhdHRlc3RhdGlvbhQABAAAAAYAAABob2xkZXIeIAAAAAUAAABub25jZRMgAAAAAgoAAABleHBpcmVzX2F0DQkAAABzaWduYXR1cmUeQAAAAAgAAABvdmVydGltZRACFAACAAAAAwAAAGRheQQHAAAAbWludXRlcwQ=';
+const hex = (bytes) => Buffer.from(bytes).toString('hex');
+const bookedDay = 23000,
+  path = '/proposals/overtime';
+const date = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
+const price = 10000000;
+
+// The wallet transport supplies the exact public gRPC shapes consumed by the SDK.
+// Recording sendTransaction lets the test stop at the Wallet boundary without a node or funds.
+async function wallet(page, account, genesisHash, marketplaceModule) {
+  await page.addInitScript(
+    ({ account, genesisHash, marketplaceModule }) => {
+      const bytes = (value) =>
+        Uint8Array.from(value.match(/../g), (v) => parseInt(v, 16));
+      const hash = { value: bytes(genesisHash) },
+        counter = { value: 1n };
+      window.proofRequests = [];
+      window.walletUpdates = [];
+      const consensus = {
+        bestBlock: hash,
+        genesisBlock: hash,
+        currentEraGenesisBlock: hash,
+        lastFinalizedBlock: hash,
+        epochDuration: counter,
+        bestBlockHeight: counter,
+        lastFinalizedBlockHeight: counter,
+        finalizationCount: 1n,
+        blocksVerifiedCount: 1n,
+        blocksReceivedCount: 1n,
+        blockArriveLatencyEma: 0,
+        blockArriveLatencyEmsd: 0,
+        blockReceiveLatencyEma: 0,
+        blockReceiveLatencyEmsd: 0,
+        transactionsPerBlockEma: 0,
+        transactionsPerBlockEmsd: 0,
+        genesisTime: counter,
+        currentEraGenesisTime: counter,
+        genesisIndex: { value: 0 },
+        protocolVersion: 5,
+        currentTimeoutDuration: counter,
+        currentRound: counter,
+        currentEpoch: counter,
+        triggerBlockTime: counter,
+      };
+      const instance = {
+        version: {
+          oneofKind: 'v1',
+          v1: {
+            amount: counter,
+            sourceModule: { value: bytes(marketplaceModule) },
+            owner: hash,
+            methods: [],
+            name: { value: 'init_marketplace' },
+          },
+        },
+      };
+      window.concordium = {
+        on() {},
+        removeListener() {},
+        getSelectedChain: async () => genesisHash,
+        getMostRecentlySelectedAccount: async () => account,
+        requestVerifiablePresentation: async (challenge) => {
+          window.proofRequests.push(challenge);
+          return { fixture: 'synthetic presentation' };
+        },
+        grpcTransport: {
+          mergeOptions: () => ({}),
+          unary(method, input) {
+            if (method.name === 'GetConsensusInfo')
+              return { response: Promise.resolve(consensus) };
+            if (method.name === 'GetInstanceInfo')
+              return { response: Promise.resolve(instance) };
+            if (method.name === 'InvokeInstance') {
+              window.simulatedBytes = Array.from(input.parameter.value, (v) =>
+                v.toString(16).padStart(2, '0'),
+              ).join('');
+              return {
+                response: Promise.resolve({
+                  result: {
+                    oneofKind: 'success',
+                    success: { usedEnergy: counter, effects: [] },
+                  },
+                }),
+              };
+            }
+            throw Error('Unsupported fixture RPC ' + method.name);
+          },
+        },
+        sendTransaction: async (signer, _type, payload, args) => {
+          window.walletUpdates.push({
+            signer,
+            receiveName: payload.receiveName.toString(),
+            amount: payload.amount.microCcdAmount.toString(),
+            days: args.overtime.map((d) => ({
+              day: Number(d.day),
+              minutes: Number(d.minutes),
+            })),
+          });
+          throw Error('Wallet fixture stopped after recording the request.');
+        },
+      };
+    },
+    { account, genesisHash, marketplaceModule },
+  );
+}
+
+async function pending(page) {
+  const review = structuredClone(source.review);
+  const account = review.specialist,
+    clientId = 'wallet:testnet:' + review.buyer,
+    specialistId = 'wallet:testnet:' + account;
+  const deadline = date(bookedDay + 1),
+    quote = {
+      revision: 1,
+      scope: 'Review the CSV',
+      criteria: 'List missing entries',
+      priceMicroCcd: price,
+      minutes: 60,
+      deadline,
+      clientApproved: true,
+      specialistApproved: true,
+      proposedBy: 'specialist',
+    };
+  const credential = {
+    title: 'Data quality',
+    issuer: 'Registry',
+    url: 'https://example.org/issuer',
+    policyId: review.policyId,
+  };
+  const p = {
+    id: 'overtime',
+    title: 'Requested review',
+    offerTitle: 'Data quality',
+    description: quote.scope,
+    criteria: quote.criteria,
+    clientId,
+    specialistId,
+    specialistName: 'Specialist',
+    briefId: 'b',
+    briefRevision: 1,
+    offerId: 'o',
+    offerRevision: 1,
+    revision: 2,
+    qualifications: [credential],
+    requiredQualification: credential,
+    deadline,
+    status: 'agreed',
+    versions: [quote],
+  };
+  const tuple = [
+    p.id,
+    clientId,
+    specialistId,
+    p.briefId,
+    1,
+    p.offerId,
+    1,
+    1,
+    quote.scope,
+    quote.criteria,
+    price,
+    60,
+    deadline,
+    credential.title,
+    credential.issuer,
+    credential.url,
+    credential.policyId,
+  ];
+  review.agreementHash = createHash('sha256')
+    .update('CSH:workspace-agreement:v1' + JSON.stringify(tuple))
+    .digest('hex');
+  Object.assign(review, {
+    deadline: deadline + 'T23:59:59.999Z',
+    expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    minutes: 60,
+    workPrice: String(price),
+    amount: (BigInt(price) + BigInt(review.buyerDeposit)).toString(),
+  });
+  const genesisHash = 'ab'.repeat(32),
+    marketplaceModule = 'bc'.repeat(32),
+    expiresAt = Date.now() + 300000;
+  const booking = {
+    mode: 'testnet',
+    requestId: review.requestId,
+    genesisHash,
+    marketplaceModule,
+    marketplace: { index: '123', subindex: '0' },
+    confirmSchema,
+    review,
+    capacity: {
+      deadlineValid: true,
+      shortfall: 25,
+      eligibleDays: [bookedDay, bookedDay + 1],
+    },
+    request: {
+      ...review,
+      status: 'Pending',
+      reserves: {
+        client: review.buyerDeposit,
+        specialist: '0',
+        work: review.workPrice,
+      },
+    },
+  };
+  const challenge = {
+    ...review,
+    genesisHash,
+    marketplaceModule,
+    marketplace: booking.marketplace,
+    registry: { index: '111', subindex: '0' },
+    network: 'testnet',
+    credentialType: 'Data',
+    qualificationCode: 'QA',
+    challenge: '66'.repeat(32),
+    deadline: Date.parse(review.deadline),
+    expiresAt,
+  };
+  const timestamp = Buffer.alloc(8);
+  timestamp.writeBigUInt64LE(BigInt(expiresAt));
+  const baseBytes =
+    review.requestId +
+    review.termsDigest +
+    '55'.repeat(32) +
+    challenge.challenge +
+    hex(timestamp) +
+    '44'.repeat(64);
+  await wallet(page, account, genesisHash, marketplaceModule);
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    const values = {
+      '/api/session': {
+        actor: { id: specialistId, name: 'Specialist' },
+        localPersonas: [],
+        walletNetwork: 'testnet',
+      },
+      '/api/chain': { genesisHash },
+      ['/api' + path]: p,
+      ['/api' + path + '/booking']: booking,
+      ['/api' + path + '/eligibility']: { eligible: null },
+      '/api/chain/challenges': challenge,
+      '/api/chain/presentations': {
+        ...challenge,
+        parameter: baseBytes + '00000000',
+      },
+    };
+    if (url.pathname === '/api/chain/presentations')
+      expect(route.request().postDataJSON().presentation).toEqual({
+        fixture: 'synthetic presentation',
+      });
+    return url.pathname in values
+      ? route.fulfill({ json: values[url.pathname] })
+      : route.abort();
+  });
+  return { booking, baseBytes };
+}
+test('specialist reviews dated overtime before disclosure, then the wallet receives the exact approved capacity and deposit', async ({
+  page,
+}) => {
+  const { booking, baseBytes } = await pending(page);
+  await page.goto(path);
+  const submit = page.getByRole('button', {
+    name: 'Prove qualification in Wallet',
+  });
+  await expect(submit).toBeDisabled();
+  await expect(page.getByText(/short by 25 minutes/)).toBeVisible();
+  await page.getByRole('button', { name: 'Add overtime date' }).click();
+  const choose = async (i, d) => {
+    await page.getByRole('combobox', { name: 'Overtime date ' + i }).click();
+    await page.getByRole('option', { name: date(d), exact: true }).click();
+  };
+  await choose(1, bookedDay + 1);
+  await page.getByLabel('Extra minutes 1').fill('10');
+  await expect(submit).toBeDisabled();
+  await page.getByRole('button', { name: 'Add overtime date' }).click();
+  await choose(2, bookedDay + 1);
+  await page.getByLabel('Extra minutes 2').fill('15');
+  await expect(submit).toBeDisabled();
+  await choose(2, bookedDay);
+  await expect(submit).toBeEnabled();
+  expect(await page.evaluate(() => window.proofRequests)).toEqual([]);
+  await submit.click();
+  const confirm = page.getByRole('button', {
+    name: 'Confirm booking and deposit in Wallet',
+  });
+  await expect(confirm).toBeEnabled();
+  expect(await page.evaluate(() => window.walletUpdates)).toEqual([]);
+  await expect(page.getByLabel('Extra minutes 1')).toHaveValue('10');
+  await confirm.click();
+  await expect
+    .poll(() => page.evaluate(() => window.walletUpdates.length))
+    .toBe(1);
+  const added = [
+    { day: bookedDay, minutes: 15 },
+    { day: bookedDay + 1, minutes: 10 },
+  ];
+  expect(await page.evaluate(() => window.walletUpdates[0])).toEqual({
+    signer: booking.review.specialist,
+    receiveName: 'marketplace.confirmRequest',
+    amount: booking.review.specialistDeposit,
+    days: added,
+  });
+  const trailing = Buffer.alloc(20);
+  trailing.writeUInt32LE(2);
+  added.forEach((entry, i) => {
+    trailing.writeUInt32LE(entry.day, 4 + i * 8);
+    trailing.writeUInt32LE(entry.minutes, 8 + i * 8);
+  });
+  expect(await page.evaluate(() => window.simulatedBytes)).toBe(
+    baseBytes + hex(trailing),
+  );
+  await expect(page.getByText(date(bookedDay) + ' · 15 minutes')).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByLabel('Transaction hash from Wallet (if available)'),
+  ).toBeVisible();
+  await expect(
+    page.getByText(date(bookedDay + 1) + ' · 10 minutes'),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.walletUpdates.length)).toBe(0);
+  await expect(
+    page.getByRole('button', { name: 'Check finalized result' }),
+  ).toBeVisible();
+});
+
+test('the confirmed booking links to work only when that specific request has a finalized work record', async ({
+  page,
+}) => {
+  const { booking } = await pending(page);
+  booking.request.status = 'Confirmed';
+  const link = page.getByRole('link', { name: 'Open work and review' });
+  for (const workAvailable of [undefined, false, true]) {
+    booking.workAvailable = workAvailable;
+    await page.goto(path);
+    await expect(
+      page.getByRole('heading', { name: 'Confirmed', exact: true }),
+    ).toBeVisible();
+    if (workAvailable)
+      await expect(link).toHaveAttribute('href', path + '/work');
+    else await expect(link).toHaveCount(0);
+  }
+});
