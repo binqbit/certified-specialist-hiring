@@ -16,6 +16,7 @@ import {
 import { AgentDialogue } from './AgentDialogue';
 import type { AgentContext } from './AgentDialogue';
 import { AgentQueue } from './AgentQueue';
+import { NegotiationModel } from './NegotiationModel';
 import './AgentNegotiation.css';
 
 type Settings = AgentContext['settings'];
@@ -351,6 +352,9 @@ function OwnerControls({
   );
 }
 
+const hasModelGrant = (ctx: AgentContext) =>
+  !!(ctx.modelNegotiation?.enabled || ctx.modelNegotiation?.authorizedModel);
+
 function PrivateWorkspace({
   proposal,
   actor,
@@ -361,8 +365,13 @@ function PrivateWorkspace({
   reloadProposal: () => void;
 }) {
   const path = '/proposals/' + encodeURIComponent(proposal.id) + '/agent';
-  const context = useQuery<AgentContext>(path + '/context', actor.id);
+  const context = useQuery<AgentContext>(
+    path + '/context',
+    actor.id,
+    hasModelGrant,
+  );
   const [notice, setNotice] = useState('');
+  const stale = context.data?.revision !== proposal.revision;
   function updated(text: string) {
     setNotice(text);
     context.reload();
@@ -374,26 +383,41 @@ function PrivateWorkspace({
         <ErrorBox retry={context.reload}>{context.error}</ErrorBox>
       ) : !context.data ? (
         <Loading />
-      ) : context.data.revision !== proposal.revision ? (
-        <ErrorBox retry={reloadProposal} label="Refresh proposal">
-          The proposal has changed. Review the latest terms.
-        </ErrorBox>
       ) : (
         <>
-          <OwnerControls
+          <NegotiationModel
             ctx={context.data}
             actor={actor}
             path={path}
-            updated={updated}
             refresh={context.reload}
+            stale={stale}
           />
-          <AgentDialogue
+          {stale ? (
+            <ErrorBox retry={reloadProposal} label="Refresh proposal">
+              The proposal has changed. Review the latest terms.
+            </ErrorBox>
+          ) : (
+            <>
+              <OwnerControls
+                ctx={context.data}
+                actor={actor}
+                path={path}
+                updated={updated}
+                refresh={context.reload}
+              />
+              <AgentDialogue
+                actor={actor}
+                path={path}
+                ctx={context.data}
+                refresh={context.reload}
+              />
+            </>
+          )}
+          <AgentQueue
             actor={actor}
-            path={path}
-            ctx={context.data}
-            refresh={context.reload}
+            proposalId={proposal.id}
+            enabled={!!context.data.modelNegotiation?.enabled}
           />
-          <AgentQueue actor={actor} proposalId={proposal.id} />
         </>
       )}
       <Activity path={path} actor={actor} />

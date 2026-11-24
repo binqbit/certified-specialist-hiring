@@ -21,9 +21,53 @@
   margin: 0;
   padding: 0;
 }
-.agent-receipts li {
+.agent-receipts > li {
   border-top: 1px solid var(--line);
   padding-block: 10px;
+}
+.brief-draft {
+  margin-bottom: 18px;
+  max-width: 760px;
+  padding-block: 12px;
+}
+.brief-draft > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.catalogue-search {
+  margin-block: 12px;
+}
+.catalogue-search > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 12px;
+}
+.brief-draft > .stack {
+  margin-top: 14px;
+  max-width: 720px;
+}
+.brief-draft .facts {
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+  gap: 10px 16px;
+}
+.brief-draft .facts dd {
+  text-align: start;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (max-width: 500px) {
+  .brief-draft .facts {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+  .brief-draft .facts dd + dt {
+    margin-top: 8px;
+  }
+}
+.agent-receipts a,
+.agent-receipts p {
+  overflow-wrap: anywhere;
 }
 .agent-receipts small {
   display: block;

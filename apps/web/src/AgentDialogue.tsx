@@ -57,6 +57,12 @@ export interface AgentContext {
   status: Proposal['status'];
   revision: number;
   settings: AgentSettings;
+  modelNegotiation: {
+    enabled: boolean;
+    remainingTurns: number;
+    availableModel: string | null;
+    authorizedModel: string | null;
+  };
   ownerReviews: OwnerReview[];
   shared: {
     clarifications: Clarification[];

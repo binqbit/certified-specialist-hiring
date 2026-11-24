@@ -147,7 +147,11 @@ export async function api<T>(
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-export function useQuery<T>(path: string, actor?: string) {
+export function useQuery<T>(
+  path: string,
+  actor?: string,
+  pollWhile?: (data: T) => boolean,
+) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([path, actor, attempt]);
   const [state, setState] = useState<{
@@ -158,20 +162,28 @@ export function useQuery<T>(path: string, actor?: string) {
   }>({ key: '' });
   useEffect(() => {
     const controller = new AbortController();
-    api<T>(path, { signal: controller.signal }, actor)
-      .then((data) => {
-        if (!controller.signal.aborted) setState({ key, data });
-      })
-      .catch((e) => {
-        if (!controller.signal.aborted)
-          setState({
-            key,
-            error: message(e),
-            errorStatus: e instanceof ApiError ? e.status : undefined,
-          });
-      });
-    return () => controller.abort();
-  }, [path, actor, key]);
+    let timer: number | undefined;
+    async function read() {
+      try {
+        const data = await api<T>(path, { signal: controller.signal }, actor);
+        if (controller.signal.aborted) return;
+        setState({ key, data });
+        if (pollWhile?.(data)) timer = window.setTimeout(read, 3000);
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        setState({
+          key,
+          error: message(e),
+          errorStatus: e instanceof ApiError ? e.status : undefined,
+        });
+      }
+    }
+    void read();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [path, actor, key, pollWhile]);
   return {
     ...(state.key === key ? state : {}),
     reload: () => setAttempt((n) => n + 1),

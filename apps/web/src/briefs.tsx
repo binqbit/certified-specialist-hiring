@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { LockKeyhole } from 'lucide-react';
 import { message, useQuery, useWrite } from './api';
 import type { Actor, Brief } from './api';
 import { go } from './navigation';
 import { BriefMatchingFields, emptyRequirements } from './Matching';
+import { BriefDraft } from './BriefDraft';
+import type { DraftSuggestion } from './BriefDraft';
 import {
   Back,
   ccd,
@@ -17,6 +19,7 @@ import {
   micros,
   MoneyInput,
   today,
+  units,
 } from './ui';
 
 export function BriefView({
@@ -106,6 +109,7 @@ export function BriefForm({
   reload?: () => void;
 }) {
   const change = useWrite(actor);
+  const form = useRef<HTMLFormElement>(null);
   const [inputError, setInputError] = useState('');
   const [requirements, setRequirements] = useState({
     ...emptyRequirements,
@@ -123,6 +127,25 @@ export function BriefForm({
       : saved
         ? '/briefs/' + saved.id
         : '/workspace/briefs');
+  function applyDraft(draft: DraftSuggestion) {
+    const fields = {
+      title: draft.title,
+      description: draft.description,
+      criteria: draft.criteria,
+      budget: draft.budgetMicroCcd == null ? null : units(draft.budgetMicroCcd),
+      deadline: draft.deadline,
+    };
+    for (const [name, suggestion] of Object.entries(fields)) {
+      const field = form.current?.elements.namedItem(name);
+      if ((field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)
+        && !field.value.trim() && suggestion) field.value = suggestion;
+    }
+    if (draft.estimatedMinutes != null) {
+      setRequirements(current => ({
+        ...current, estimatedMinutes: current.estimatedMinutes ?? draft.estimatedMinutes,
+      }));
+    }
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setInputError('');
@@ -174,7 +197,8 @@ export function BriefForm({
         <h1>{saved ? 'Edit brief' : 'Create a brief'}</h1>
         <p>Your brief stays private until you choose an offer and share it.</p>
       </div>
-      <form className="form-panel workspace-form" onSubmit={submit}>
+      {!saved && <BriefDraft actor={actor} apply={applyDraft} />}
+      <form ref={form} className="form-panel workspace-form" onSubmit={submit}>
         <Fields>
           <Field label="Brief title">
             <input

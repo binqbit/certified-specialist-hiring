@@ -17,7 +17,7 @@ export const documents = {
         id: 'brief', title: 'Share a brief',
         text: [
           'Write down the outcome you need, how you will accept it and the deadline. Save a private budget, then choose a specialist. Before you share, the workspace shows exactly which details the specialist will receive.',
-          'The invitation includes a snapshot of the brief, the offer and any required qualification. The budget stays in your workspace.',
+          'The invitation includes a snapshot of the brief, the offer and any required qualification. The specialist sees the shared scope and requirements. The invitation excludes your private budget.',
         ],
       },
       {
@@ -60,6 +60,7 @@ export const documents = {
         id: 'negotiation', title: 'Negotiation settings and agent activity',
         text: [
           'For each proposal, both parties can save a private price range, maximum effort and latest delivery date. The workspace records changes to those limits and when each person grants, revokes or lets permission expire for offers and clarifications.',
+          'When you request an AI draft, OpenAI receives the task description you enter. Candidate search sends excerpts from your brief and selected facts about up to eight matching offers from the directory. Enabling AI negotiation sends your role, the shared scope and terms, and your own relevant limits to OpenAI. Include only information you intend to send. The worker requests responses with storage disabled. Your draft, recommendations and explanations are visible to you in the workspace.',
           'Each participant can see their own agent activity, including private drafts, requests for their review, proposed terms and the recorded outcome. When a quote is published, both participants can read its price, effort and deadline alongside the shared scope and acceptance criteria. Each owner’s limits, drafts and pending decisions stay private in the application.',
           'The workspace keeps these records after permission expires or is revoked. Earlier quotes remain available in the shared proposal.',
         ],

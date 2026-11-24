@@ -7,6 +7,7 @@ import type {
 } from './api';
 import { useQuery } from './api';
 import { ccd, dateLabel, ErrorBox, Field, Loading, today } from './ui';
+import { CandidateAnalysis } from './CandidateAnalysis';
 
 export const emptyRequirements: BriefRequirements = {
   estimatedMinutes: null,
@@ -394,8 +395,14 @@ function ProposalCheck({ id, actor }: { id: string; actor: Actor }) {
   );
 }
 export function BriefMatches({ id, actor }: { id: string; actor: Actor }) {
+  const [showAI, setShowAI] = useState(false);
   const [open, setOpen] = useState(false);
   return (
+    <>
+    <details className="record-reading record-history catalogue-search" onToggle={(e) => setShowAI(e.currentTarget.open)}>
+      <summary>Find specialists with AI</summary>
+      {showAI && <CandidateAnalysis id={id} actor={actor} reasons={labels} />}
+    </details>
     <details
       className="record-reading record-history"
       onToggle={(e) => setOpen(e.currentTarget.open)}
@@ -403,6 +410,7 @@ export function BriefMatches({ id, actor }: { id: string; actor: Actor }) {
       <summary>Check offers against this brief</summary>
       {open && <MatchPage id={id} actor={actor} />}
     </details>
+    </>
   );
 }
 function MatchPage({ id, actor }: { id: string; actor: Actor }) {
