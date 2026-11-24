@@ -52,6 +52,10 @@ fn open_booking_audit(
 ) -> Result<CaseKey, ContractError> {
     let claimant = sender(ctx)?;
     let input: OpenBookingAudit = parameter(ctx.parameter_cursor())?;
+    ensure!(
+        host.state().work.get(&input.id).is_none(),
+        ContractError::WrongWorkPhase
+    );
     let request = host
         .state()
         .requests

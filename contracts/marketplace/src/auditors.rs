@@ -30,7 +30,7 @@ fn decode_response<R: Deserial>(
     Ok(value)
 }
 
-fn registry_view<T: Serial, R: Deserial>(
+pub(super) fn registry_view<T: Serial, R: Deserial>(
     host: &Host<State>,
     entrypoint: &'static str,
     input: &T,
@@ -93,12 +93,20 @@ pub(super) fn booking_quote(
 }
 
 pub(super) fn open_case(host: &mut Host<State>, case: &OpenCase) -> Result<CaseKey, ContractError> {
+    registry_call(host, "openCase", case)
+}
+
+pub(super) fn registry_call<T: Serial, R: Deserial>(
+    host: &mut Host<State>,
+    method: &'static str,
+    input: &T,
+) -> Result<R, ContractError> {
     let address = pinned_registry(host)?;
     let result = host
         .invoke_contract(
             &address,
-            case,
-            EntrypointName::new_unchecked("openCase"),
+            input,
+            EntrypointName::new_unchecked(method),
             Amount::zero(),
         )
         .map(|(_, response)| response);

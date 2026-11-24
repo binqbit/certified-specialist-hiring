@@ -1,3 +1,4 @@
+use crate::WorkPhase;
 pub use auditor_interface::{
     AuditorQuote, FeeSchedule, ListKey, ListRef, PanelQuote, PanelSelection,
 };
@@ -180,6 +181,20 @@ pub enum Event {
         specialist: AccountAddress,
         revision: u64,
     },
+    WorkUpdated {
+        id: Digest,
+        version: u32,
+        phase: WorkPhase,
+    },
+    DirectSettlementOffered {
+        id: Digest,
+        sequence: u32,
+    },
+    ClaimWithdrawn {
+        id: Digest,
+        owner: AccountAddress,
+        amount: Amount,
+    },
 }
 
 #[derive(Serialize, SchemaType, Reject, Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,4 +234,12 @@ pub enum ContractError {
     NotConfirmed,
     AuditPolicyMismatch,
     AuditCaseRejected,
+    WorkNotEnabled,
+    InvalidWorkPolicy,
+    WrongWorkPhase,
+    InvalidDelivery,
+    InvalidAccessReceipt,
+    InvalidInvoice,
+    InvalidResolution,
+    NothingClaimable,
 }

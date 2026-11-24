@@ -9,11 +9,14 @@ mod credential;
 mod profile;
 mod qualifications;
 mod types;
+mod work;
 pub use audit_cases::{audit_case_message, audit_policy_message, OpenBookingAudit};
 pub use booking::SubmitAuditableRequest;
+pub use capacity::{deadline_in_calendar, BookingCalendarQuery, BookingDay};
 pub use credential::{attestation_message, qualification_message};
 pub use profile::{QualificationClaim, QualificationProfile};
 pub use types::*;
+pub use work::*;
 
 #[derive(Serial, DeserialWithState)]
 #[concordium(state_parameter = "S")]
@@ -27,6 +30,11 @@ struct State<S: HasStateApi = StateApi> {
     days: StateMap<DayKey, DayCapacity, S>,
     requests: StateMap<Digest, Request, S>,
     consumed_nonces: StateSet<Digest, S>,
+    work: StateMap<Digest, WorkRecord, S>,
+    deliveries: StateMap<DeliveryKey, VersionedDelivery, S>,
+    invoices: StateMap<Digest, ChangeInvoice, S>,
+    claims: StateMap<ClaimKey, ClaimBalance, S>,
+    economic_cases: StateMap<Digest, Digest, S>,
 }
 
 #[init(
@@ -51,6 +59,11 @@ fn init(ctx: &InitContext, builder: &mut StateBuilder) -> Result<State, Contract
         days: builder.new_map(),
         requests: builder.new_map(),
         consumed_nonces: builder.new_set(),
+        work: builder.new_map(),
+        deliveries: builder.new_map(),
+        invoices: builder.new_map(),
+        claims: builder.new_map(),
+        economic_cases: builder.new_map(),
     })
 }
 

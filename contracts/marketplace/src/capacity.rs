@@ -108,22 +108,45 @@ fn set_day_availability(
 
 fn check_deadline(
     days: &StateMap<DayKey, DayCapacity>,
-    terms: &Terms,
+    specialist: AccountAddress,
+    last_day: u32,
+    deadline: Timestamp,
     deadline_day: Option<&DayCapacity>,
 ) -> Result<(), ContractError> {
-    let deadline = terms.deadline;
-    let valid = if let Some(date) = deadline_day {
-        date.starts_at < deadline && deadline <= date.ends_at
+    let (previous, next) = if deadline_day.is_none() {
+        neighboring_boundaries(days, specialist, last_day)
     } else {
-        let nominal = u64::from(terms.last_day) * DAY_MS;
-        let (previous, next) = neighboring_boundaries(days, terms.specialist, terms.last_day);
-        deadline.timestamp_millis() > nominal.saturating_sub(MAX_UTC_OFFSET_MS)
-            && deadline.timestamp_millis() <= nominal + DAY_MS + MAX_UTC_OFFSET_MS
-            && previous.is_none_or(|end| end.time < deadline)
-            && next.is_none_or(|start| deadline <= start.time)
+        (None, None)
     };
+    let valid = deadline_in_calendar(
+        last_day,
+        deadline,
+        deadline_day,
+        previous.map(|b| b.time),
+        next.map(|b| b.time),
+    );
     ensure!(valid, ContractError::InvalidCalendar);
     Ok(())
+}
+
+/// Check a deadline using the published date, or its nearest published boundaries
+/// at most two ordinals away. Read-only clients of earlier modules use this same rule.
+pub fn deadline_in_calendar(
+    last_day: u32,
+    deadline: Timestamp,
+    published: Option<&DayCapacity>,
+    previous_end: Option<Timestamp>,
+    next_start: Option<Timestamp>,
+) -> bool {
+    if let Some(date) = published {
+        date.starts_at < deadline && deadline <= date.ends_at
+    } else {
+        let nominal = u64::from(last_day) * DAY_MS;
+        deadline.timestamp_millis() > nominal.saturating_sub(MAX_UTC_OFFSET_MS)
+            && deadline.timestamp_millis() <= nominal + DAY_MS + MAX_UTC_OFFSET_MS
+            && previous_end.is_none_or(|end| end < deadline)
+            && next_start.is_none_or(|start| deadline <= start)
+    }
 }
 
 /// Submission only checks feasibility. Confirmation also collects the allocation
@@ -148,7 +171,13 @@ pub(super) fn plan(
         let extra = extras.next_if(|entry| entry.day == day);
         let capacity = state.days.get(&DayKey { specialist, day });
         if day == terms.last_day {
-            check_deadline(&state.days, terms, capacity.as_deref())?;
+            check_deadline(
+                &state.days,
+                specialist,
+                day,
+                terms.deadline,
+                capacity.as_deref(),
+            )?;
         }
         let eligible =
             capacity.filter(|entry| entry.ends_at > now && entry.starts_at < terms.deadline);
@@ -204,4 +233,82 @@ fn view_day(
     let mut key: DayKey = parameter(ctx.parameter_cursor())?;
     key.specialist = canonical(key.specialist);
     Ok(host.state().days.get(&key).map(|day| *day))
+}
+
+#[derive(Serialize, SchemaType)]
+pub struct BookingCalendarQuery {
+    pub specialist: AccountAddress,
+    pub first_day: u32,
+    pub last_day: u32,
+}
+
+#[derive(Serialize, SchemaType, Debug)]
+pub struct BookingDay {
+    pub capacity: Option<DayCapacity>,
+    pub utc_deadline_valid: bool,
+}
+
+/// One bounded snapshot for the workspace's end-of-UTC-day deadlines. Missing
+/// dates contribute zero hours. Their deadline bounds still depend on neighbours.
+#[receive(
+    contract = "marketplace",
+    name = "viewBookingCalendar",
+    parameter = "BookingCalendarQuery",
+    return_value = "Vec<BookingDay>",
+    error = "ContractError"
+)]
+fn view_booking_calendar(
+    ctx: &ReceiveContext,
+    host: &Host<State>,
+) -> Result<Vec<BookingDay>, ContractError> {
+    let query: BookingCalendarQuery = parameter(ctx.parameter_cursor())?;
+    ensure!(
+        query
+            .last_day
+            .checked_sub(query.first_day)
+            .is_some_and(|n| n < MAX_WINDOW_DAYS),
+        ContractError::InvalidCalendar
+    );
+    let specialist = canonical(query.specialist);
+    let days = &host.state().days;
+    Ok((query.first_day..=query.last_day)
+        .map(|day| {
+            let capacity = days.get(&DayKey { specialist, day }).map(|entry| *entry);
+            let deadline = Timestamp::from_timestamp_millis((u64::from(day) + 1) * DAY_MS - 1);
+            BookingDay {
+                utc_deadline_valid: check_deadline(
+                    days,
+                    specialist,
+                    day,
+                    deadline,
+                    capacity.as_ref(),
+                )
+                .is_ok(),
+                capacity,
+            }
+        })
+        .collect())
+}
+
+/// Reserve an ordinary allocation after planning has checked every affected day.
+pub(super) fn reserve(
+    state: &mut State,
+    specialist: AccountAddress,
+    allocations: &[Allocation],
+) -> Result<(), ContractError> {
+    for allocation in allocations.iter().filter(|a| a.ordinary_minutes > 0) {
+        let mut day = state
+            .days
+            .get_mut(&DayKey {
+                specialist,
+                day: allocation.day,
+            })
+            .ok_or(ContractError::InvalidCalendar)?;
+        day.free_minutes -= allocation.ordinary_minutes;
+        day.reserved_minutes = day
+            .reserved_minutes
+            .checked_add(u64::from(allocation.ordinary_minutes))
+            .ok_or(ContractError::ArithmeticOverflow)?;
+    }
+    Ok(())
 }

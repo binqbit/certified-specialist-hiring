@@ -100,7 +100,7 @@ fn submit_auditable_request(
     fund_request(ctx, host, amount, logger, crypto, input.request)
 }
 
-fn fund_request(
+pub(super) fn fund_request(
     ctx: &ReceiveContext,
     host: &mut Host<State>,
     amount: Amount,
@@ -255,20 +255,7 @@ fn confirm_request(
         |allocation| allocations.push(allocation),
     )?;
     let state = host.state_mut();
-    for allocation in allocations.iter().filter(|a| a.ordinary_minutes > 0) {
-        let mut day = state
-            .days
-            .get_mut(&DayKey {
-                specialist,
-                day: allocation.day,
-            })
-            .ok_or(ContractError::InvalidCalendar)?;
-        day.free_minutes -= allocation.ordinary_minutes;
-        day.reserved_minutes = day
-            .reserved_minutes
-            .checked_add(u64::from(allocation.ordinary_minutes))
-            .ok_or(ContractError::ArithmeticOverflow)?;
-    }
+    capacity::reserve(state, specialist, &allocations)?;
     state.consumed_nonces.insert(input.attestation.nonce);
     let mut request = state
         .requests
@@ -277,6 +264,10 @@ fn confirm_request(
     request.reserves.specialist = amount;
     request.allocations = allocations;
     request.status = RequestStatus::Confirmed;
+    drop(request);
+    if let Some(mut work) = state.work.get_mut(&input.id) {
+        work.phase = WorkPhase::Working;
+    }
     logger.log(&Event::RequestConfirmed {
         id: input.id,
         terms_digest: input.terms_digest,
@@ -323,6 +314,9 @@ fn close_pending(
     request.reserves.work = Amount::zero();
     request.reserves.buyer = Amount::zero();
     drop(request);
+    if let Some(mut work) = host.state_mut().work.get_mut(&id) {
+        work.phase = WorkPhase::Closed;
+    }
     host.invoke_transfer(&buyer, refunded)?;
     logger.log(&Event::RequestClosed {
         id,
