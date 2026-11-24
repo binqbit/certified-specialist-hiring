@@ -2,6 +2,7 @@
   "workspace": [
     "/",
     "/guide",
+    "/accounts/:id",
     "/workspace",
     "/workspace/briefs",
     "/workspace/offers",

@@ -1,4 +1,5 @@
 import { BriefMatches } from './Matching';
+import { accountPath, walletAddress } from './account-links';
 import { useState } from 'react';
 import './service-detail.css';
 import {
@@ -14,7 +15,7 @@ import {
   LayoutGrid,
   X,
 } from 'lucide-react';
-import type { Actor, Brief, Offer } from './api';
+import type { AccountProfile, Actor, Brief, Offer } from './api';
 import { useQuery } from './api';
 import { ChoiceField } from './ChoiceField';
 import { go } from './navigation';
@@ -125,6 +126,7 @@ function OfferCard({
   queryString: string;
 }) {
   const offerPath = '/offers/' + offer.id + queryString;
+  const account = walletAddress(offer.ownerId);
   return (
     <article className="offer-card">
       <Specialty value={offer.specialty} />
@@ -135,7 +137,11 @@ function OfferCard({
       <div className="card-owner">
         <Avatar name={offer.ownerName} src={avatarUrl} small />
         <div>
-          <span className="owner">{offer.ownerName}</span>
+          <span className="owner">
+            {account ? (
+              <a className="participant-link" href={accountPath(account)}>{offer.ownerName}</a>
+            ) : offer.ownerName}
+          </span>
           <span className="credential-count">
             {offer.qualifications.length === 0
               ? 'No qualifications listed'
@@ -161,13 +167,20 @@ export function Directory({
   requireSignIn,
   actor,
   params,
+  accountLookup,
 }: {
   requireSignIn: (path: string) => void;
   actor: Actor | null;
   params: URLSearchParams;
+  accountLookup: boolean;
 }) {
-  const all = useQuery<Offer[]>('/offers');
   const search = params.get('q') || '';
+  const term = search.trim();
+  // The API checks the checksum and resolves account aliases for both public views.
+  const byAddress = accountLookup && /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(term);
+  const all = useQuery<Offer[] | AccountProfile>(byAddress ? accountPath(term) : '/offers');
+  const profile = Array.isArray(all.data) ? undefined : all.data;
+  const profilePath = profile && accountPath(profile.address);
   const specialty = params.get('specialty') || '';
   const sort = params.get('sort') === 'rate' ? 'rate' : 'name';
   const brief = actor ? params.get('brief') || undefined : undefined;
@@ -180,21 +193,22 @@ export function Directory({
     }
     go('/' + (next.size ? '?' + next.toString() : ''), { replace: true });
   }
-  const records = all.data || [];
+  const records = Array.isArray(all.data) ? all.data : profile?.offers || [];
   const specialties = new Set(records.map((r) => r.specialty));
   if (specialty) specialties.add(specialty);
-  const query = search.trim().toLocaleLowerCase();
+  const query = term.toLocaleLowerCase();
   const filtered = records
     .filter(
       (o) =>
         (!specialty || o.specialty === specialty) &&
-        [
-          o.title,
-          o.ownerName,
-          o.specialty,
-          o.description,
-          ...o.qualifications.map((q) => q.title + ' ' + q.issuer),
-        ].some((s) => s.toLocaleLowerCase().includes(query)),
+        (byAddress ||
+          [
+            o.title,
+            o.ownerName,
+            o.specialty,
+            o.description,
+            ...o.qualifications.map((q) => q.title + ' ' + q.issuer),
+          ].some((s) => s.toLocaleLowerCase().includes(query))),
     )
     .sort((a, b) =>
       sort === 'rate'
@@ -234,12 +248,19 @@ export function Directory({
         <div role="search" aria-label="Filter services" className="toolbar">
           <label className="search">
             <Search size={18} />
-            <span className="sr-only">Search by service, specialist, issuer or qualification</span>
+            <span className="sr-only">
+              Search by service, specialist, issuer or qualification
+              {accountLookup && ', or enter a Concordium account address'}
+            </span>
             <input
               type="search"
-              placeholder="Search the directory"
+              placeholder={accountLookup ? 'Search services or wallet address' : 'Search the directory'}
               value={search}
               onChange={(e) => filter(e.target.value, specialty, sort)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && byAddress && !all.error)
+                  go(profilePath ?? accountPath(term));
+              }}
             />
           </label>
           <ChoiceField
@@ -298,19 +319,30 @@ export function Directory({
         </div>
         {(search || specialty) && (
           <div className="filter-summary" role="status">
-            <span>
-              {filtered.length} matching {filtered.length === 1 ? 'service' : 'services'}
-              {specialty && ' in ' + specialty}
-            </span>
+            {profilePath && (
+              <GoLink kind="text" to={profilePath}>View account</GoLink>
+            )}
+            {all.data && (
+              <span>
+                {filtered.length} matching {filtered.length === 1 ? 'service' : 'services'}
+                {specialty && ' in ' + specialty}
+              </span>
+            )}
             <button onClick={() => filter('', '', sort)}>
               Clear filters <X size={13} />
             </button>
           </div>
         )}
-        {all.error ? (
+        {byAddress && all.errorStatus === 400 ? (
+          <Empty title="Check the account address">
+            Copy the full Concordium address from your wallet and try again.
+          </Empty>
+        ) : all.error ? (
           <ErrorBox retry={all.reload}>{all.error}</ErrorBox>
         ) : !all.data ? (
           <Loading />
+        ) : profile && !records.length ? (
+          <p className="muted">This account has no published services.</p>
         ) : filtered.length ? (
           <div className="cards">
             {filtered.map((o) => (
@@ -337,7 +369,7 @@ export function Directory({
               : 'Published specialist offers will appear here.'}
           </Empty>
         )}
-        {all.data?.some((o) => o.ownerId.startsWith('local:')) && (
+        {records.some((o) => o.ownerId.startsWith('local:')) && (
           <p className="directory-note">
             This local directory includes services from synthetic workspace
             accounts.
@@ -391,6 +423,7 @@ export function OfferDetail({
   if (!q.data) return <Loading />;
   const o = q.data;
   const own = o.ownerId === actor?.id;
+  const account = walletAddress(o.ownerId);
   return (
     <>
       <Back to={directoryPath}>Directory</Back>
@@ -408,7 +441,11 @@ export function OfferDetail({
                 src={own ? actor.avatarUrl : o.ownerAvatarUrl}
               />
               <div>
-                <strong>{o.ownerName}</strong>
+                <strong>
+                  {account ? (
+                    <a className="participant-link" href={accountPath(account)}>{o.ownerName}</a>
+                  ) : o.ownerName}
+                </strong>
                 {o.ownerId.startsWith('local:') && <small>Local account</small>}
               </div>
             </div>
@@ -465,11 +502,7 @@ export function OfferDetail({
           </section>
           <Qualifications offer={o} />
         </div>
-        {o.ownerId.startsWith('wallet:testnet:') && (
-          <PortfolioPanel
-            account={o.ownerId.slice('wallet:testnet:'.length)}
-          />
-        )}
+        {account && <PortfolioPanel account={account} />}
       </article>
     </>
   );

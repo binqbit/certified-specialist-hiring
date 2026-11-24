@@ -12,6 +12,7 @@ import { Share } from './share';
 import { Workspace } from './workspace';
 import { ProposalView } from './proposals';
 import { AccountDialog, useSession } from './account';
+import { PublicAccount } from './PublicAccount';
 import { Empty, ErrorBox, GoLink, Loading } from './ui';
 import { currentRoute, followWorkspaceLink, go, migrateLegacyLink } from './navigation';
 import type { Session } from './api';
@@ -20,7 +21,8 @@ const WorkWorkspace = lazy(() =>
   import('./work/WorkWorkspace').then((module) => ({ default: module.WorkWorkspace })),
 );
 const environmentSlot = document.getElementById('workspace-environment');
-const workspaceTitles = new Map([
+const pageTitles = new Map([
+  ['accounts', 'Concordium account'],
   ['briefs', 'Private briefs'],
   ['proposals', 'Shared proposals'],
   ['offers', 'My service offers'],
@@ -61,7 +63,7 @@ function App() {
   const workspace =
     ['workspace', 'offers', 'briefs', 'proposals', 'share'].includes(group) &&
     !directory;
-  const section = directory
+  const section = directory || group === 'accounts'
     ? 'directory'
     : group === 'guide'
       ? 'guide'
@@ -79,8 +81,7 @@ function App() {
       ? 'Qualification guide'
       : group === 'share'
         ? 'Share a brief'
-        : workspaceTitles.get(group === 'workspace' ? id : group) ||
-          'My workspace';
+        : pageTitles.get(group === 'workspace' ? id : group) || 'My workspace';
   useEffect(() => {
     document.title = title + ' · Certified';
   }, [title]);
@@ -108,7 +109,16 @@ function App() {
   const partsValid = !extra && (!id || /^[A-Za-z0-9_-]+$/.test(id));
   let page;
   if (path === '/')
-    page = <Directory requireSignIn={requireSignIn} actor={actor} params={args} />;
+    page = (
+      <Directory
+        requireSignIn={requireSignIn}
+        actor={actor}
+        params={args}
+        accountLookup={!!auth.session && auth.session.localPersonas.length === 0}
+      />
+    );
+  else if (partsValid && group === 'accounts' && id && !mode)
+    page = <PublicAccount address={id} />;
   else if (partsValid && group === 'guide' && !id)
     page = (
       <>

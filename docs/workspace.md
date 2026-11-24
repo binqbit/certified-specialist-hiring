@@ -4,6 +4,8 @@ Start the backend stack, then open the specialist directory at `/`. Its URL keep
 
 ## Public information
 
+Every wallet participant has one public account URL, `/accounts/<address>`, whether they act as a client, a specialist, or both. Paste a full Concordium address into the directory search and choose **View account**, or follow a participant link from an offer or shared proposal. Account aliases resolve to the same canonical address used for wallet ownership. The page shows the public photo, published services and, when a chain deployment is configured, the qualification portfolio. An address with no published activity can still be opened. An empty page reveals neither registration nor private activity. Synthetic local personas have no Concordium account URL.
+
 The Rust API serves the public guide at `/how-it-works/`, the privacy policy at `/privacy/` and the terms of use at `/terms/`. All three pages are readable without signing in or enabling JavaScript. The footer links to the specialist directory, qualification guide and workspace. Its Help section includes a direct email link for product and privacy requests. The privacy policy identifies the operator. Update the operator’s name and email address in [the public contact file](../apps/web/site/contact.json). Review the published notices when the operator, data processing, or booking capabilities change.
 
 Certified uses Concordium for wallet sign-in. If a deployment later adds Google OAuth, configure its verified public domain and matching homepage and privacy URLs in Google’s consent settings. [Google Cloud app verification requirements](https://support.google.com/cloud/answer/13464321?hl=en)
@@ -60,6 +62,7 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | Resource | Operations |
 | --- | --- |
 | `/session`, `/session/local`, `/session/challenge`, `/session/verify` | Read or end a session, select a synthetic local account or prove control of a wallet account. |
+| `/accounts/{address}` | Read a public Testnet account by its full address or any Concordium alias. Returns the canonical address, public photo URL and published offers. Available when local personas are disabled. |
 | `/profile/avatar` | Replace the signed-in account’s photo with `PUT` and a raw image body with the matching `Content-Type`. Remove it with `DELETE`. Both return `avatarUrl`, which is null after removal. |
 | `/avatars/{actor_id}/{digest}` | Read the current public thumbnail. Follow the URL supplied by the session or offer response. |
 | `/offers`, `/offers/mine`, `/offers/{id}` | Browse published services, inspect private drafts as the owner, create and revise listings. |

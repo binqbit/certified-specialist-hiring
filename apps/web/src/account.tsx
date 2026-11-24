@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Check, LogOut, Wallet } from 'lucide-react';
 import { api, message } from './api';
 import type { Session } from './api';
+import { accountPath, walletAddress } from './account-links';
 import { Avatar, Dialog, ErrorBox, Loading } from './ui';
 
 async function provider() {
@@ -162,6 +163,7 @@ export function AccountDialog({
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const active = useRef(true);
+  const account = walletAddress(session?.actor?.id);
   useEffect(() => {
     active.current = true;
     return () => {
@@ -277,10 +279,16 @@ export function AccountDialog({
           )}
           {session.walletNetwork && (
             <>
-              <p className="muted">
-                Sign a Testnet account message in Concordium Wallet to open your
-                private workspace.
-              </p>
+              {account ? (
+                <p className="muted">
+                  Signed in with Testnet account <code className="wallet-address">{account}</code>.
+                </p>
+              ) : (
+                <p className="muted">
+                  Sign a Testnet account message in Concordium Wallet to open your
+                  private workspace.
+                </p>
+              )}
               <button
                 className="button primary"
                 disabled={!!busy}
@@ -289,7 +297,7 @@ export function AccountDialog({
                 <Wallet size={17} />
                 {busy === 'wallet'
                   ? 'Waiting for wallet…'
-                  : 'Sign in with Concordium Wallet'}
+                  : account ? 'Reconnect wallet' : 'Sign in with Concordium Wallet'}
               </button>
             </>
           )}
@@ -298,6 +306,17 @@ export function AccountDialog({
               Workspace sign-in is unavailable in this deployment. You can
               browse published services in the directory.
             </p>
+          )}
+          {account && !busy && (
+            <a
+              className="text-link spaced"
+              href={accountPath(account)}
+              onClick={(event) => {
+                if (!(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) onClose();
+              }}
+            >
+              View public account <ArrowRight size={16} />
+            </a>
           )}
           {session.actor && (
             <button

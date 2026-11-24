@@ -268,6 +268,8 @@ test('specialist reviews dated overtime before disclosure, then the wallet recei
 }) => {
   const { booking, baseBytes } = await pending(page);
   await page.goto(path);
+  await expect(page.getByRole('link', { name: 'Client account' })).toHaveAttribute('href', '/accounts/' + booking.review.buyer);
+  await expect(page.getByRole('link', { name: 'Specialist account' })).toHaveAttribute('href', '/accounts/' + booking.review.specialist);
   const submit = page.getByRole('button', {
     name: 'Prove qualification in Wallet',
   });

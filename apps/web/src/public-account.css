@@ -1,0 +1,46 @@
+.public-account-heading,
+.public-account-address {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
+main:has(> .public-account) {
+  max-width: 1060px;
+}
+.public-account-heading > .avatar {
+  width: 58px;
+  height: 58px;
+  font-size: 20px;
+}
+.public-account-heading small {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+}
+.public-account-address {
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.public-account-address code {
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.wallet-address {
+  overflow-wrap: anywhere;
+}
+.public-account-address button {
+  min-height: 40px;
+}
+.public-account .portfolio {
+  margin-top: 24px;
+}
+.public-account .rows strong {
+  overflow-wrap: anywhere;
+}
+.participant-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  overflow-wrap: anywhere;
+}

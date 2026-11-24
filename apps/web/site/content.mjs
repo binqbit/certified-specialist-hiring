@@ -45,7 +45,7 @@ export const documents = {
       {
         id: 'directory', title: 'Your public listing',
         text: [
-          'When you publish an offer, directory visitors can see your account identifier, display name, service description, rate, and the qualification titles, issuers and sources you list. A photo you upload has a public address and appears with your offers. Use a photo you have permission to share.',
+          'When you publish an offer, directory visitors can see your account identifier, display name, service description, rate, and the qualification titles, issuers and sources you list. Anyone with your Concordium address can open your public account page to see your published offers and any profile photo you upload. The photo is public even if you have no published offers. Use a photo you have permission to share.',
           'The service crops your photo to a 256 × 256 thumbnail, strips the original metadata and stores the thumbnail in its database. Replacing or removing it retires its previous address on this service.',
         ],
       },

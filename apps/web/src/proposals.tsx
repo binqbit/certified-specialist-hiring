@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, FileText, History, LockKeyhole } from 'lucide-react';
 import { go } from './navigation';
+import { accountPath, walletAddress } from './account-links';
 import type { Actor, Brief, Proposal, Terms } from './api';
 import { message, useQuery, useWrite } from './api';
 import { AgentNegotiation } from './AgentNegotiation';
@@ -234,6 +235,8 @@ function Review({
   const [confirm, setConfirm] = useState<'agree' | 'decline'>();
   const latest = p.versions.at(-1);
   const client = p.clientId === actor.id;
+  const clientAccount = walletAddress(p.clientId);
+  const specialistAccount = walletAddress(p.specialistId);
   const open = p.status === 'quoted' || p.status === 'invited';
   const legacy = p.status === 'legacyReview';
   const mineApproved = client ? latest?.clientApproved : latest?.specialistApproved;
@@ -276,9 +279,13 @@ function Review({
         <header className="page-title record-heading">
           <Status value={p.status} />
           <h1>{p.title}</h1>
-          <p>
-            {p.specialistName} · {p.offerTitle}
-          </p>
+          <p><span className="wallet-address">{p.specialistName}</span> · {p.offerTitle}</p>
+          {(clientAccount || specialistAccount) && (
+            <div className="inline-links">
+              {clientAccount && <a href={accountPath(clientAccount)}>Client account <ArrowRight size={14} /></a>}
+              {specialistAccount && <a href={accountPath(specialistAccount)}>Specialist account <ArrowRight size={14} /></a>}
+            </div>
+          )}
         </header>
         <div className="record-lead">
           {latest ? (

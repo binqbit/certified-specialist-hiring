@@ -48,6 +48,12 @@ export interface Offer {
   published: boolean;
   revision: number;
 }
+export interface AccountProfile {
+  address: string;
+  network: 'testnet';
+  avatarUrl: string | null;
+  offers: Offer[];
+}
 export interface Brief {
   requirements?: BriefRequirements;
   id: string;
@@ -144,9 +150,12 @@ export async function api<T>(
 export function useQuery<T>(path: string, actor?: string) {
   const [attempt, setAttempt] = useState(0);
   const key = JSON.stringify([path, actor, attempt]);
-  const [state, setState] = useState<{ key: string; data?: T; error?: string }>(
-    { key: '' },
-  );
+  const [state, setState] = useState<{
+    key: string;
+    data?: T;
+    error?: string;
+    errorStatus?: number;
+  }>({ key: '' });
   useEffect(() => {
     const controller = new AbortController();
     api<T>(path, { signal: controller.signal }, actor)
@@ -154,7 +163,12 @@ export function useQuery<T>(path: string, actor?: string) {
         if (!controller.signal.aborted) setState({ key, data });
       })
       .catch((e) => {
-        if (!controller.signal.aborted) setState({ key, error: message(e) });
+        if (!controller.signal.aborted)
+          setState({
+            key,
+            error: message(e),
+            errorStatus: e instanceof ApiError ? e.status : undefined,
+          });
       });
     return () => controller.abort();
   }, [path, actor, key]);
