@@ -78,7 +78,7 @@ impl OfferInput {
 
 #[derive(sqlx::FromRow, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Offer {
+pub(super) struct Offer {
     id: String,
     owner_id: String,
     owner_name: String,
@@ -103,6 +103,18 @@ macro_rules! select_offers {
             $filter
         )
     };
+}
+
+pub(super) async fn published_by(
+    connection: &mut sqlx::PgConnection,
+    owner_id: &str,
+) -> Result<Vec<Offer>> {
+    Ok(sqlx::query_as::<_, Offer>(select_offers!(
+        "WHERE o.published AND o.owner_id=$1 ORDER BY o.title, o.id"
+    ))
+    .bind(owner_id)
+    .fetch_all(connection)
+    .await?)
 }
 
 pub(super) async fn list(State(m): State<Market>) -> Reply {

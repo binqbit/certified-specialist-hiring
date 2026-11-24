@@ -1,4 +1,5 @@
 mod wallet;
+pub(crate) use wallet::actor as wallet_actor;
 
 use anyhow::{Context, Result};
 use axum::{

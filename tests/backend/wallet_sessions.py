@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise wallet sessions and finalized booking cursors on a private PostgreSQL socket."""
+"""Exercise wallet sessions, public account views and booking cursors on private PostgreSQL."""
 
 import os
 from pathlib import Path
@@ -43,6 +43,7 @@ def main():
             run(["cargo", "run", "--locked", "-p", "backend", "--bin", "api", "--", "migrate"])
             env["CSH_TEST_DATABASE_URL"] = "postgresql://csh_app@localhost/postgres?" + urlencode({"host": tmp})
             for scenario in ("identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
+                             "market::accounts::tests::account_aliases_show_only_the_same_public_material_in_postgres",
                              "booking::sync::tests::cursor_preserves_latest_finalized_state_after_delayed_reads"):
                 run(["cargo", "test", "--locked", "-p", "backend", "--lib", scenario, "--", "--exact", "--ignored"])
         finally:

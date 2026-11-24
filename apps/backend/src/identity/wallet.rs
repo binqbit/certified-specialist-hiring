@@ -112,7 +112,7 @@ impl WalletConfig {
     }
 }
 
-fn actor(account: AccountAddress) -> Actor {
+pub(crate) fn actor(account: AccountAddress) -> Actor {
     let name = account.get_alias_unchecked(0).to_string();
     Actor {
         id: format!("{WALLET_PREFIX}{name}"),

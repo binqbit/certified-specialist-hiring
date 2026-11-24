@@ -1,3 +1,4 @@
+mod accounts;
 pub(crate) mod agent_context;
 mod agent_dialogue;
 pub(crate) mod agent_intents;
@@ -35,6 +36,7 @@ struct Market {
 
 pub fn router(pool: PgPool, mode: Mode) -> Router {
     Router::new()
+        .route("/api/accounts/:address", get(accounts::view))
         .route(
             "/api/profile/avatar",
             put(avatar::replace)
