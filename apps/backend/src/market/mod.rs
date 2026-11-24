@@ -1,3 +1,6 @@
+pub(crate) mod agent_context;
+pub(crate) mod agent_intents;
+mod agent_settings;
 mod avatar;
 mod briefs;
 mod mutation;
@@ -48,6 +51,22 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
         .route("/api/proposals/:id", get(proposals::get))
         .route("/api/proposals/:id/quote", post(proposals::quote))
         .route("/api/proposals/:id/decision", post(proposals::decide))
+        .route(
+            "/api/proposals/:id/agent/context",
+            get(agent_context::context),
+        )
+        .route(
+            "/api/proposals/:id/agent/policy",
+            put(agent_settings::set_policy),
+        )
+        .route(
+            "/api/proposals/:id/agent/mandate",
+            put(agent_settings::set_mandate),
+        )
+        .route(
+            "/api/proposals/:id/agent/intents",
+            get(agent_settings::history).post(agent_intents::submit),
+        )
         .with_state(Market {
             pool,
             mode,
@@ -138,7 +157,7 @@ fn amount(value: i64) -> Result<()> {
     Ok(())
 }
 
-fn current_deadline(value: &str) -> Result<()> {
+fn current_deadline(value: &str) -> Result<NaiveDate> {
     let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
         .map_err(|_| invalid("Enter a valid UTC date in YYYY-MM-DD format."))?;
     if date.format("%Y-%m-%d").to_string() != value
@@ -147,7 +166,7 @@ fn current_deadline(value: &str) -> Result<()> {
     {
         return Err(invalid("The UTC deadline must be today or later."));
     }
-    Ok(())
+    Ok(date)
 }
 
 struct Payload<T>(T);

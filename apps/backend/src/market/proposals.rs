@@ -2,6 +2,7 @@ use super::mutation::Mutation;
 use super::offers::Qualification;
 use super::*;
 use axum::extract::{Path, State};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::{types::Json as DbJson, PgConnection};
 
@@ -28,21 +29,7 @@ struct Proposal {
     required_qualification: Option<DbJson<Qualification>>,
 }
 // Fetch proposals and every immutable quote at one database snapshot.
-const SELECT: &str = "
-    SELECT p.id, p.client_id, p.specialist_id, p.offer_id, p.offer_revision, p.offer_title,
-           p.specialist_name, p.qualifications, p.required_qualification, p.brief_id, p.brief_revision,
-           p.title, p.description, p.criteria, to_char(p.deadline, 'YYYY-MM-DD') AS deadline,
-           p.status, p.revision, COALESCE((
-                SELECT jsonb_agg(jsonb_build_object(
-                    'revision', q.revision, 'scope', q.scope, 'criteria', q.criteria,
-                    'priceMicroCcd', q.price_micro_ccd, 'minutes', q.minutes,
-                    'deadline', to_char(q.deadline, 'YYYY-MM-DD')
-                ) ORDER BY q.revision)
-                FROM public.market_quotes q WHERE q.proposal_id = p.id
-           ), '[]'::jsonb) AS versions
-    FROM public.market_proposals p
-    WHERE ($1 = p.client_id OR $1 = p.specialist_id) AND ($2::text IS NULL OR p.id = $2)
-    ORDER BY p.created_at DESC, p.id";
+const SELECT: &str = include_str!("proposal_snapshot.sql");
 
 async fn find(db: &mut PgConnection, id: &str, actor: &str) -> Result<Proposal> {
     sqlx::query_as(SELECT)
@@ -173,6 +160,81 @@ pub(super) struct Quote {
     deadline: String,
 }
 
+impl Quote {
+    // Called after locking this proposal. A delegated numeric quote can change
+    // the price, effort and date, but must preserve the exact shared work.
+    pub(super) async fn from_shared_scope(
+        db: &mut PgConnection,
+        id: &str,
+        expected_revision: i32,
+        price_micro_ccd: i64,
+        minutes: i32,
+        deadline: String,
+    ) -> Result<Self> {
+        let (scope, criteria) = sqlx::query_as(
+            "SELECT coalesce(q.scope,p.description),coalesce(q.criteria,p.criteria)
+             FROM public.market_proposals p LEFT JOIN public.market_quotes q
+               ON q.proposal_id=p.id AND q.revision=p.revision
+             WHERE p.id=$1 AND p.revision=$2",
+        )
+        .bind(id)
+        .bind(expected_revision)
+        .fetch_one(db)
+        .await?;
+        Ok(Self {
+            expected_revision,
+            scope,
+            criteria,
+            price_micro_ccd,
+            minutes,
+            deadline,
+        })
+    }
+
+    pub(super) fn validate(&self) -> Result<NaiveDate> {
+        field(&self.scope, 4000, "Scope")?;
+        field(&self.criteria, 4000, "Acceptance criteria")?;
+        amount(self.price_micro_ccd)?;
+        if self.minutes <= 0 {
+            return Err(invalid("Estimated effort must be at least one minute."));
+        }
+        current_deadline(&self.deadline)
+    }
+
+    // Both human and delegated quotes enter the same immutable revision history.
+    pub(super) async fn publish(
+        self,
+        db: &mut PgConnection,
+        id: &str,
+        expires_at: Option<DateTime<Utc>>,
+    ) -> Result<Option<i32>> {
+        let next = sqlx::query_scalar::<_, i32>(
+            "UPDATE public.market_proposals SET status='quoted', revision=revision+1
+             WHERE id=$1 AND ($2::timestamptz IS NULL OR clock_timestamp() < $2)
+             RETURNING revision",
+        )
+        .bind(id)
+        .bind(expires_at)
+        .fetch_optional(&mut *db)
+        .await?;
+        let Some(next) = next else { return Ok(None) };
+        sqlx::query(
+            "INSERT INTO public.market_quotes(proposal_id,revision,scope,criteria,price_micro_ccd,minutes,deadline)
+             VALUES($1,$2,$3,$4,$5,$6,$7::text::date)",
+        )
+        .bind(id)
+        .bind(next)
+        .bind(self.scope)
+        .bind(self.criteria)
+        .bind(self.price_micro_ccd)
+        .bind(self.minutes)
+        .bind(self.deadline)
+        .execute(db)
+        .await?;
+        Ok(Some(next))
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 enum DecisionKind {
@@ -188,15 +250,15 @@ pub(super) struct Decision {
 }
 
 #[derive(sqlx::FromRow)]
-struct Current {
+pub(super) struct Current {
     brief_id: String,
     client_id: String,
-    specialist_id: String,
+    pub(super) specialist_id: String,
     status: String,
     revision: i32,
 }
 
-async fn lock(
+pub(super) async fn lock(
     db: &mut PgConnection,
     id: &str,
     participant: &Actor,
@@ -233,32 +295,11 @@ pub(super) async fn quote(
     if participant.id != current.specialist_id {
         return Err(forbidden());
     }
-    field(&input.scope, 4000, "Scope")?;
-    field(&input.criteria, 4000, "Acceptance criteria")?;
-    current_deadline(&input.deadline)?;
-    amount(input.price_micro_ccd)?;
-    if input.minutes <= 0 {
-        return Err(invalid("Estimated effort must be at least one minute."));
-    }
-    let next = sqlx::query_scalar::<_, i32>(
-        "UPDATE public.market_proposals SET status='quoted', revision=revision+1 WHERE id=$1 RETURNING revision",
-    )
-    .bind(&id)
-    .fetch_one(&mut *change.tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO public.market_quotes(proposal_id,revision,scope,criteria,price_micro_ccd,minutes,deadline)
-         VALUES($1,$2,$3,$4,$5,$6,$7::text::date)",
-    )
-    .bind(&id)
-    .bind(next)
-    .bind(input.scope)
-    .bind(input.criteria)
-    .bind(input.price_micro_ccd)
-    .bind(input.minutes)
-    .bind(input.deadline)
-    .execute(&mut *change.tx)
-    .await?;
+    input.validate()?;
+    input
+        .publish(&mut change.tx, &id, None)
+        .await?
+        .ok_or_else(conflict)?;
     let item = find(&mut change.tx, &id, &participant.id).await?;
     change.finish(json!(item)).await
 }

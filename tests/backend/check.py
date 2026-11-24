@@ -14,6 +14,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 
+from agent_negotiation import check_agent_negotiation
 from avatars import check_avatars
 from sessions import check_sessions
 from market import check_market
@@ -149,6 +150,7 @@ def exercise(source, restore):
     check_runtime_grants(source)
     check_sessions(api, source.sql)
     check_market(api)
+    check_agent_negotiation(api)
     check_avatars(api)
 
     # No revision or checksum may silently change during a repeated migration.
