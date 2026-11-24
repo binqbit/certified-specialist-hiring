@@ -121,6 +121,8 @@ services:
     command: ["worker"]
     environment:
       <<: *server-environment
+      OPENAI_API_KEY:
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-luna}
       CSH_MARKET_INDEX:
       CSH_MARKET_SUBINDEX:
       CSH_MARKET_MODULE:

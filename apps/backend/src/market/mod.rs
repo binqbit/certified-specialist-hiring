@@ -3,9 +3,13 @@ pub(crate) mod agent_context;
 mod agent_dialogue;
 pub(crate) mod agent_intents;
 pub(crate) mod agent_jobs;
+mod agent_model;
 mod agent_settings;
 mod avatar;
+pub(crate) mod brief_draft;
 mod briefs;
+#[cfg(test)]
+mod http_test;
 pub(crate) mod matching;
 mod mutation;
 mod offers;
@@ -38,6 +42,10 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
     Router::new()
         .route("/api/accounts/:address", get(accounts::view))
         .route(
+            "/api/agent/brief-draft",
+            get(brief_draft::view).post(brief_draft::request),
+        )
+        .route(
             "/api/profile/avatar",
             put(avatar::replace)
                 .delete(avatar::remove)
@@ -49,6 +57,10 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
         .route("/api/offers/:id", get(offers::get).put(offers::edit))
         .route("/api/briefs", get(briefs::list).post(briefs::create))
         .route("/api/briefs/:id/matches", get(matching::matches))
+        .route(
+            "/api/briefs/:id/matches/analysis",
+            get(matching::analysis::get).post(matching::analysis::request),
+        )
         .route("/api/proposals/:id/eligibility", get(matching::view))
         .route("/api/briefs/:id", get(briefs::get).put(briefs::edit))
         .route(
@@ -65,6 +77,10 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
         .route(
             "/api/proposals/:id/agent/context",
             get(agent_context::context),
+        )
+        .route(
+            "/api/proposals/:id/agent/model",
+            post(agent_model::authorize),
         )
         .route(
             "/api/proposals/:id/agent/jobs",

@@ -4,6 +4,7 @@ mod database;
 mod identity;
 mod market;
 mod metrics;
+mod model;
 mod service;
 mod web;
 mod work_schemas;

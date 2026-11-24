@@ -179,6 +179,7 @@ pub(super) async fn submit(
         &id,
         super::mutation::request_key(&headers),
         input,
+        None,
     )
     .await
     .map(Json)
@@ -192,6 +193,7 @@ pub(crate) async fn evaluate(
     id: &str,
     request_key: &str,
     input: Intent,
+    model_session: Option<(&str, Option<&str>)>,
 ) -> Result<Value> {
     let mut change = Mutation::begin_with_key(
         pool,
@@ -208,6 +210,17 @@ pub(crate) async fn evaluate(
     let current = proposals::lock(&mut change.tx, id, participant, revision).await?;
     let settings = agent_settings::load(&mut change.tx, id, &participant.id).await?;
     input.check_versions(revision, &settings)?;
+    if let Some((generation, model)) = model_session {
+        agent_model::check(
+            &mut change.tx,
+            id,
+            &participant.id,
+            generation,
+            model,
+            &settings,
+        )
+        .await?;
+    }
     let buyer = participant.id != current.specialist_id;
     let mut result = match input.action {
         Action::RequestOwnerReview { reason, terms } => {
@@ -315,6 +328,11 @@ pub(crate) async fn evaluate(
                 )
                 .await?,
             );
+        }
+    }
+    if let Some((generation, _)) = model_session {
+        if matches!(result.status, "ownerReview" | "draft") {
+            agent_model::stop(&mut change.tx, id, &participant.id, Some(generation)).await?;
         }
     }
     let created_at: DateTime<Utc> = sqlx::query_scalar(

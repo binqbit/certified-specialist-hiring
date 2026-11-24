@@ -1,3 +1,4 @@
+pub(crate) mod analysis;
 mod fit;
 mod live;
 pub(super) mod policy;
@@ -22,6 +23,7 @@ struct Candidate {
     id: String,
     revision: i32,
     title: String,
+    description: String,
     specialist_id: String,
     specialty: String,
     hourly_rate_micro_ccd: i64,
@@ -31,6 +33,9 @@ struct Candidate {
 }
 #[derive(sqlx::FromRow)]
 struct BriefTerms {
+    title: String,
+    description: String,
+    criteria: String,
     revision: i32,
     deadline: NaiveDate,
     remaining: i64,
@@ -207,26 +212,55 @@ pub(crate) async fn candidates(
     id: &str,
     after: Option<&str>,
 ) -> Result<Value> {
+    let (brief, next, candidates) = assessed_page(pool, owner, id, after, None).await?;
+    let items: Vec<_> = candidates
+        .into_iter()
+        .map(|(row, result)| {
+            json!({
+                "offerId":row.id,"offerRevision":row.revision,"title":row.title,
+                "specialistId":row.specialist_id,"declaredQualifications":row.qualifications,
+                "suppliedEvidence":row.evidence,"assessment":result
+            })
+        })
+        .collect();
+    Ok(json!({"briefRevision":brief.revision,"items":items,"next":next}))
+}
+
+// Used by the ordinary search and the explicitly requested private analysis.
+async fn assessed_page(
+    pool: &PgPool,
+    owner: &Actor,
+    id: &str,
+    after: Option<&str>,
+    selected: Option<&[String]>,
+) -> Result<(BriefTerms, Option<String>, Vec<(Candidate, Eligibility)>)> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let brief=sqlx::query_as::<_,BriefTerms>("SELECT b.revision,b.deadline,
+    let brief=sqlx::query_as::<_,BriefTerms>("SELECT b.title,b.description,b.criteria,b.revision,b.deadline,
       greatest(b.budget_micro_ccd-coalesce(spent.cost,0),0)::bigint AS remaining,coalesce(r.requirements,'{}') AS requirements
       FROM public.market_briefs b LEFT JOIN public.market_agreed_costs spent ON spent.brief_id=b.id
       LEFT JOIN public.market_brief_requirements r ON (r.brief_id,r.revision)=(b.id,b.revision)
       WHERE b.id=$1 AND b.owner_id=$2")
       .bind(id).bind(&owner.id).fetch_optional(&mut *tx).await?.ok_or_else(missing)?;
     let local = owner.id.starts_with("local:");
-    let mut rows=sqlx::query_as::<_,Candidate>("SELECT o.id,o.revision,o.title,o.specialty,o.owner_id AS specialist_id,o.qualifications,
+    let mut rows=sqlx::query_as::<_,Candidate>("SELECT o.id,o.revision,o.title,o.description,o.specialty,o.owner_id AS specialist_id,o.qualifications,
         o.hourly_rate_micro_ccd,coalesce(t.deadline_rates,'[]') AS deadline_rates,coalesce(t.evidence,'[]') AS evidence
         FROM public.market_offers o LEFT JOIN public.market_offer_terms t ON (t.offer_id,t.revision)=(o.id,o.revision)
         WHERE o.published AND o.owner_id<>$1 AND (o.owner_id LIKE 'local:%')=$2 AND ($3::text IS NULL OR o.id>$3)
-        ORDER BY o.id LIMIT 9").bind(&owner.id).bind(local).bind(after).fetch_all(&mut *tx).await?;
+          AND ($4::text[] IS NULL OR o.id=ANY($4))
+        ORDER BY o.id LIMIT 9").bind(&owner.id).bind(local).bind(after).bind(selected).fetch_all(&mut *tx).await?;
     tx.commit().await?;
+    if let Some(ids) = selected {
+        rows.sort_by_key(|row| ids.iter().position(|id| id == &row.id));
+    }
     let more = rows.len() > 8;
     rows.truncate(8);
     let next = more.then(|| rows.last().expect("full page").id.clone());
+    if rows.is_empty() {
+        return Ok((brief, next, Vec::new()));
+    }
     let until = Instant::now() + READ_BUDGET;
     let chain = finalized(local, until).await;
     let mut items = Vec::new();
@@ -260,10 +294,9 @@ pub(crate) async fn candidates(
             result.result.option = None;
             result.result.alternative = None;
         }
-        items.push(json!({"offerId":row.id,"offerRevision":row.revision,"title":row.title,"specialistId":row.specialist_id,
-            "declaredQualifications":row.qualifications,"suppliedEvidence":row.evidence,"assessment":result}));
+        items.push((row, result));
     }
-    Ok(json!({"briefRevision":brief.revision,"items":items,"next":next}))
+    Ok((brief, next, items))
 }
 
 #[derive(sqlx::FromRow)]

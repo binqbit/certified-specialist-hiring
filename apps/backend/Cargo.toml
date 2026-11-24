@@ -20,6 +20,7 @@ concordium-rust-sdk = "=10.0.0"
 hex = "0.4"
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 rand = "0.8"
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
 sha2 = "0.10"
 serde_json = "1"

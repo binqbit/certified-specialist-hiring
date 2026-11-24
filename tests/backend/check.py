@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class Stack:
     def __init__(self, directory):
-        wallet_settings = {"CSH_TESTNET_NODE", "CSH_PUBLIC_ORIGIN", "CSH_VERIFIER_URL",
+        external_settings = {"OPENAI_API_KEY", "OPENAI_MODEL", "CSH_TESTNET_NODE", "CSH_PUBLIC_ORIGIN", "CSH_VERIFIER_URL",
                            "CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE"}
         self.env = {
-            **{k: v for k, v in os.environ.items() if k not in wallet_settings},
+            **{k: v for k, v in os.environ.items() if k not in external_settings},
             "COMPOSE_DISABLE_ENV_FILE": "1",
             "COMPOSE_PROJECT_NAME": f"csh-backend-check-{uuid4().hex[:12]}",
             "CSH_BACKEND_SECRETS_DIR": str(directory / "secrets"),

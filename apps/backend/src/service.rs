@@ -22,7 +22,7 @@ use tokio::{
     time::{self, MissedTickBehavior},
 };
 
-use crate::{booking, chain, database, identity, market, metrics::Metrics, Role};
+use crate::{booking, chain, database, identity, market, metrics::Metrics, model, Role};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_CHECK_AGE: Duration = Duration::from_secs(15);
@@ -99,14 +99,24 @@ async fn measure(State(state): State<HttpState>, request: Request, next: Next) -
     response
 }
 
-async fn probe(role: Role, pool: &PgPool, checks: watch::Sender<Option<Check>>, metrics: &Metrics) {
+async fn probe(
+    role: Role,
+    pool: &PgPool,
+    checks: watch::Sender<Option<Check>>,
+    metrics: &Metrics,
+    model_name: Option<&str>,
+) {
     let mut timer = time::interval(PROBE_INTERVAL);
     timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut previous = None;
 
     loop {
         timer.tick().await;
-        let result = time::timeout(database::PROBE_TIMEOUT, database::check(pool, role)).await;
+        let result = time::timeout(
+            database::PROBE_TIMEOUT,
+            database::check(pool, role, model_name),
+        )
+        .await;
         let outcome = match result {
             Ok(check) => check.map_err(|error| format!("{error:#}")),
             Err(_) => Err("database probe timed out".to_owned()),
@@ -215,10 +225,17 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
     let server = axum::serve(listener, router).with_graceful_shutdown(shutdown_signal()?);
     tracing::info!(service = role.name(), %address, "backend listening");
     let mode = identity::Settings::load()?.mode();
+    let model = if role == Role::Worker {
+        model::Client::from_env()?
+    } else {
+        None
+    };
     tokio::select! {
         result = server.into_future() => result.context("serve backend HTTP")?,
-        () = probe(role, &pool, tx, &telemetry) => anyhow::bail!("dependency monitor stopped"),
-        () = market::agent_jobs::run(&pool,mode), if role==Role::Worker => anyhow::bail!("agent queue stopped"),
+        () = probe(role, &pool, tx, &telemetry, model.as_ref().map(model::Client::name)) => anyhow::bail!("dependency monitor stopped"),
+        () = market::agent_jobs::run(&pool,mode,model.as_ref()), if role==Role::Worker => anyhow::bail!("agent queue stopped"),
+        () = market::matching::analysis::run(&pool,mode,model.as_ref()), if role==Role::Worker => anyhow::bail!("candidate analysis queue stopped"),
+        () = market::brief_draft::run(&pool,mode,model.as_ref()), if role==Role::Worker => anyhow::bail!("brief draft queue stopped"),
         () = booking::sync::run(&pool,mode), if role==Role::Worker => anyhow::bail!("booking reconciliation stopped"),
     }
     if time::timeout(Duration::from_secs(3), pool.close())

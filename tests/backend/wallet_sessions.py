@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise wallet sessions, public account views and booking cursors on private PostgreSQL."""
+"""Exercise wallet, marketplace and model-worker scenarios on private PostgreSQL."""
 
 import os
 from pathlib import Path
@@ -44,7 +44,10 @@ def main():
             env["CSH_TEST_DATABASE_URL"] = "postgresql://csh_app@localhost/postgres?" + urlencode({"host": tmp})
             for scenario in ("identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
                              "market::accounts::tests::account_aliases_show_only_the_same_public_material_in_postgres",
-                             "booking::sync::tests::cursor_preserves_latest_finalized_state_after_delayed_reads"):
+                             "booking::sync::tests::cursor_preserves_latest_finalized_state_after_delayed_reads",
+                             "market::brief_draft::tests::private_draft_stays_a_suggestion_in_postgres",
+                             "market::matching::analysis::tests::private_match_analysis_uses_checked_offers_in_postgres",
+                             "market::agent_jobs::tests::model_negotiates_with_two_owners_and_stops_after_revocation"):
                 run(["cargo", "test", "--locked", "-p", "backend", "--lib", scenario, "--", "--exact", "--ignored"])
         finally:
             run(["pg_ctl", "-D", data, "-w", "-m", "fast", "stop"])

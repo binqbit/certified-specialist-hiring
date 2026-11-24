@@ -6,9 +6,9 @@ use url::Url;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::market) struct Evidence {
-    title: String,
-    url: String,
-    observed_on: NaiveDate,
+    pub(super) title: String,
+    pub(super) url: String,
+    pub(super) observed_on: NaiveDate,
 }
 
 pub(in crate::market) fn validate_evidence(items: &[Evidence]) -> Result<()> {

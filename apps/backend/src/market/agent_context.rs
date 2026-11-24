@@ -11,17 +11,38 @@ pub(super) async fn context(
     headers: HeaderMap,
 ) -> Reply {
     let owner = actor(&market, &headers).await?;
-    read(&market.pool, &owner, &proposal_id).await.map(Json)
+    read(&market.pool, &owner, &proposal_id, None)
+        .await
+        .map(Json)
 }
 
 /// Read the owner's complete envelope, including the permission versions used by the intent gate.
-pub(crate) async fn read(pool: &PgPool, owner: &Actor, proposal_id: &str) -> Result<Value> {
+pub(crate) async fn read(
+    pool: &PgPool,
+    owner: &Actor,
+    proposal_id: &str,
+    model_session: Option<(&str, Option<&str>)>,
+) -> Result<Value> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
     let mut result = build(&mut tx, proposal_id, &owner.id).await?;
     let settings = super::agent_settings::load(&mut tx, proposal_id, &owner.id).await?;
+    if let Some((generation, model)) = model_session {
+        agent_model::check(
+            &mut tx,
+            proposal_id,
+            &owner.id,
+            generation,
+            model,
+            &settings,
+        )
+        .await?;
+    } else {
+        result["modelNegotiation"] =
+            agent_model::state(&mut tx, proposal_id, &owner.id, &settings).await?;
+    }
     result["settings"] = json!(settings);
     result["finalizedBooking"] =
         json!(crate::booking::sync::for_proposal(&mut tx, proposal_id).await?);
@@ -46,8 +67,8 @@ async fn build(db: &mut PgConnection, proposal_id: &str, owner_id: &str) -> Resu
                 'offer', jsonb_build_object(
                     'id', p.offer_id, 'revision', p.offer_revision, 'specialistId', p.specialist_id,
                     'evidence', coalesce(ot.evidence,'[]'::jsonb), 'deadlineRates',coalesce(ot.deadline_rates,'[]'::jsonb),
-                    'specialty',ot.specialty, 'hourlyRateMicroCcd',ot.hourly_rate_micro_ccd,
-                    'title', p.offer_title, 'specialistName', p.specialist_name),
+                    'specialty',coalesce(ot.specialty,o.specialty), 'hourlyRateMicroCcd',coalesce(ot.hourly_rate_micro_ccd,o.hourly_rate_micro_ccd),
+                    'title', p.offer_title, 'description', o.description, 'specialistName', p.specialist_name),
                 'qualifications', jsonb_build_object(
                     'source', 'specialistDeclaration', 'holderProof', 'notEvaluated',
                     'listed', p.qualifications, 'required', p.required_qualification),
@@ -68,6 +89,7 @@ async fn build(db: &mut PgConnection, proposal_id: &str, owner_id: &str) -> Resu
          FROM proposal p
          LEFT JOIN public.market_briefs b ON b.id = p.brief_id AND b.owner_id = $1 AND p.client_id = $1
          LEFT JOIN public.market_brief_requirements r ON (r.brief_id,r.revision)=(b.id,b.revision)
+         LEFT JOIN public.market_offers o ON (o.id,o.revision)=(p.offer_id,p.offer_revision)
          LEFT JOIN public.market_offer_terms ot ON (ot.offer_id,ot.revision)=(p.offer_id,p.offer_revision)
          LEFT JOIN public.market_agreed_costs spent ON spent.brief_id = b.id"
     );

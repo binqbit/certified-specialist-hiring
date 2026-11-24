@@ -76,7 +76,7 @@ fn schema_matches(ledger: &[(i64, bool, Vec<u8>)]) -> bool {
         .eq(ledger.iter().map(|(v, ok, sum)| (*v, *ok, sum.as_slice())))
 }
 
-pub async fn check(pool: &PgPool, role: Role) -> Result<()> {
+pub async fn check(pool: &PgPool, role: Role, model: Option<&str>) -> Result<()> {
     let mut connection = pool
         .acquire()
         .await
@@ -93,8 +93,9 @@ pub async fn check(pool: &PgPool, role: Role) -> Result<()> {
     );
     if role == Role::Worker {
         let result = sqlx::query(
-            "UPDATE public.worker_heartbeat SET last_seen_at = clock_timestamp() WHERE id = 1",
+            "UPDATE public.worker_heartbeat SET last_seen_at = clock_timestamp(), openai_model = $1 WHERE id = 1",
         )
+        .bind(model)
         .execute(&mut *connection)
         .await
         .context("update worker heartbeat")?;
