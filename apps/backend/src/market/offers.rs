@@ -1,3 +1,4 @@
+use super::matching::policy::{validate_evidence, validate_rates, DeadlineRate, Evidence};
 use super::mutation::Mutation;
 use super::*;
 use axum::extract::{Path, State};
@@ -7,12 +8,12 @@ use url::Url;
 
 #[derive(Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Qualification {
-    title: String,
-    issuer: String,
-    url: String,
+pub(in crate::market) struct Qualification {
+    pub(in crate::market) title: String,
+    pub(in crate::market) issuer: String,
+    pub(in crate::market) url: String,
     #[serde(rename = "policyId", skip_serializing_if = "Option::is_none")]
-    policy_id: Option<String>,
+    pub(in crate::market) policy_id: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -25,6 +26,10 @@ pub(super) struct OfferInput {
     qualifications: Vec<Qualification>,
     published: bool,
     expected_revision: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deadline_rates: Option<Vec<DeadlineRate>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<Vec<Evidence>>,
 }
 
 impl OfferInput {
@@ -33,6 +38,12 @@ impl OfferInput {
         field(&self.specialty, 80, "Specialty")?;
         field(&self.description, 4000, "Description")?;
         amount(self.hourly_rate_micro_ccd)?;
+        if let Some(rates) = &self.deadline_rates {
+            validate_rates(rates)?;
+        }
+        if let Some(items) = &self.evidence {
+            validate_evidence(items)?;
+        }
         if self.qualifications.len() > 16 {
             return Err(invalid("A service can list up to 16 qualifications."));
         }
@@ -77,6 +88,8 @@ struct Offer {
     description: String,
     hourly_rate_micro_ccd: i64,
     qualifications: DbJson<Vec<Qualification>>,
+    deadline_rates: DbJson<Vec<DeadlineRate>>,
+    evidence: DbJson<Vec<Evidence>>,
     published: bool,
     revision: i32,
 }
@@ -84,7 +97,8 @@ struct Offer {
 macro_rules! select_offers {
     ($filter:literal) => {
         concat!(
-            "SELECT o.*, a.avatar_url AS owner_avatar_url FROM public.market_offers o ",
+            "SELECT o.*, a.avatar_url AS owner_avatar_url, coalesce(t.deadline_rates,'[]') AS deadline_rates, coalesce(t.evidence,'[]') AS evidence FROM public.market_offers o ",
+            "LEFT JOIN public.market_offer_terms t ON (t.offer_id,t.revision)=(o.id,o.revision) ",
             "LEFT JOIN public.profile_avatar_urls a ON a.actor_id = o.owner_id ",
             $filter
         )
@@ -197,6 +211,11 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: OfferIn
         None => q.bind(&owner.id).bind(&owner.name),
     };
     let saved_id = q.fetch_one(&mut *change.tx).await?;
+    sqlx::query("INSERT INTO public.market_offer_terms(offer_id,revision,specialty,hourly_rate_micro_ccd,deadline_rates,evidence)
+        SELECT o.id,o.revision,o.specialty,o.hourly_rate_micro_ccd,coalesce($2,t.deadline_rates,'[]'::jsonb),coalesce($3,t.evidence,'[]'::jsonb)
+        FROM public.market_offers o LEFT JOIN public.market_offer_terms t ON t.offer_id=o.id AND t.revision=o.revision-1
+        WHERE o.id=$1")
+        .bind(&saved_id).bind(input.deadline_rates.map(DbJson)).bind(input.evidence.map(DbJson)).execute(&mut *change.tx).await?;
     let offer = sqlx::query_as::<_, Offer>(select_offers!("WHERE o.id=$1"))
         .bind(saved_id)
         .fetch_one(&mut *change.tx)

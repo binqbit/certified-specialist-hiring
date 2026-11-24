@@ -3,6 +3,7 @@ pub(crate) mod agent_intents;
 mod agent_settings;
 mod avatar;
 mod briefs;
+pub(crate) mod matching;
 mod mutation;
 mod offers;
 mod proposals;
@@ -43,6 +44,8 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
         .route("/api/offers/mine", get(offers::mine))
         .route("/api/offers/:id", get(offers::get).put(offers::edit))
         .route("/api/briefs", get(briefs::list).post(briefs::create))
+        .route("/api/briefs/:id/matches", get(matching::matches))
+        .route("/api/proposals/:id/eligibility", get(matching::view))
         .route("/api/briefs/:id", get(briefs::get).put(briefs::edit))
         .route(
             "/api/proposals",

@@ -13,15 +13,7 @@ import { go } from './navigation';
 import { useQuery, useWrite } from './api';
 import type { Actor, Brief, Offer, Proposal } from './api';
 import { ChoiceField } from './ChoiceField';
-import {
-  Back,
-  ccd,
-  dateLabel,
-  Empty,
-  ErrorBox,
-  GoLink,
-  Loading,
-} from './ui';
+import { Back, ccd, dateLabel, Empty, ErrorBox, GoLink, Loading } from './ui';
 
 export function Share({
   actor,
@@ -52,6 +44,10 @@ export function Share({
   const o = offers.data;
   const b = briefs.data.find((item) => item.id === selected);
   const create = '/briefs/new?offer=' + encodeURIComponent(id);
+  const selectedPolicy = o.qualifications[Number(qualification) - 1]?.policyId;
+  const accepted = b?.requirements?.acceptedPolicyIds ?? [];
+  const policyAllowed =
+    !accepted.length || (selectedPolicy && accepted.includes(selectedPolicy));
   async function share() {
     if (!b) return;
     const proposal = await change.write<Proposal>('/proposals', {
@@ -116,6 +112,14 @@ export function Share({
                 <h4>Acceptance criteria</h4>
                 <p className="prose">{b.criteria}</p>
                 <p>Due {dateLabel(b.deadline)} (UTC)</p>
+                {b.requirements?.sharedEvidence.map((e) => (
+                  <p key={e.url}>
+                    <a href={e.url} target="_blank" rel="noreferrer">
+                      {e.title}
+                    </a>{' '}
+                    · Checked {dateLabel(e.observedOn)}
+                  </p>
+                ))}
                 <ChoiceField
                   label="Required qualification"
                   help="A selected claim still needs independent verification."
@@ -135,6 +139,18 @@ export function Share({
                   ]}
                 />
               </div>
+              {!policyAllowed && (
+                <p>
+                  Select an acceptable Web3 ID policy from your brief, or choose
+                  a different specialist.
+                </p>
+              )}
+              {!selectedPolicy && (
+                <p className="muted">
+                  Funding a wallet booking requires a published Web3 ID policy.
+                  An external award can be reviewed independently.
+                </p>
+              )}
               <div className="info-note">
                 <LockKeyhole size={16} />
                 <span>
@@ -161,7 +177,7 @@ export function Share({
               <div className="form-actions">
                 <button
                   className="button primary"
-                  disabled={change.busy}
+                  disabled={change.busy || !policyAllowed}
                   onClick={share}
                 >
                   {change.busy ? 'Sharing…' : 'Share brief'}

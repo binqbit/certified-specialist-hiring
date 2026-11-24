@@ -21,8 +21,6 @@ use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use std::sync::Arc;
-use tokio::sync::OnceCell;
 use web3id_verifier::chain::Chain;
 
 use crate::{
@@ -71,18 +69,13 @@ fn schema<T: SchemaType>() -> String {
 struct Workspace {
     pool: PgPool,
     mode: Mode,
-    chain: Arc<OnceCell<Chain>>,
 }
 pub fn router(pool: PgPool, mode: Mode) -> Router {
     Router::new()
         .route("/api/proposals/:id/booking", get(read))
         .route("/api/proposals/:id/booking/prepare", post(prepare))
         .merge(specialist::routes())
-        .with_state(Workspace {
-            pool,
-            mode,
-            chain: Arc::default(),
-        })
+        .with_state(Workspace { pool, mode })
 }
 
 struct Snapshot {
@@ -104,22 +97,7 @@ impl Workspace {
         Ok((actor, proposal))
     }
     async fn snapshot(&self) -> ApiResult<Snapshot> {
-        let deployment = chain::deployment()
-            .map_err(unavailable)?
-            .ok_or_else(|| bad("The marketplace deployment is not configured."))?;
-        let chain = self
-            .chain
-            .get_or_try_init(|| async {
-                Chain::connect(
-                    &std::env::var("CSH_TESTNET_NODE")?,
-                    TESTNET_GENESIS_BLOCK_HASH,
-                    deployment.market,
-                    deployment.module,
-                )
-                .await
-            })
-            .await
-            .map_err(unavailable)?;
+        let (deployment, chain) = chain::configured().await.map_err(unavailable)?;
         let (market, block, now, config) = chain.finalized_market().await.map_err(unavailable)?;
         let key = format!(
             "testnet/{}/{}/{}",

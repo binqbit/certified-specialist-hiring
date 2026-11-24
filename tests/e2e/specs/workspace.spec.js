@@ -239,6 +239,9 @@ test('specialist and client agree to the same quote and a third account cannot s
     await specialist.getByLabel('Specialty', { exact: true }).fill('Import validation');
     await specialist.getByLabel('Hourly rate (CCD)').fill('68.25');
     await specialist.getByLabel('Service description').fill('Check a customer import and document invalid rows.');
+    await specialist.getByRole('button', { name: 'Add deadline rate' }).click();
+    await specialist.getByLabel(/Due within/).fill('2');
+    await specialist.getByLabel(/Percentage of base rate/).fill('125.5');
     await specialist.getByRole('button', { name: 'Add qualification' }).click();
     await specialist.getByLabel('Qualification title').fill('Import methods');
     await specialist.getByLabel('Issuer', { exact: true }).fill('Example training centre');
@@ -255,6 +258,8 @@ test('specialist and client agree to the same quote and a third account cannot s
     await client.getByLabel('Acceptance criteria').fill('Deliver the invalid row numbers.');
     await client.getByLabel(/Private target budget/).fill('195');
     await client.getByLabel(/Private budget limit/).fill('997.567');
+    await client.getByLabel(/Estimated effort/).fill('100');
+    await client.getByLabel(/Acceptable Web3 ID policies/).fill(policy);
     await client.getByLabel(/Deadline \(UTC\)/).fill(nextMonth);
     await client.getByRole('button', { name: 'Save private brief' }).click();
     await expect(client.getByRole('heading', { name: brief, level: 1 })).toBeVisible();
@@ -269,6 +274,10 @@ test('specialist and client agree to the same quote and a third account cannot s
     await expect(observer.getByText('997.567 CCD')).toHaveCount(0);
 
     await client.getByRole('main').getByRole('link', { name: 'Find a specialist' }).click();
+    const matchList = client.locator('details').filter({has:client.getByText('Check offers against this brief',{exact:true})});
+    await matchList.locator('summary').click();
+    await expect(matchList.getByText('Available hours have not been confirmed.').first()).toBeVisible();
+    await matchList.locator('summary').click();
     const customSpecialty = client.getByRole('combobox', { name: 'Specialty', exact: true });
     await chooseOption(client, customSpecialty, 'Import validation');
     await expect(customSpecialty.locator('svg.choice-leading')).toBeVisible();

@@ -62,6 +62,8 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | `/offers`, `/offers/mine`, `/offers/{id}` | Browse published services, inspect private drafts as the owner, create and revise listings. |
 | `/qualifications/recommendations`, `/chain/specialists/{account}/qualifications` | Read the advisory catalogue or inspect the specialist’s portfolio at a pinned finalized block. |
 | `/briefs`, `/briefs/{id}` | Create, list, read and edit the owner’s private briefs and budgets. |
+| `/briefs/{id}/matches` | Check up to eight published offers per page against the owner’s remaining budget, specialty, accepted and preferred policies, effort and deadline. Pass the returned `next` as `after` for the next page. The requested date, alternatives and registry evidence share a finalized block. Missing evidence is reported explicitly. |
+| `/proposals/{id}/eligibility` | Check the selected qualification, current booking settings and calendar for the latest shared terms. Only the two participants can read this result. The specialist proves possession when confirming. |
 | `/proposals`, `/proposals/{id}`, `/proposals/{id}/quote`, `/proposals/{id}/decision` | Invite a specialist, view a shared snapshot and quote revisions, agree or decline. |
 | `/proposals/{id}/agent/{context,policy,mandate,intents}` | Read the participant’s negotiation context, manage specialist permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#endpoints) |
 | `/specialist/setup`, `/specialist/setup/offer`, `/specialist/setup/availability` | Read the signed-in specialist’s setup and prepare their own wallet updates. |

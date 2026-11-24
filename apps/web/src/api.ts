@@ -16,7 +16,26 @@ export interface Qualification {
   url: string;
   policyId?: string;
 }
+export interface EvidenceSource {
+  title: string;
+  url: string;
+  observedOn: string;
+}
+export interface DeadlineRate {
+  withinDays: number;
+  multiplierBps: number;
+}
+export interface BriefRequirements {
+  estimatedMinutes: number | null;
+  latestDeadline: string | null;
+  specialty: string | null;
+  acceptedPolicyIds: string[];
+  preferredPolicyIds: string[];
+  sharedEvidence: EvidenceSource[];
+}
 export interface Offer {
+  deadlineRates?: DeadlineRate[];
+  evidence?: EvidenceSource[];
   id: string;
   ownerId: string;
   ownerName: string;
@@ -30,6 +49,7 @@ export interface Offer {
   revision: number;
 }
 export interface Brief {
+  requirements?: BriefRequirements;
   id: string;
   ownerId: string;
   title: string;

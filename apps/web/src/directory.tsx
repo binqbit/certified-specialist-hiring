@@ -1,3 +1,4 @@
+import { BriefMatches } from './Matching';
 import { useState } from 'react';
 import './service-detail.css';
 import {
@@ -22,6 +23,7 @@ import {
   Avatar,
   Back,
   ccd,
+  dateLabel,
   Empty,
   ErrorBox,
   GoLink,
@@ -268,7 +270,12 @@ export function Directory({
           />
         </div>
       </section>
-      {brief && actor && <SelectedBrief id={brief} actor={actor} />}
+      {brief && actor && (
+        <>
+          <SelectedBrief id={brief} actor={actor} />
+          <BriefMatches key={brief} id={brief} actor={actor} />
+        </>
+      )}
       <section className="directory listing">
         <div className="section-head">
           <h2>
@@ -414,6 +421,14 @@ export function OfferDetail({
             <p className="service-quote-note">
               The specialist quotes a fixed price after reviewing your brief.
             </p>
+            {!!o.deadlineRates?.length && (
+              <details>
+                <summary>Rates by deadline</summary>
+                <ul>{o.deadlineRates.map(r => (
+                  <li key={r.withinDays}>Due within {r.withinDays} days · {r.multiplierBps / 100}% of the hourly rate</li>
+                ))}</ul>
+              </details>
+            )}
             <div className="service-action">
               {own ? (
                 <GoLink to={'/offers/' + id + '/edit'}>Edit offer</GoLink>
@@ -441,6 +456,12 @@ export function OfferDetail({
           <section className="service-overview">
             <h2>Service overview</h2>
             <p className="prose">{o.description}</p>
+            {!!o.evidence?.length && <section>
+              <h3>Specialist’s sources</h3>
+              <ul>{o.evidence.map((item, index) => (
+                <li key={index}><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> · Checked {dateLabel(item.observedOn)}</li>
+              ))}</ul>
+            </section>}
           </section>
           <Qualifications offer={o} />
         </div>

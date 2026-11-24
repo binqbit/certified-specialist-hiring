@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { message, useQuery, useWrite } from './api';
 import { go } from './navigation';
+import { OfferMatchingFields } from './Matching';
 import type { Actor, Offer, Qualification } from './api';
 import { PortfolioPicker } from './portfolio';
 import {
@@ -39,6 +40,8 @@ export function OfferForm({
       saved?.qualifications.map((q) => ({ ...q, key: crypto.randomUUID() })) ||
       [],
   );
+  const [deadlineRates, setRates] = useState(saved?.deadlineRates ?? []);
+  const [evidence, setEvidence] = useState(saved?.evidence ?? []);
   const [published, setPublished] = useState(saved?.published ?? false);
   function updateQual(key: string, field: keyof Qualification, value: string) {
     setQuals((old) =>
@@ -64,6 +67,10 @@ export function OfferForm({
             ...(policyId ? { policyId } : {}),
           })),
           published,
+          deadlineRates: [...deadlineRates].sort(
+            (a, b) => a.withinDays - b.withinDays,
+          ),
+          evidence,
           ...(saved ? { expectedRevision: saved.revision } : {}),
         },
         saved ? 'PUT' : 'POST',
@@ -217,6 +224,12 @@ export function OfferForm({
               Add qualification
             </button>
           </section>
+          <OfferMatchingFields
+            rates={deadlineRates}
+            changeRates={setRates}
+            evidence={evidence}
+            changeEvidence={setEvidence}
+          />
           <label className="check-box">
             <input
               type="checkbox"

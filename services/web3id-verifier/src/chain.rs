@@ -215,6 +215,25 @@ impl Chain {
         }
     }
 
+    /// Programme and issuer-registry evidence for one immutable policy ID at
+    /// the caller's finalized marketplace block. Possession is proved at booking.
+    pub async fn programme_at(
+        market: &mut ContractClient<()>,
+        block: BlockHash,
+        id: [u8; 32],
+    ) -> Result<Option<(QualificationPolicy, RegistryEvidence)>> {
+        let policy = market
+            .view::<_, Option<QualificationPolicy>, ViewError>("viewQualification", &id, block)
+            .await?;
+        let Some(policy) = policy else {
+            return Ok(None);
+        };
+        let evidence = RegistrySnapshot::at(market.client.clone(), block, &policy)
+            .await
+            .evidence(&policy);
+        Ok(Some((policy, evidence)))
+    }
+
     pub async fn profile(
         &self,
         account: concordium_std::AccountAddress,

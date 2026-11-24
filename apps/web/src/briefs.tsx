@@ -4,6 +4,7 @@ import { LockKeyhole } from 'lucide-react';
 import { message, useQuery, useWrite } from './api';
 import type { Actor, Brief } from './api';
 import { go } from './navigation';
+import { BriefMatchingFields, emptyRequirements } from './Matching';
 import {
   Back,
   ccd,
@@ -106,6 +107,10 @@ export function BriefForm({
 }) {
   const change = useWrite(actor);
   const [inputError, setInputError] = useState('');
+  const [requirements, setRequirements] = useState({
+    ...emptyRequirements,
+    ...saved?.requirements,
+  });
   const returnId = new URLSearchParams(location.search).get('proposal');
   const returnProposal =
     saved && returnId && /^[A-Za-z0-9_-]+$/.test(returnId)
@@ -140,6 +145,7 @@ export function BriefForm({
           budgetMicroCcd: budget,
           targetBudgetMicroCcd: target,
           deadline: data.get('deadline'),
+          requirements,
           ...(saved ? { expectedRevision: saved.revision } : {}),
         },
         saved ? 'PUT' : 'POST',
@@ -226,6 +232,7 @@ export function BriefForm({
               />
             </Field>
           </div>
+          <BriefMatchingFields value={requirements} change={setRequirements} />
         </Fields>
         {(inputError || change.error) && (
           <ErrorBox

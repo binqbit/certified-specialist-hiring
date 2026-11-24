@@ -1,7 +1,9 @@
+use super::matching::policy::Requirements;
 use super::mutation::Mutation;
 use super::*;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
+use sqlx::types::Json as DbJson;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -12,6 +14,8 @@ pub(super) struct BriefInput {
     budget_micro_ccd: i64,
     deadline: String,
     expected_revision: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    requirements: Option<Requirements>,
     #[serde(
         default,
         deserialize_with = "target_update",
@@ -38,6 +42,7 @@ struct Brief {
     budget_micro_ccd: i64,
     target_budget_micro_ccd: Option<i64>,
     remaining_budget_micro_ccd: i64,
+    requirements: DbJson<Requirements>,
     deadline: String,
     revision: i32,
 }
@@ -46,8 +51,9 @@ const SELECT: &str = "
     SELECT b.id, b.owner_id, b.title, b.description, b.criteria, b.budget_micro_ccd,
            b.target_budget_micro_ccd,
            greatest(b.budget_micro_ccd - coalesce(spent.cost, 0), 0)::bigint AS remaining_budget_micro_ccd,
-           to_char(b.deadline,'YYYY-MM-DD') AS deadline, b.revision
+           to_char(b.deadline,'YYYY-MM-DD') AS deadline, b.revision, coalesce(r.requirements, '{}'::jsonb) AS requirements
     FROM public.market_briefs b LEFT JOIN public.market_agreed_costs spent ON spent.brief_id = b.id
+    LEFT JOIN public.market_brief_requirements r ON (r.brief_id,r.revision)=(b.id,b.revision)
     WHERE b.owner_id=$1 AND ($2::text IS NULL OR b.id=$2) ORDER BY b.created_at DESC, b.id";
 
 pub(super) async fn list(State(m): State<Market>, headers: HeaderMap) -> Reply {
@@ -149,6 +155,15 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: BriefIn
             "The optional target must be positive and within your private ceiling.",
         ));
     }
+    // Older clients omit the new fields on edit. Carry the previous revision forward.
+    let requirements = match (input.requirements, &id) {
+        (Some(r), _) => r,
+        (None, Some(id)) => sqlx::query_scalar::<_, DbJson<Requirements>>(
+            "SELECT requirements FROM public.market_brief_requirements WHERE brief_id=$1 AND revision=$2")
+            .bind(id).bind(input.expected_revision).fetch_optional(&mut *change.tx).await?.unwrap_or_default().0,
+        (None, None) => Requirements::default(),
+    };
+    requirements.validate(&input.deadline)?;
     let statement = if id.is_some() {
         "UPDATE public.market_briefs SET title=$1, description=$2, criteria=$3, budget_micro_ccd=$4,
                 deadline=$5::text::date, target_budget_micro_ccd=$6, revision=revision+1 WHERE id=$7 RETURNING id"
@@ -166,6 +181,14 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: BriefIn
         .bind(id.as_deref().unwrap_or(&owner.id))
         .fetch_one(&mut *change.tx)
         .await?;
+    sqlx::query(
+        "INSERT INTO public.market_brief_requirements(brief_id,revision,requirements)
+        SELECT id,revision,$2 FROM public.market_briefs WHERE id=$1",
+    )
+    .bind(&id)
+    .bind(DbJson(requirements))
+    .execute(&mut *change.tx)
+    .await?;
     let brief = sqlx::query_as::<_, Brief>(SELECT)
         .bind(owner.id)
         .bind(id)

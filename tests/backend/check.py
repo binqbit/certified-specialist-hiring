@@ -17,6 +17,7 @@ from uuid import uuid4
 from agent_negotiation import check_agent_negotiation
 from avatars import check_avatars
 from sessions import check_sessions
+from matching import check_matching
 from market import check_market
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -150,6 +151,7 @@ def exercise(source, restore):
     check_runtime_grants(source)
     check_sessions(api, source.sql)
     check_market(api)
+    check_matching(api)
     check_agent_negotiation(api)
     check_avatars(api)
 

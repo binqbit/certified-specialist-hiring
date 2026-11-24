@@ -1015,3 +1015,29 @@ fn full_reserves() -> Reserves {
         specialist: SPECIALIST_DEPOSIT,
     }
 }
+
+#[test]
+fn booking_calendar_preserves_sparse_and_committed_capacity_and_bounds_the_view() {
+    let mut f = Fixture::new();
+    f.set_day(FIRST_DAY, 120);
+    let request = f.submit(BUYER, 1, f.terms(FIRST_DAY, 45));
+    f.confirm(&f.confirm_params(request, 1));
+    let calendar = |last_day| {
+        f.view::<Vec<BookingDay>>(
+            "viewBookingCalendar",
+            &BookingCalendarQuery {
+                specialist: SPECIALIST,
+                first_day: FIRST_DAY,
+                last_day,
+            },
+        )
+    };
+    let days = calendar(FIRST_DAY + 365).unwrap();
+    assert_eq!(days.len(), 366);
+    assert_eq!(days[0].capacity, Some(f.day(FIRST_DAY)));
+    assert_eq!(days[0].capacity.unwrap().free_minutes, 75);
+    assert!(days[0].utc_deadline_valid);
+    assert!(days[1].capacity.is_none() && days[1].utc_deadline_valid);
+    assert!(calendar(FIRST_DAY + 366).is_err());
+    assert!(calendar(FIRST_DAY - 1).is_err());
+}
