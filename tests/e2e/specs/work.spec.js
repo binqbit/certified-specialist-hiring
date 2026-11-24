@@ -224,6 +224,7 @@ test('client can review exactly the accessible delivery and an included correcti
 test('assigned auditor reviews a verified financial question and cannot change the work or sign as a party', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
   const s = snapshot('panel');
   disputed(s);
   const uploads = await open(page, s);
@@ -234,6 +235,11 @@ test('assigned auditor reviews a verified financial question and cannot change t
   });
   await page.getByRole('button', { name: 'Review auditor decision' }).click();
   await expect(page.getByRole('dialog')).toContainText('Submit panel review');
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
   expect(uploads[0].kind).toBe('report');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByText('Settle by mutual agreement')).toHaveCount(0);

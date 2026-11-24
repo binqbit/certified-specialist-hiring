@@ -1,3 +1,4 @@
+import { AccountAddress } from '@concordium/web-sdk/types';
 import type schemas from './schemas.json';
 import type { DeploymentPin } from '../booking/transaction';
 
@@ -186,4 +187,13 @@ export function money(input: string) {
   if (n > 18446744073709551615n)
     throw Error('The amount exceeds the maximum supported by the contract.');
   return n.toString();
+}
+export function sameAccount(left: string | null, right: string) {
+  return (
+    !!left &&
+    AccountAddress.isAlias(
+      AccountAddress.fromBase58(left),
+      AccountAddress.fromBase58(right),
+    )
+  );
 }
