@@ -4,7 +4,7 @@ import { UserRound, UsersRound } from 'lucide-react';
 import { api, message } from '../api';
 import type { Actor, Proposal } from '../api';
 import { ChoiceField } from '../ChoiceField';
-import { ErrorBox, Field } from '../ui';
+import { ErrorBox, Field, GoLink } from '../ui';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
 import type { Booking, Prepared, Review } from './model';
 import { checkAgreement } from './agreement';
@@ -390,6 +390,11 @@ export default function WalletBooking({
             {formatCCD(r.reserves.specialist)}.
           </p>
           {s.review && <ReviewTerms r={s.review} />}
+          {r.status === 'Confirmed' && (
+            <GoLink to={'/proposals/' + p.id + '/work'}>
+              Open work and review
+            </GoLink>
+          )}
         </>
       )}
       {marker ? (

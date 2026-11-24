@@ -6,6 +6,7 @@ mod market;
 mod metrics;
 mod service;
 mod web;
+mod work_schemas;
 
 use std::{env, process::ExitCode};
 

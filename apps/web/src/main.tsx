@@ -1,4 +1,4 @@
-import { Fragment, StrictMode, useEffect, useRef, useState } from 'react';
+import { Fragment, lazy, StrictMode, Suspense, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
@@ -16,6 +16,9 @@ import { Empty, ErrorBox, GoLink, Loading } from './ui';
 import { currentRoute, followWorkspaceLink, go, migrateLegacyLink } from './navigation';
 import type { Session } from './api';
 
+const WorkWorkspace = lazy(() =>
+  import('./work/WorkWorkspace').then((module) => ({ default: module.WorkWorkspace })),
+);
 const environmentSlot = document.getElementById('workspace-environment');
 const workspaceTitles = new Map([
   ['briefs', 'Private briefs'],
@@ -171,6 +174,12 @@ function App() {
   else if (group === 'share' && id && !mode)
     page = (
       <Share actor={actor} id={id} briefId={args.get('brief') || undefined} />
+    );
+  else if (group === 'proposals' && id && mode === 'work')
+    page = (
+      <Suspense fallback={<Loading />}>
+        <WorkWorkspace id={id} actor={actor} />
+      </Suspense>
     );
   else if (group === 'proposals' && id && (!mode || mode === 'quote'))
     page = <ProposalView actor={actor} id={id} quote={mode === 'quote'} />;

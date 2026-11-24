@@ -12,6 +12,7 @@
     "/briefs/:id/edit",
     "/proposals/:id",
     "/proposals/:id/quote",
+    "/proposals/:id/work",
     "/share/:id"
   ],
   "articles": ["/how-it-works/", "/privacy/", "/terms/"]

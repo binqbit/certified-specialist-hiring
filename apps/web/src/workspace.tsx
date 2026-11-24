@@ -15,6 +15,9 @@ import {
   Status,
 } from './ui';
 
+const WorkAssignments = lazy(() =>
+  import('./work/WorkWorkspace').then((module) => ({ default: module.WorkAssignments })),
+);
 const SpecialistSetup = lazy(() =>
   import('./booking/SpecialistSetup').then((module) => ({
     default: module.SpecialistSetup,
@@ -58,7 +61,14 @@ export function Workspace({
       {tab === 'briefs' ? (
         <BriefList actor={actor} />
       ) : tab === 'proposals' ? (
-        <ProposalList actor={actor} />
+        <>
+          <ProposalList actor={actor} />
+          {actor.id.startsWith('wallet:') && (
+            <Suspense fallback={<Loading />}>
+              <WorkAssignments actor={actor} />
+            </Suspense>
+          )}
+        </>
       ) : (
         <div className="stack">
           <ProfilePhoto actor={actor} onSaved={refreshProfile} />

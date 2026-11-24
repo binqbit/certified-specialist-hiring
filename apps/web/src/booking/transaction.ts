@@ -15,6 +15,8 @@ import {
   ReceiveName,
   TransactionHash,
   isRejectTransaction,
+  isUpdateContractSummary,
+  TransactionEventTag,
 } from '@concordium/web-sdk/types';
 import {
   checkWallet,
@@ -146,7 +148,7 @@ export async function walletUpdate(
     CcdAmount.fromMicroCcd(0n),
   );
 }
-async function sendUpdate(
+export async function sendUpdate(
   state: DeploymentPin,
   actor: Actor,
   method: string,
@@ -154,6 +156,8 @@ async function sendUpdate(
   parameter: Parameter.Type,
   args: SmartContractParameters,
   amount: CcdAmount.Type,
+  contractName: 'marketplace' | 'auditor_registry' = 'marketplace',
+  beforeSign?: () => void,
 ) {
   const { client, account, address, methods } = await connection(state, actor);
   if (
@@ -166,7 +170,7 @@ async function sendUpdate(
       'This marketplace requires reviewing its delivery terms before funding.',
     );
   }
-  const receiveName = ReceiveName.fromString('marketplace.' + method);
+  const receiveName = ReceiveName.fromString(contractName + '.' + method);
   const sim = await client.invokeContract({
     contract: address,
     invoker: AccountAddress.fromBase58(account),
@@ -179,6 +183,7 @@ async function sendUpdate(
       'The contract rejected the preview. Refresh the booking and review capacity, the selected policy and panel rates.',
     );
   const { wallet, account: signer } = await connection(state, actor);
+  beforeSign?.();
   return wallet.sendTransaction(
     signer,
     AccountTransactionType.Update,
@@ -253,8 +258,14 @@ export async function finalized(
   state: DeploymentPin,
   actor: Actor,
   hash: string,
+  expected?: {
+    receiveName: string;
+    parameter: string;
+    amount: string;
+    walletHash: boolean;
+  },
 ) {
-  const { client } = await connection(state, actor);
+  const { client, address } = await connection(state, actor);
   const { summary } = await client.waitForTransactionFinalization(
     TransactionHash.fromHexString(hash),
     60_000,
@@ -265,5 +276,34 @@ export async function finalized(
     !TransactionHash.equals(summary.hash, TransactionHash.fromHexString(hash))
   )
     throw Error('Finalized transaction could not be identified.');
-  return !isRejectTransaction(summary);
+  if (!expected) return !isRejectTransaction(summary);
+  const sender = AccountAddress.fromBase58(
+    actor.id.replace(/^wallet:testnet:/, ''),
+  );
+  if (!('sender' in summary) || !AccountAddress.isAlias(sender, summary.sender))
+    throw Error('This transaction belongs to another account.');
+  if (isRejectTransaction(summary)) {
+    if (!expected.walletHash)
+      throw Error(
+        'This transaction was rejected. Check its details in Wallet before clearing the pending action.',
+      );
+    return false;
+  }
+  const exact =
+    isUpdateContractSummary(summary) &&
+    summary.events.some(
+      (e) =>
+        e?.tag === TransactionEventTag.Updated &&
+        e.instigator.type === 'AddressAccount' &&
+        AccountAddress.isAlias(sender, e.instigator.address) &&
+        ContractAddress.equals(address, e.address) &&
+        ReceiveName.toString(e.receiveName) === expected.receiveName &&
+        e.amount.microCcdAmount.toString() === expected.amount &&
+        Parameter.toHexString(e.message) === expected.parameter,
+    );
+  if (!exact)
+    throw Error(
+      'This transaction differs from the reviewed booking action. Check its hash in Wallet.',
+    );
+  return true;
 }
