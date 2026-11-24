@@ -13,8 +13,7 @@ flowchart LR
     Wallet[Specialist Wallet] -->|Web3 ID proof for booking challenge| Verifier
     Issuer[Credential issuer] --> Cred[Concordium credential registry]
     Cred --> Verifier[Qualification verification]
-    Verifier --> Terms
-    Verifier --> Contract[Concordium marketplace contract]
+    Verifier -->|Signed booking authorization through specialist wallet| Contract[Concordium marketplace contract]
     Cred --> Contract
     Auditors[Auditors and list publishers] --> Audit[Audit contract]
     Audit -->|List revision and panel quote| Contract
@@ -22,26 +21,25 @@ flowchart LR
     Terms --> Contract
     Specialist --> Delivery[Private delivery service]
     Delivery --> Client
-    Delivery --> Contract
+    Delivery -->|Signed access receipt submitted in a transaction| Contract
     Terms --> Case[Private case workspace]
     Delivery --> Case
     Case --> Panel[Assigned auditors or fallback]
     Panel -->|Report and vote| Audit
-    Audit -->|Final verdict| Consumer[Buyer, specialist or consuming application]
+    Audit -->|Final verdict or joint settlement| Contract
+    Contract -->|Withdraw claimable credit| Parties[Credited parties and reviewers]
 ```
 
-The marketplace owns bookings and escrow. The audit contract owns reviewer registration, lists, case proceedings and final verdicts. Anyone can read a verdict directly from the audit contract using the originating contract address and case ID. Delivery receipts and the allocation and withdrawal of funds after confirmation are later stages.
+The marketplace owns booked capacity, versioned work agreements, escrow reserves and individual withdrawal credits. The separate audit contract owns registration, priced lists, case proceedings, replacement selection and the final decision. A consuming application identifies a case with its originating contract address and case ID. The marketplace reads that outcome to settle the corresponding work claim. [Marketplace contract](../contracts/marketplace/README.md) · [Audit contract](../contracts/audit/README.md)
 
-The Rust backend prepares separate client and specialist negotiation contexts and validates each proposed agent action before it can enter the shared quote history. Owners can already exercise these controls in their workspace. Model execution and automated candidate selection are subsequent integration steps. [Internal negotiation API](agent-integration.md)
-
-| Component | What it controls | What it does not decide |
-| --- | --- | --- |
-| Client and specialist agents | Each applies its owner's private policies, proposes terms, and escalates when information or authority is missing. | The agents do not set a qualification standard by themselves, or acquire spending or signing authority by seeing a policy. |
-| Issuer and credential verification | The issuer issues or revokes a credential. Verification checks that it belongs to the specialist, comes from an accepted issuer, and covers the required work. | A credential is not a rating, a guarantee of quality, or a payment authorization. |
-| Audit contract | Registers auditors, quotes panels and handles cases opened by consumer contracts. It records responses and reports, counts votes for each round, validates fallback authority and publishes the final verdict. | The consuming application gives that ruling its business meaning and controls any funds. |
-| Concordium marketplace contract | Records agreed commitments, checks current credential status at confirmation, allocates capacity, holds funds, and opens an audit case against the terms of a confirmed booking. | The contract does not inspect a work file, read private policies, or decide whether the result is good. |
-| Private delivery | Grants the intended recipient access to the exact version and attests to that access in a receipt. | A receipt is not evidence of a download, approval, or quality. |
-| Private case workspace and independent reviewers | Keeps the agreed materials accessible to assigned reviewers. Reviewers send their findings to the audit contract. The files stay in the private workspace. | The platform does not vote, and a reviewer cannot inspect an unrelated case. |
+| Component | Responsibility |
+| --- | --- |
+| React workspace and wallet adapter | Present private briefs, candidate evidence, negotiation, funding and work actions. The wallet independently decodes binding parameters, checks deployment pins and asks the account holder to sign. |
+| Rust API and PostgreSQL | Store revisioned briefs, offers, participant permissions, shared quotes, owner approvals, private review requests and idempotent receipts. A participant gets an owner-scoped view. |
+| First-party worker | Executes typed intents under the owner's current mandate, resumes leased turns after interruption and refreshes finalized state for known requests. Model/provider execution is a subsequent integration. |
+| Issuer and Web3 ID verifier | An issuer maintains a CIS-4 credential registry. The verifier checks the holder's account-linked presentation and signs the exact booking authorization. The marketplace rechecks current credential status. |
+| Private object storage and access signer | Store private content under deployment, proposal, agreement and digest. A separate signer checks the current recipient, work state, committed signing key and object contents before signing the access receipt. The wallet can submit that receipt to the marketplace. |
+| Reviewer workspace | Uses finalized case assignments to authorize access to the referenced case materials. Reviewers submit their own signed transactions to the audit contract. |
 
 ## Where information goes
 
@@ -57,6 +55,8 @@ On submission the contract checks that the chosen issuer registry still matches 
 
 The Rust verifier reads the selected award, issuer and schema at a finalized block. With the specialist's consent it verifies the wallet presentation and signs a short-lived authorization for the exact request. The marketplace reads the CIS-4 issuer, schema, holder entry and status again when confirming. [Web3 ID verification](../services/web3id-verifier/README.md)
 
-Later, proof of access starts review. Explicit acceptance, or an applicable settlement or ruling, determines the funds available for withdrawal. A status label, an agent response, and an actual withdrawal are separate events.
+The work-enabled funding transaction fixes the independent delivery signer, review period and correction limit. Specialist submission anchors one content digest under the active agreement. A valid access receipt starts review when recorded on chain. The buyer can accept that version or request a correction within the agreed limit. An amendment combines the specialist's proposal with the buyer's approval and exact surcharge, then updates the remaining work and calendar atomically.
+
+Explicit acceptance, a bilateral settlement, or application of a final independent verdict determines individual credits. For an unresolved fallback the parties can approve a replacement within the remaining fee budget. A compromise or late acceptance splits incurred audit fees equally, with the specialist paying the odd microCCD. Each payee withdraws their own credit. Historic modules retain their original state and ABI. Module deployment and a funded public Testnet exercise remain separate operator actions. [Execution and compatibility](../contracts/marketplace/README.md#delivery-and-settlement)
 
 [Concept](concept.md) · [How It Works](how-it-works.md)

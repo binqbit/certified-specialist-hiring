@@ -1,6 +1,6 @@
 # Certified Specialist Hiring
 
-Certified Specialist Hiring is a marketplace for hiring qualified specialists through agents. A client describes a task, budget, and deadline. Agents on both sides handle routine negotiation, and a verified professional credential can determine whether a booking goes ahead.
+Certified Specialist Hiring is a marketplace for hiring qualified specialists through agents. A client describes a task, budget, and deadline. Clients and specialists can set limits for internal negotiation agents, approve the same quote, and use Concordium Web3 ID to qualify a booking. The current runner executes structured turns. A model provider can be connected to that interface in a later release.
 
 ## Run the marketplace workspace
 
@@ -26,7 +26,7 @@ docker compose up --build --exit-code-from test test
 
 The first build downloads the pinned toolchains and locked dependencies. It compiles the marketplace and audit Wasm modules and their ABI schemas, verifies the checksum of the upstream CIS-4 registry, and builds the wallet client against the generated marketplace schema. The test container then runs with networking disabled. It needs no wallet, keys, RPC endpoint or host Rust and Node.js installations.
 
-Look for `local_credential_booking_and_audit ... ok` in the Rust results. This scenario verifies an issuer-backed Web3 ID proof, funds and confirms a booking, sends the dispute through both audit rounds, and reads the verdict from the audit contract. It checks the work price and both deposits are still held by the marketplace. Other tests cover revocation before confirmation, rollback, and interoperability between the JavaScript prover and Rust verifier. The command exits with the test result after the wallet adapter and certification catalogue checks finish.
+Look for `local_credential_booking_and_audit ... ok` in the Rust results. This scenario verifies an issuer-backed Web3 ID proof, funds and confirms a booking, sends the dispute through both audit rounds, and reads the verdict from the audit contract. That scenario exercises the original auditable booking interface. The work lifecycle suite covers signed access receipts, corrections, bilateral amendments, governed disputes, replacement, settlement credits and withdrawal against the compiled Wasm. Other tests cover revocation before confirmation, rollback, and interoperability between the JavaScript prover and Rust verifier. The command exits with the test result after the wallet adapter and certification catalogue checks finish.
 
 Run the same command again to test edits. To replay the existing image offline, run `docker compose up --no-build --pull never --exit-code-from test test`. Each contract scenario initializes fresh accounts, balances and contract instances in Concordium’s local Wasm engine. The public testnet and Browser Wallet flow is a separate verification step. [Concordium integration testing](https://docs.concordium.com/en/mainnet/how-to/smart-contracts/integration-test-contract.html)
 
@@ -46,6 +46,7 @@ The audit module and schema are in the same directory as `audit.wasm.v1` and `au
 - [Concept](docs/concept.md): the problem, the people involved, and the role of Concordium.
 - [How It Works](docs/how-it-works.md): from the first request to delivery, payment, and dispute resolution.
 - [Architecture](docs/architecture.md): how the agents, smart contract, and private services work together.
+- [Internal negotiation API](docs/agent-integration.md) covers private candidate matching, scoped permissions, typed actions and restartable worker turns.
 - [Booking contract](contracts/marketplace/README.md) covers the Concordium ABI and local integration tests.
 - [Audit contract](contracts/audit/README.md) covers registration, panels, signed reviewer reports, repeat review and final verdicts for consuming contracts.
 - [Web3 ID verifier](services/web3id-verifier/README.md) explains the proof, wallet flow and local cryptographic tests.
