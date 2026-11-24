@@ -26,7 +26,7 @@ The same photo appears beside the specialist’s name across their public offers
 
 ## Private negotiation settings
 
-Open a proposal in **My workspace → Proposals**. Under **Private agent settings and activity**, the specialist can set quote limits and grant or revoke time-limited permission to publish a price, effort and deadline. Each participant sees their own drafts and review requests. Both can read a published quote through the proposal’s usual history. [Internal negotiation agents](agent-integration.md)
+Open a proposal in **My workspace → Proposals**. Under **Private agent settings and activity**, each owner can set their private limits and grant time-limited permission for clarifications and numeric offers. A counteroffer or delegated quote needs both owners’ approval on that revision. An owner can end their private review or resume it with a specific next action. Each participant sees their own drafts and review requests. Both can read a published quote through the proposal’s usual history. [Internal negotiation agents](agent-integration.md)
 
 ## Wallet sign-in and booking
 
@@ -38,17 +38,20 @@ Wallet sign-in requires a Testnet node, a configured public origin and Concordiu
 | `CSH_PUBLIC_ORIGIN` | Exact browser origin, including a nondefault port. For a remote deployment, terminate HTTPS and preserve the original Host header. |
 | `CSH_TESTNET_NODE` | Concordium gRPC v2 endpoint origin. Remote endpoints require HTTPS. The server checks Testnet genesis and reads finalized blocks. |
 | `CSH_MARKET_INDEX`, `CSH_MARKET_SUBINDEX`, `CSH_MARKET_MODULE` | Instance coordinates and exact module reference for the deployed marketplace. |
+| `CSH_DELIVERY_PUBLIC_KEY` | Ed25519 public key of the separate access signer for work-enabled bookings. Configure the delivery overlay and check the signer before funding. |
 | `CSH_VERIFIER_URL` | Fixed verifier origin for the same network, instance, module and verifier key. Remote origins require HTTPS. Loopback URLs resolve inside the API container. |
 
 Choose **Sign in with Concordium Wallet** and approve the short-lived message bound to the origin and selected account. The server checks the signatures against the account’s finalized keys and thresholds. Spending requires a separate transaction approval. Changing the wallet account or network ends the current workspace session. The API holds no spending key. [Configure the Web3 ID verifier](../services/web3id-verifier/README.md)
 
 1. As the specialist, open **My workspace → My offers → On-chain booking settings**. Enter the publisher and ID of an existing auditor list, review its revision and members, and approve the offer update in Wallet. Under **Daily availability**, review the civil date, free minutes and published day boundaries before approving the update.
 2. When creating or editing a directory offer, add a qualification with its issuer and source. To bind a wallet booking, import a published Web3 ID policy with matching registry evidence from the specialist's finalized portfolio, or supply the exact policy ID. The client can inspect **On-chain portfolio** on the offer page, then select the qualification when sharing a brief. Issuer resources and published policy metadata help assess the programme. The specialist proves possession later for that specific booking.
-3. After agreement, open **Booking** as the client. Select the independent panel members, strict-majority threshold, separate fallback auditor, dispute policy, four review windows and each party’s compensation limit. **Review funding and fees** shows the fixed work price and separate deposits. Each deposit covers the fees for both possible panel rounds, the fallback and that party’s compensation limit. Approve **Fund request in Wallet** after reviewing the amounts. Wallet displays the network fee separately.
-4. As the specialist, open the same proposal’s **Booking** section. Review the funded request and the selected terms. Choose **Prove qualification in Wallet**, inspect the disclosure request, then **Confirm booking and deposit in Wallet**. Confirmation reserves the agreed hours and specialist deposit together. Before confirmation the client can withdraw a pending request. The agreed date runs through 23:59:59.999 UTC, and expiry is the earlier of that deadline and 48 hours from preparation.
+3. After agreement, open **Booking** as the client. Select the independent panel members, strict-majority threshold, separate fallback auditor, dispute policy, four review windows and each party’s compensation limit. For work-enabled deployments also review the access signer, review duration and number of included corrections. **Review funding and fees** shows the fixed work price and separate deposits. Each deposit covers the fees for both possible panel rounds, the fallback and that party’s compensation limit. Approve **Fund request in Wallet** after reviewing the amounts. Wallet displays the network fee separately.
+4. As the specialist, open the same proposal’s **Booking** section. Review the funded request and the selected terms. Choose **Prove qualification in Wallet**, inspect the disclosure request, then **Confirm booking and deposit in Wallet**. When ordinary capacity has changed, the specialist reviews the shortfall and can add exactly those minutes on eligible published dates. Confirmation reserves the agreed hours and specialist deposit together. Before confirmation the client can withdraw a pending request. The agreed date runs through 23:59:59.999 UTC, and expiry is the earlier of that deadline and 48 hours from preparation.
 5. **Refresh finalized state** shows the status and separate reserves reported by the contract. After an interrupted submission, choose **Check finalized result** and inspect the transaction in Wallet before retrying. The booking ID is stable for the same agreement and deployment.
 
-The current marketplace Wasm retains escrow after confirmation. Delivery, acceptance and withdrawal of earnings require later contract transitions.
+Open **Work and review** on a confirmed work-enabled booking to submit a version, download the exact private bytes or act on a correction, change invoice or dispute. The independent signer checks the finalized specialist submission and reads the stored bytes. Recording its receipt in Wallet starts the agreed review clock. Acceptance or settlement credits each payee, who can then withdraw. The workspace shows the credited, withdrawn and available amounts. Earlier bookings funded through the legacy entrypoint retain their original behavior.
+
+The parties can agree a replacement for a fallback arbitrator whose window elapsed. A compromise or late acceptance splits fees for completed reviews, and the specialist covers the last microCCD if the total is odd. The contract credits the unused deposits back to their respective owners.
 
 ## API
 
@@ -65,9 +68,13 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | `/briefs/{id}/matches` | Check up to eight published offers per page against the owner’s remaining budget, specialty, accepted and preferred policies, effort and deadline. Pass the returned `next` as `after` for the next page. The requested date, alternatives and registry evidence share a finalized block. Missing evidence is reported explicitly. |
 | `/proposals/{id}/eligibility` | Check the selected qualification, current booking settings and calendar for the latest shared terms. Only the two participants can read this result. The specialist proves possession when confirming. |
 | `/proposals`, `/proposals/{id}`, `/proposals/{id}/quote`, `/proposals/{id}/decision` | Invite a specialist, view a shared snapshot and quote revisions, agree or decline. |
-| `/proposals/{id}/agent/{context,policy,mandate,intents}` | Read the participant’s negotiation context, manage specialist permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#endpoints) |
+| `/proposals/{id}/agent/{context,policy,mandate,intents}` | Read the participant’s negotiation context, manage owner permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#endpoints) |
+| `/proposals/{id}/agent/jobs`, `/proposals/{id}/agent/reviews/{review}/resolve` | Queue an owner-scoped action, inspect its outcome or resolve a pending private review. |
 | `/specialist/setup`, `/specialist/setup/offer`, `/specialist/setup/availability` | Read the signed-in specialist’s setup and prepare their own wallet updates. |
 | `/proposals/{id}/booking`, `/proposals/{id}/booking/prepare` | Read the current booking or prepare the buyer’s reviewed funding call. |
+| `/proposals/{id}/booking/finalized` | Read the last finalized block and booking state reconciled by the worker. |
+| `/proposals/{id}/work`, `/work/assignments` | Read the current version, case, allowable actions and account balance, or find assigned cases. |
+| `/proposals/{id}/work/materials/{agreement}/{kind}/{digest}`, `/proposals/{id}/work/materials/{digest}` | Upload raw bytes with PUT, or retrieve an authorized private attachment with GET. The SHA-256 digest must match the contents. The per-file limit is 16 MiB. |
 | `/chain`, `/chain/challenges`, `/chain/presentations` | Read deployment pins, request a booking challenge and verify a presentation through the configured verifier. |
 
 ## Verification

@@ -30,7 +30,7 @@ export const documents = {
         id: 'book', title: 'Book with a wallet',
         text: [
           'On a configured Concordium Testnet deployment, the client reviews the work price, separate dispute deposits, auditor panel and deadlines before approving funding in their wallet. A specialist can then present the required Web3 ID proof and approve the confirmation transaction.',
-          'Confirmation reserves the hours and the specialist’s deposit together. The current contract holds escrow after confirmation. Delivery acceptance and payout are not available in this version.',
+          'Confirmation reserves the hours and the specialist’s deposit together. In a work-enabled booking, the specialist submits a version of the work and the platform checks that its exact file is available. The client can then accept it or request an included correction. Each payee withdraws their credited amount in Wallet.',
           'In a local workspace, the sample accounts let you try the directory and quote flow with synthetic data. Anyone who can open that local workspace can select those accounts. For help with a booking or a listing, email the operator.',
         ],
         email: true,
@@ -60,7 +60,7 @@ export const documents = {
         id: 'negotiation', title: 'Negotiation settings and agent activity',
         text: [
           'For each proposal, the specialist can save a private price range, maximum effort and latest delivery date. The workspace records changes to those limits, when the specialist gives permission to publish a quote, when that permission expires and when it is revoked.',
-          'Each participant can see their own agent activity, including private drafts, requests for their review, proposed terms and the recorded outcome. When a quote is published, both participants can read its price, effort and deadline alongside the shared scope and acceptance criteria. The specialist’s limits and activity history stay private in the application.',
+          'Each participant can see their own agent activity, including private drafts, requests for their review, proposed terms and the recorded outcome. When a quote is published, both participants can read its price, effort and deadline alongside the shared scope and acceptance criteria. Each owner’s limits, drafts and pending decisions stay private in the application.',
           'The workspace keeps these records after permission expires or is revoked. Earlier quotes remain available in the shared proposal.',
         ],
       },
@@ -70,6 +70,14 @@ export const documents = {
           'To sign in with a wallet, you share your account address and sign a short-lived challenge. The service checks the signature against your public account keys. Your private keys and recovery phrase stay with you.',
           'If you choose to prove a qualification, your wallet shows the disclosure request. The configured Web3 ID verifier receives the presentation, including the qualification code and the account-binding attributes, and checks it using issuer and chain data. The marketplace checks the registered credential status when confirming the booking.',
           'Submitting a transaction publishes its parameters and result on Concordium. Account addresses, booking commitments, amounts and credential holder or registry identifiers can be visible and can link activity across bookings. A public blockchain keeps its finalized history.',
+        ],
+      },
+      {
+        id: 'work', title: 'Private work and dispute evidence',
+        text: [
+          'The service stores uploaded work, change documents and dispute materials in private object storage. The booking participants can retrieve them. Assigned reviewers get access to the materials referenced by their case.',
+          'The service checks the complete file before signing an access receipt. This records that the version was available to the client. The client decides whether to accept its contents.',
+          'The workspace retains the file and its upload record so the parties can review the agreement and resolve disputes. Contact the operator about an access or removal request.',
         ],
       },
       {
@@ -94,7 +102,7 @@ export const documents = {
   terms: {
     title: 'Terms of use',
     intro: `${contact.name} provides Certified Specialist Hiring for publishing services, exchanging proposals and preparing bookings. These terms apply when you use the service.`,
-    updated: '2026-11-23',
+    updated: '2026-11-24',
     sections: [
       {
         id: 'use', title: 'Using the workspace',
@@ -120,7 +128,7 @@ export const documents = {
       {
         id: 'availability', title: 'Testnet and settlement',
         text: [
-          'The wallet integration currently targets Concordium Testnet. Use test funds. The contract supports funded requests and booking confirmation. It holds the work price and deposits after confirmation. Delivery acceptance and payout are not available in this version.',
+          'The wallet integration currently targets Concordium Testnet. Use test funds. For a work-enabled booking, the funded terms set the delivery and review rules. Acceptance, a jointly approved settlement or a final audit decision determines each recipient’s credit. The recipient then withdraws it in Wallet.',
           'Auditors work under the panel and review rules attached to a booking. A contract verdict and a transfer of funds are separate events. For questions about a particular agreement, start with its recorded terms.',
         ],
         email: true,
