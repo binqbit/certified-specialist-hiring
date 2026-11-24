@@ -16,6 +16,8 @@ Open the [specialist directory](http://127.0.0.1:8080). The Rust API serves the 
 
 For an existing stack, run `./infra/backend/manage update` to back up the application database, apply migrations and restart the services. The worker and [Prometheus](http://127.0.0.1:9090) report service health. [Backend operations and recovery](docs/backend-operations.md)
 
+For the workspace with private file storage, run `./infra/backend/manage --delivery up`. The local bucket starts with the backend. The independent access signer starts when the deployment pins are configured. [Delivery setup, backup and restore](docs/backend-operations.md#private-delivery)
+
 ## Run the local contract environment
 
 From a clean checkout, run this command with Docker Engine and the Compose plugin (or Docker Desktop in Linux container mode).

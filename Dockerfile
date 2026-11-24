@@ -51,4 +51,4 @@ COPY tests/wallet/ tests/wallet/
 COPY --from=wallet-deps /workspace/tests/wallet/node_modules tests/wallet/node_modules
 RUN npm --prefix tests/wallet run build
 ENV CARGO_NET_OFFLINE=true
-CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix tests/wallet test && node --test services/web3id-verifier/catalog/recommendations.test.mjs"]
+CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix tests/wallet test && node --test services/web3id-verifier/catalog/recommendations.test.mjs"]
