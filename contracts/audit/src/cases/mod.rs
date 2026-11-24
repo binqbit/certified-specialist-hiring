@@ -1,6 +1,7 @@
 //! Adjudication for any consumer contract. The consumer owns its subject and funds.
 use super::*;
 
+mod replacement;
 mod reviews;
 mod settlements;
 
@@ -88,10 +89,46 @@ fn open_case(
     host: &mut Host<State>,
     logger: &mut Logger,
 ) -> Result<CaseKey, AuditError> {
+    let input: OpenCase = parameter(ctx.parameter_cursor())?;
+    create(ctx, host, logger, input)
+}
+
+#[receive(
+    contract = "auditor_registry",
+    name = "openGovernedCase",
+    parameter = "GovernedCase",
+    return_value = "CaseKey",
+    error = "AuditError",
+    mutable,
+    enable_logger
+)]
+fn open_governed_case(
+    ctx: &ReceiveContext,
+    host: &mut Host<State>,
+    logger: &mut Logger,
+) -> Result<CaseKey, AuditError> {
+    let input: GovernedCase = parameter(ctx.parameter_cursor())?;
+    ensure!(input.resolution != Some([0; 32]), AuditError::InvalidCase);
+    let key = create(ctx, host, logger, input.case)?;
+    if let Some(resolution) = input.resolution {
+        let _ = host
+            .state_mut()
+            .conditional_resolution
+            .insert(key, resolution);
+    }
+    host.state_mut().governed.insert(key);
+    Ok(key)
+}
+
+fn create(
+    ctx: &ReceiveContext,
+    host: &mut Host<State>,
+    logger: &mut Logger,
+    mut input: OpenCase,
+) -> Result<CaseKey, AuditError> {
     let Address::Contract(consumer) = ctx.sender() else {
         return Err(AuditError::Unauthorized);
     };
-    let mut input: OpenCase = parameter(ctx.parameter_cursor())?;
     let key = CaseKey {
         consumer,
         id: input.id,

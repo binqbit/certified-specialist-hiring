@@ -118,6 +118,7 @@ fn submit_fallback(
         report,
     } = parameter(ctx.parameter_cursor())?;
     ensure!(report != [0; 32], AuditError::InvalidCase);
+    let replacement = host.state().replacements.get(&key).and_then(|v| v.active);
     let mut case = host
         .state_mut()
         .cases
@@ -125,7 +126,10 @@ fn submit_fallback(
         .ok_or(AuditError::UnknownCase)?;
     advance_elapsed(&mut case, ctx.metadata().slot_time())?;
     ensure!(case.phase == CasePhase::Fallback, AuditError::WrongPhase);
-    ensure!(case.panel.fallback == account, AuditError::Unauthorized);
+    ensure!(
+        replacement.map_or(case.panel.fallback, |r| r.auditor.account) == account,
+        AuditError::Unauthorized
+    );
     case.fallback_report = Some(report);
     decide(
         &mut case,
@@ -172,4 +176,54 @@ fn view_review(
     let mut review: ReviewKey = parameter(ctx.parameter_cursor())?;
     review.auditor = canonical(review.auditor);
     Ok(host.state().reviews.get(&review).map(|record| *record))
+}
+
+/// One bounded lookup returns who actually supplied each paid service. The
+/// consumer applies prices from its own booking-time quote.
+#[receive(
+    contract = "auditor_registry",
+    name = "viewCaseActivity",
+    parameter = "CaseKey",
+    return_value = "CaseActivity",
+    error = "AuditError"
+)]
+fn view_case_activity(
+    ctx: &ReceiveContext,
+    host: &Host<State>,
+) -> Result<CaseActivity, AuditError> {
+    let key: CaseKey = parameter(ctx.parameter_cursor())?;
+    activity(host.state(), key)
+}
+
+pub(super) fn activity(state: &State, key: CaseKey) -> Result<CaseActivity, AuditError> {
+    let case = state.cases.get(&key).ok_or(AuditError::UnknownCase)?;
+    let members = case
+        .panel
+        .members
+        .iter()
+        .map(|&account| {
+            let reported = |round| {
+                state
+                    .reviews
+                    .get(&ReviewKey {
+                        key,
+                        round,
+                        auditor: account,
+                    })
+                    .is_some()
+            };
+            ReviewerActivity {
+                account,
+                first: reported(ReviewRound::First),
+                repeat: reported(ReviewRound::Repeat),
+            }
+        })
+        .collect();
+    let replacement = state.replacements.get(&key).and_then(|s| s.active);
+    let submitted = case.fallback_report.is_some();
+    Ok(CaseActivity {
+        members,
+        fallback: submitted && replacement.is_none(),
+        paid_replacement: replacement.filter(|_| submitted),
+    })
 }

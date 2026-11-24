@@ -17,6 +17,10 @@ struct State<S: HasStateApi = StateApi> {
     lists: StateMap<ListRef, AuditorList, S>,
     cases: StateMap<CaseKey, AuditCase, S>,
     reviews: StateMap<ReviewKey, ReviewRecord, S>,
+    conditional_resolution: StateMap<CaseKey, [u8; 32], S>,
+    governed: StateSet<CaseKey, S>,
+    replacements: StateMap<CaseKey, ReplacementState, S>,
+    appointed: StateSet<(CaseKey, AccountAddress), S>,
 }
 
 #[derive(Serialize, SchemaType, Debug, PartialEq, Eq)]
@@ -50,6 +54,10 @@ pub enum AuditEvent {
     },
     SettlementWithdrawn {
         key: CaseKey,
+    },
+    ReplacementChanged {
+        key: CaseKey,
+        revision: u32,
     },
 }
 
@@ -90,6 +98,10 @@ fn init(ctx: &InitContext, builder: &mut StateBuilder) -> Result<State, AuditErr
         lists: builder.new_map(),
         cases: builder.new_map(),
         reviews: builder.new_map(),
+        conditional_resolution: builder.new_map(),
+        governed: builder.new_set(),
+        replacements: builder.new_map(),
+        appointed: builder.new_set(),
     })
 }
 

@@ -168,3 +168,68 @@ pub struct AuditCase {
     pub fallback_report: Option<[u8; 32]>,
     pub settlement_offer: Option<SettlementOffer>,
 }
+
+/// A consumer can register one exact, agreed condition for closing this case
+/// before a verdict. Ordinary cases have no such consumer authority.
+#[derive(Serialize, SchemaType, Clone, Debug)]
+pub struct GovernedCase {
+    pub case: OpenCase,
+    pub resolution: Option<[u8; 32]>,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReviewerActivity {
+    pub account: AccountAddress,
+    pub first: bool,
+    pub repeat: bool,
+}
+
+#[derive(Serialize, SchemaType, Clone, Debug, PartialEq, Eq)]
+pub struct CaseActivity {
+    #[concordium(size_length = 1)]
+    pub members: Vec<ReviewerActivity>,
+    pub fallback: bool,
+    pub paid_replacement: Option<ReplacementTerms>,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplacementTerms {
+    pub auditor: crate::AuditorRef,
+    pub fee: Amount,
+    pub window_ms: u64,
+}
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplacementConsent {
+    pub key: CaseKey,
+    pub expected_revision: u32,
+    pub terms: ReplacementTerms,
+}
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplacementRef {
+    pub key: CaseKey,
+    pub expected_revision: u32,
+}
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplacementOffer {
+    pub proposer: AccountAddress,
+    pub terms: ReplacementTerms,
+}
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct ReplacementState {
+    pub revision: u32,
+    pub proposal: Option<ReplacementOffer>,
+    pub active: Option<ReplacementTerms>,
+}
+/// Phase-local evidence supplied by the audit contract during a read-only
+/// call to the originating consumer. Each party approves the quoted fee.
+#[derive(Serialize, SchemaType, Clone, Debug, PartialEq, Eq)]
+pub struct ReplacementLimitQuery {
+    pub key: CaseKey,
+    pub activity: CaseActivity,
+}
+
+#[derive(Serialize, SchemaType, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConsumerSettlement {
+    pub commitment: CaseCommitment,
+    pub party: AccountAddress,
+}

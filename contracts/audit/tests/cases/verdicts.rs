@@ -234,3 +234,79 @@ fn repeat_round_can_reach_its_own_threshold_after_first_round_expires() {
         .fallback(key, FALLBACK, BinaryDecision::Yes, 4)
         .is_err());
 }
+
+#[test]
+fn replacement_consent_expires_with_new_auditor_terms_and_can_be_withdrawn() {
+    let mut registry = Registry::with_auditors();
+    let app = registry.consumer();
+    let key = registry.open(app, &request());
+    let candidate = account(7);
+    registry
+        .chain
+        .create_account(Account::new(candidate, Amount::from_ccd(100)));
+    let tariff = terms(1, 9);
+    registry.update(candidate, "setAuditor", &tariff).unwrap();
+    let mut consent = ReplacementConsent {
+        key,
+        expected_revision: 0,
+        terms: ReplacementTerms {
+            auditor: AuditorRef {
+                account: candidate,
+                revision: 1,
+            },
+            fee: tariff.fees.fallback,
+            window_ms: 40,
+        },
+    };
+    rejected(
+        registry.update(PUBLISHER, "agreeReplacement", &consent),
+        AuditError::WrongPhase,
+    );
+    advance(&mut registry, 1000);
+    registry
+        .update(PUBLISHER, "agreeReplacement", &consent)
+        .unwrap();
+    let withdraw = ReplacementRef {
+        key,
+        expected_revision: 1,
+    };
+    rejected(
+        registry.update(OTHER_PUBLISHER, "withdrawReplacement", &withdraw),
+        AuditError::Unauthorized,
+    );
+    registry
+        .update(PUBLISHER, "withdrawReplacement", &withdraw)
+        .unwrap();
+    consent.expected_revision = 2;
+    registry
+        .update(PUBLISHER, "agreeReplacement", &consent)
+        .unwrap();
+    registry
+        .update(candidate, "setAuditor", &terms(2, 11))
+        .unwrap();
+    consent.expected_revision = 3;
+    rejected(
+        registry.update(OTHER_PUBLISHER, "agreeReplacement", &consent),
+        AuditError::InvalidRevision,
+    );
+    consent.terms.auditor.revision = 2;
+    consent.terms.fee = terms(2, 11).fees.fallback;
+    registry
+        .update(OTHER_PUBLISHER, "agreeReplacement", &consent)
+        .unwrap();
+    consent.expected_revision = 4;
+    registry
+        .update(PUBLISHER, "agreeReplacement", &consent)
+        .unwrap();
+    advance(&mut registry, 40);
+    assert_eq!(registry.case(key).phase, CasePhase::Unresolved);
+    rejected(
+        registry.fallback(key, candidate, BinaryDecision::Yes, 80),
+        AuditError::WrongPhase,
+    );
+    consent.expected_revision = 5;
+    rejected(
+        registry.update(PUBLISHER, "agreeReplacement", &consent),
+        AuditError::InvalidPanel,
+    );
+}
