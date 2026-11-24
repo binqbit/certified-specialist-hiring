@@ -214,9 +214,11 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
     let router = router.layer(middleware::from_fn_with_state(state, measure));
     let server = axum::serve(listener, router).with_graceful_shutdown(shutdown_signal()?);
     tracing::info!(service = role.name(), %address, "backend listening");
+    let mode = identity::Settings::load()?.mode();
     tokio::select! {
         result = server.into_future() => result.context("serve backend HTTP")?,
         () = probe(role, &pool, tx, &telemetry) => anyhow::bail!("dependency monitor stopped"),
+        () = market::agent_jobs::run(&pool,mode), if role==Role::Worker => anyhow::bail!("agent queue stopped"),
     }
     if time::timeout(Duration::from_secs(3), pool.close())
         .await

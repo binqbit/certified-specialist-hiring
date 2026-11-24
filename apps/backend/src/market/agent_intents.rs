@@ -1,4 +1,5 @@
-use super::agent_settings;
+use super::agent_dialogue::{self, Answer, ReviewReason, Topic};
+use super::agent_settings::{self, Settings};
 use super::mutation::Mutation;
 use super::proposals::{self, Author, Quote};
 use super::*;
@@ -16,16 +17,153 @@ pub(crate) struct Intent {
     action: Action,
 }
 
+impl Intent {
+    pub(super) fn check_versions(&self, revision: i32, settings: &Settings) -> Result<()> {
+        if revision != self.expected_proposal_revision
+            || settings.policy_revision != self.expected_policy_revision
+            || settings.mandate_revision != self.expected_mandate_revision
+        {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct NumericTerms {
+    pub price_micro_ccd: i64,
+    pub minutes: i32,
+    pub deadline: String,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Action {
-    RequestOwnerReview {},
-    ProposeQuote {
-        #[serde(rename = "priceMicroCcd")]
-        price_micro_ccd: i64,
-        minutes: i32,
-        deadline: String,
+    RequestOwnerReview {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<ReviewReason>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        terms: Option<NumericTerms>,
     },
+    ProposeQuote(NumericTerms),
+    ProposeCounteroffer(NumericTerms),
+    AskClarification {
+        topic: Topic,
+    },
+    AnswerClarification {
+        #[serde(rename = "clarificationId")]
+        clarification_id: String,
+        answer: Answer,
+    },
+}
+
+struct Outcome {
+    kind: &'static str,
+    status: &'static str,
+    reason: &'static str,
+    terms: Option<NumericTerms>,
+    quote_revision: Option<i32>,
+    review_id: Option<String>,
+    clarification_id: Option<String>,
+}
+
+impl Outcome {
+    fn new(kind: &'static str, status: &'static str, reason: &'static str) -> Self {
+        Self {
+            kind,
+            status,
+            reason,
+            terms: None,
+            quote_revision: None,
+            review_id: None,
+            clarification_id: None,
+        }
+    }
+}
+
+async fn numeric(
+    change: &mut Mutation<'_>,
+    id: &str,
+    buyer: bool,
+    revision: i32,
+    terms: NumericTerms,
+    settings: &Settings,
+) -> Result<Outcome> {
+    let kind = if buyer {
+        "proposeCounteroffer"
+    } else {
+        "proposeQuote"
+    };
+    let mut result = Outcome::new(kind, "draft", "quoteMandateRequired");
+    let (price, minutes) = (terms.price_micro_ccd, terms.minutes);
+    let quote = Quote::from_shared_scope(
+        &mut change.tx,
+        id,
+        revision,
+        price,
+        minutes,
+        terms.deadline.clone(),
+    )
+    .await?;
+    let date = quote.validate()?;
+    result.terms = Some(terms);
+    let Some(expiry) = settings.expires_at.filter(|_| settings.can_propose_quote) else {
+        return Ok(result);
+    };
+    if settings.min_price_micro_ccd.is_none_or(|min| price < min)
+        || settings.max_price_micro_ccd.is_none_or(|max| price > max)
+        || settings.max_minutes.is_none_or(|max| minutes > max)
+        || settings.latest_deadline.is_none_or(|max| date > max)
+    {
+        result.reason = "outsidePolicy";
+        return Ok(result);
+    }
+    if buyer {
+        // Lock the brief before reading its remaining budget, so an agreement
+        // on a sibling proposal cannot consume the same budget mid-publication.
+        if !matching::client_terms_allowed(&mut change.tx, id, date).await? {
+            result.reason = "outsidePolicy";
+            return Ok(result);
+        }
+        let fits: bool = sqlx::query_scalar(
+            "SELECT $2 <= b.budget_micro_ccd-coalesce(s.cost,0)
+             FROM public.market_proposals p JOIN public.market_briefs b ON b.id=p.brief_id
+             LEFT JOIN public.market_agreed_costs s ON s.brief_id=b.id WHERE p.id=$1",
+        )
+        .bind(id)
+        .bind(price)
+        .fetch_one(&mut *change.tx)
+        .await?;
+        if !fits {
+            result.reason = "outsidePolicy";
+            return Ok(result);
+        }
+    }
+    match matching::quote_eligibility(&mut change.tx, id, minutes, date).await? {
+        matching::QuoteEligibility::Bookable => {}
+        matching::QuoteEligibility::Infeasible => {
+            result.reason = "bookingInfeasible";
+            return Ok(result);
+        }
+        matching::QuoteEligibility::Unknown => {
+            result.reason = "bookingUnverified";
+            return Ok(result);
+        }
+    }
+    let author = if buyer {
+        Author::ClientAgent
+    } else {
+        Author::SpecialistAgent
+    };
+    result.quote_revision = quote
+        .publish(&mut change.tx, id, author, Some(expiry))
+        .await?;
+    if result.quote_revision.is_some() {
+        result.status = "quotePublished";
+        result.reason = "withinMandate";
+    }
+    Ok(result)
 }
 
 pub(super) async fn submit(
@@ -69,67 +207,116 @@ pub(crate) async fn evaluate(
     let revision = input.expected_proposal_revision;
     let current = proposals::lock(&mut change.tx, id, participant, revision).await?;
     let settings = agent_settings::load(&mut change.tx, id, &participant.id).await?;
-    if settings.policy_revision != input.expected_policy_revision
-        || settings.mandate_revision != input.expected_mandate_revision
-    {
-        return Err(conflict());
-    }
-
-    let (kind, outcome, reason, next, terms) = match input.action {
-        Action::RequestOwnerReview {} => (
-            "requestOwnerReview",
-            "ownerReview",
-            "requestedByOwnerAgent",
-            None,
-            Value::Null,
-        ),
-        Action::ProposeQuote {
-            price_micro_ccd,
-            minutes,
-            deadline,
-        } => {
-            if participant.id != current.specialist_id {
+    input.check_versions(revision, &settings)?;
+    let buyer = participant.id != current.specialist_id;
+    let mut result = match input.action {
+        Action::RequestOwnerReview { reason, terms } => {
+            if let Some(t) = &terms {
+                amount(t.price_micro_ccd)?;
+                if t.minutes < 1 {
+                    return Err(invalid("Effort must be positive."));
+                }
+                NaiveDate::parse_from_str(&t.deadline, "%Y-%m-%d")
+                    .map_err(|_| invalid("Invalid review deadline."))?;
+            }
+            let mut result =
+                Outcome::new("requestOwnerReview", "ownerReview", "requestedByOwnerAgent");
+            result.review_id = Some(
+                agent_dialogue::open_review(
+                    &mut change,
+                    id,
+                    &participant.id,
+                    revision,
+                    &settings,
+                    reason.unwrap_or(ReviewReason::OwnerDecision),
+                    terms.as_ref(),
+                )
+                .await?,
+            );
+            result.terms = terms;
+            result
+        }
+        Action::ProposeQuote(terms) => {
+            if buyer {
                 return Err(forbidden());
             }
-            let terms =
-                json!({"priceMicroCcd":price_micro_ccd,"minutes":minutes,"deadline":deadline});
-            let quote = Quote::from_shared_scope(
-                &mut change.tx,
-                id,
-                revision,
-                price_micro_ccd,
-                minutes,
-                deadline,
-            )
-            .await?;
-            let date = quote.validate()?;
-            let (outcome, reason, next) =
-                match settings.expires_at.filter(|_| settings.can_propose_quote) {
-                    None => ("draft", "quoteMandateRequired", None),
-                    Some(_)
-                        if settings
-                            .min_price_micro_ccd
-                            .is_none_or(|min| price_micro_ccd < min)
-                            || settings
-                                .max_price_micro_ccd
-                                .is_none_or(|max| price_micro_ccd > max)
-                            || settings.max_minutes.is_none_or(|max| minutes > max)
-                            || settings.latest_deadline.is_none_or(|last| date > last) =>
-                    {
-                        ("draft", "outsidePolicy", None)
-                    }
-                    Some(expiry) => match quote
-                        .publish(&mut change.tx, id, Author::SpecialistAgent, Some(expiry))
-                        .await?
-                    {
-                        Some(revision) => ("quotePublished", "withinMandate", Some(revision)),
-                        None => ("draft", "quoteMandateRequired", None),
-                    },
-                };
-            ("proposeQuote", outcome, reason, next, terms)
+            numeric(&mut change, id, false, revision, terms, &settings).await?
+        }
+        Action::ProposeCounteroffer(terms) => {
+            if !buyer {
+                return Err(forbidden());
+            }
+            if !current.is_quoted() {
+                return Err(invalid("A counteroffer requires a shared quote."));
+            }
+            numeric(&mut change, id, true, revision, terms, &settings).await?
+        }
+        Action::AskClarification { topic } => {
+            let mut result =
+                Outcome::new("askClarification", "draft", "clarificationMandateRequired");
+            if let Some(expiry) = settings.expires_at.filter(|_| settings.can_clarify) {
+                result.clarification_id = agent_dialogue::ask(
+                    &mut change.tx,
+                    id,
+                    &participant.id,
+                    revision,
+                    topic,
+                    expiry,
+                )
+                .await?;
+                if result.clarification_id.is_some() {
+                    result.status = "questionShared";
+                    result.reason = "withinMandate";
+                }
+            }
+            result
+        }
+        Action::AnswerClarification {
+            clarification_id,
+            answer,
+        } => {
+            let mut result = Outcome::new(
+                "answerClarification",
+                "draft",
+                "clarificationMandateRequired",
+            );
+            if let Some(expiry) = settings.expires_at.filter(|_| settings.can_clarify) {
+                if agent_dialogue::answer(
+                    &mut change.tx,
+                    id,
+                    &participant.id,
+                    revision,
+                    &clarification_id,
+                    answer,
+                    expiry,
+                )
+                .await?
+                {
+                    result.status = "answerShared";
+                    result.reason = "withinMandate";
+                    result.clarification_id = Some(clarification_id);
+                }
+            }
+            result
         }
     };
 
+    if result.status == "draft" {
+        if let Some(terms) = &result.terms {
+            result.review_id = Some(
+                agent_dialogue::open_review(
+                    &mut change,
+                    id,
+                    &participant.id,
+                    revision,
+                    &settings,
+                    result.reason,
+                    Some(terms),
+                )
+                .await?,
+            );
+        }
+    }
     let created_at: DateTime<Utc> = sqlx::query_scalar(
         "INSERT INTO public.agent_intent_receipts
             (proposal_id,owner_id,request_key,kind,outcome,reason,proposal_revision,policy_revision,mandate_revision,quote_revision)
@@ -139,20 +326,21 @@ pub(crate) async fn evaluate(
     .bind(id)
     .bind(&participant.id)
     .bind(change.key().to_owned())
-    .bind(kind)
-    .bind(outcome)
-    .bind(reason)
+    .bind(result.kind)
+    .bind(result.status)
+    .bind(result.reason)
     .bind(revision)
     .bind(settings.policy_revision)
     .bind(settings.mandate_revision)
-    .bind(next)
+    .bind(result.quote_revision)
     .fetch_one(&mut *change.tx)
     .await?;
 
     change.complete(json!({
-        "proposalId": id, "kind":kind, "outcome":outcome, "reason":reason, "terms":terms,
+        "proposalId": id, "kind":result.kind, "outcome":result.status, "reason":result.reason, "terms":result.terms,
+        "reviewId":result.review_id,"clarificationId":result.clarification_id,
         "proposalRevision":revision, "policyRevision":settings.policy_revision,
-        "mandateRevision":settings.mandate_revision, "quoteRevision":next, "createdAt":created_at
+        "mandateRevision":settings.mandate_revision, "quoteRevision":result.quote_revision, "createdAt":created_at
     })).await
 }
 

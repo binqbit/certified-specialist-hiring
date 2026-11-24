@@ -117,6 +117,13 @@ pub(super) async fn invite(
     if brief_revision != input.brief_revision || offer_revision != input.offer_revision {
         return Err(conflict());
     }
+    matching::check_invitation(
+        &mut change.tx,
+        &input.brief_id,
+        input.brief_revision,
+        input.required_qualification.as_ref(),
+    )
+    .await?;
     if specialist == participant.id {
         return Err(invalid("Choose a service offered by another specialist."));
     }
@@ -164,6 +171,7 @@ pub(super) struct Quote {
 pub(super) enum Author {
     Specialist,
     SpecialistAgent,
+    ClientAgent,
 }
 
 impl Author {
@@ -171,6 +179,7 @@ impl Author {
         match self {
             Self::Specialist => "specialist",
             Self::SpecialistAgent => "specialistAgent",
+            Self::ClientAgent => "clientAgent",
         }
     }
 }
@@ -275,10 +284,19 @@ pub(super) struct Current {
     client_id: String,
     pub(super) specialist_id: String,
     status: String,
-    revision: i32,
+    pub(super) revision: i32,
 }
 
-async fn lock_version(
+impl Current {
+    pub(super) fn is_open(&self) -> bool {
+        matches!(self.status.as_str(), "invited" | "quoted")
+    }
+    pub(super) fn is_quoted(&self) -> bool {
+        self.status == "quoted"
+    }
+}
+
+pub(super) async fn lock_version(
     db: &mut PgConnection,
     id: &str,
     participant: &Actor,
@@ -306,7 +324,7 @@ pub(super) async fn lock(
     expected: i32,
 ) -> Result<Current> {
     let item = lock_version(db, id, participant, expected).await?;
-    if !matches!(item.status.as_str(), "invited" | "quoted") {
+    if !item.is_open() {
         return Err(conflict());
     }
     Ok(item)
@@ -328,7 +346,8 @@ pub(super) async fn quote(
     if participant.id != current.specialist_id {
         return Err(forbidden());
     }
-    input.validate()?;
+    let deadline = input.validate()?;
+    super::matching::require_bookable(&mut change.tx, &id, input.minutes, deadline).await?;
     input
         .publish(&mut change.tx, &id, Author::Specialist, None)
         .await?
@@ -433,6 +452,10 @@ pub(super) async fn decide(
             {
                 return Err(if client { conflict() } else { forbidden() });
             }
+            let (minutes,due):(i32,NaiveDate)=sqlx::query_as("SELECT minutes,deadline FROM public.market_quotes WHERE proposal_id=$1 AND revision=$2")
+                .bind(&id).bind(quote_revision).fetch_one(&mut *change.tx).await?;
+            matching::require_bookable(&mut change.tx, &id, minutes, due).await?;
+            matching::check_client_terms(&mut change.tx, &id, due).await?;
             let count: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM public.market_quote_approvals WHERE proposal_id=$1 AND quote_revision=$2",
             ).bind(&id).bind(quote_revision).fetch_one(&mut *change.tx).await?;

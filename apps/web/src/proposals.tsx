@@ -5,6 +5,7 @@ import { go } from './navigation';
 import type { Actor, Brief, Proposal, Terms } from './api';
 import { message, useQuery, useWrite } from './api';
 import { AgentNegotiation } from './AgentNegotiation';
+import { ProposalEligibility } from './Matching';
 import {
   Back,
   ClaimList,
@@ -393,6 +394,7 @@ function Review({
             )}
           </section>
         </div>
+        {open && latest && <ProposalEligibility proposalId={p.id} actor={actor} />}
         <AgentNegotiation proposal={p} actor={actor} reloadProposal={reload} />
         {p.versions.length > 1 && (
           <section className="record-reading record-history">

@@ -73,8 +73,9 @@ test('specialist saves private limits, grants and revokes quote permission', asy
 
   await post(page.request, '/session/local', { id: client });
   await page.reload();
-  await page.getByText('Private agent activity', { exact: true }).click();
+  await page.getByText('Private buyer agent settings and activity', { exact: true }).click();
   await expect(page.getByText('No agent activity for this proposal yet.')).toBeVisible();
-  await expect(save).toHaveCount(0);
+  await expect(save).toBeVisible();
+  await expect(page.getByLabel('Minimum fixed price (CCD)')).toHaveValue('');
   await expect(page.getByText('Private draft', { exact: true })).toHaveCount(0);
 });

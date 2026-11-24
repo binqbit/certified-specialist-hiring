@@ -18,6 +18,7 @@ pub(super) struct Settings {
     pub latest_deadline: Option<NaiveDate>,
     pub expires_at: Option<DateTime<Utc>>,
     pub can_propose_quote: bool,
+    pub can_clarify: bool,
 }
 
 pub(super) async fn load(db: &mut PgConnection, id: &str, owner: &str) -> Result<Settings> {
@@ -26,21 +27,19 @@ pub(super) async fn load(db: &mut PgConnection, id: &str, owner: &str) -> Result
            coalesce(mandate.revision,0) AS mandate_revision,
            policy.min_price_micro_ccd, policy.max_price_micro_ccd, policy.max_minutes,
            policy.latest_deadline, mandate.expires_at,
-           coalesce(p.status IN ('invited','quoted') AND p.specialist_id=$2 AND mandate.allow_propose_quote
-               AND mandate.policy_revision=policy.revision AND mandate.expires_at>clock_timestamp()
-               AND NOT EXISTS (
-                   SELECT FROM public.market_quotes later_quote
-                   WHERE later_quote.proposal_id=p.id AND later_quote.revision>mandate.proposal_revision
-                     AND (later_quote.scope,later_quote.criteria) IS DISTINCT FROM
-                         (coalesce(granted_quote.scope,p.description),coalesce(granted_quote.criteria,p.criteria))
-               ),false)
-               AS can_propose_quote
+           coalesce(valid_grant.active AND mandate.allow_propose_quote,false) AS can_propose_quote,
+           coalesce(valid_grant.active AND mandate.allow_clarification,false) AS can_clarify
          FROM public.market_proposals p
          LEFT JOIN LATERAL (SELECT * FROM public.agent_quote_policies
              WHERE proposal_id=p.id AND owner_id=$2 ORDER BY revision DESC LIMIT 1) policy ON true
          LEFT JOIN LATERAL (SELECT * FROM public.agent_quote_mandates
              WHERE proposal_id=p.id AND owner_id=$2 ORDER BY revision DESC LIMIT 1) mandate ON true
          LEFT JOIN public.market_quotes granted_quote ON granted_quote.proposal_id=p.id AND granted_quote.revision=mandate.proposal_revision
+         CROSS JOIN LATERAL (SELECT p.status IN ('invited','quoted') AND mandate.policy_revision=policy.revision
+             AND mandate.expires_at>clock_timestamp() AND NOT EXISTS (
+                 SELECT FROM public.market_quotes q WHERE q.proposal_id=p.id AND q.revision>mandate.proposal_revision
+                 AND (q.scope,q.criteria) IS DISTINCT FROM
+                    (coalesce(granted_quote.scope,p.description),coalesce(granted_quote.criteria,p.criteria))) AS active) valid_grant
          WHERE p.id=$1 AND $2 IN (p.client_id,p.specialist_id)",
     )
     .bind(id)
@@ -68,17 +67,23 @@ pub(super) struct Mandate {
     expected_policy_revision: i32,
     expected_mandate_revision: i32,
     allow_propose_quote: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    allow_clarification: bool,
     expires_at: Option<DateTime<Utc>>,
 }
 
-async fn lock_specialist(
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+async fn lock_owner(
     db: &mut PgConnection,
     id: &str,
     owner: &str,
     expected_open_revision: Option<i32>,
 ) -> Result<i32> {
-    let (specialist, version, status): (String, i32, String) = sqlx::query_as(
-        "SELECT specialist_id, revision, status FROM public.market_proposals
+    let (version, status): (i32, String) = sqlx::query_as(
+        "SELECT revision, status FROM public.market_proposals
          WHERE id=$1 AND $2 IN (client_id,specialist_id) FOR UPDATE",
     )
     .bind(id)
@@ -86,9 +91,6 @@ async fn lock_specialist(
     .fetch_optional(db)
     .await?
     .ok_or_else(missing)?;
-    if specialist != owner {
-        return Err(forbidden());
-    }
     if expected_open_revision.is_some_and(|expected| {
         expected != version || !matches!(status.as_str(), "invited" | "quoted")
     }) {
@@ -109,7 +111,7 @@ pub(super) async fn set_policy(
     if let Some(v) = change.previous {
         return Ok(Json(v));
     }
-    lock_specialist(
+    lock_owner(
         &mut change.tx,
         &id,
         &owner.id,
@@ -152,31 +154,30 @@ pub(super) async fn set_mandate(
     }
     // Revocation targets an existing mandate. A newer quote must not force the
     // owner to race the agent to withdraw that same permission.
-    let revision = lock_specialist(
+    let granting = input.allow_propose_quote || input.allow_clarification;
+    let revision = lock_owner(
         &mut change.tx,
         &id,
         &owner.id,
-        input
-            .allow_propose_quote
-            .then_some(input.expected_proposal_revision),
+        granting.then_some(input.expected_proposal_revision),
     )
     .await?;
     let settings = load(&mut change.tx, &id, &owner.id).await?;
     if settings.mandate_revision != input.expected_mandate_revision
-        || (input.allow_propose_quote && settings.policy_revision != input.expected_policy_revision)
+        || (granting && settings.policy_revision != input.expected_policy_revision)
     {
         return Err(conflict());
     }
     if settings.policy_revision == 0 {
         return Err(invalid("Save the private quote limits first."));
     }
-    if input.allow_propose_quote != input.expires_at.is_some() {
+    if granting != input.expires_at.is_some() {
         return Err(invalid("Specify an expiry only when granting permission."));
     }
     let written = sqlx::query(
         "INSERT INTO public.agent_quote_mandates
-        (proposal_id,owner_id,revision,policy_revision,allow_propose_quote,expires_at,proposal_revision)
-        SELECT $1,$2,$3+1,$4,$5,$6::timestamptz,$7 WHERE $6 IS NULL OR $6>clock_timestamp()",
+        (proposal_id,owner_id,revision,policy_revision,allow_propose_quote,expires_at,proposal_revision,allow_clarification)
+        SELECT $1,$2,$3+1,$4,$5,$6::timestamptz,$7,$8 WHERE $6 IS NULL OR $6>clock_timestamp()",
     )
     .bind(&id)
     .bind(&owner.id)
@@ -185,6 +186,7 @@ pub(super) async fn set_mandate(
     .bind(input.allow_propose_quote)
     .bind(input.expires_at)
     .bind(revision)
+    .bind(input.allow_clarification)
     .execute(&mut *change.tx)
     .await?
     .rows_affected();

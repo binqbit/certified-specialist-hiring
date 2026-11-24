@@ -170,11 +170,15 @@ async fn session_actor(
     let id: Option<String> = sqlx::query_scalar(
         "SELECT actor_id FROM public.web_sessions WHERE token_hash = $1 AND expires_at > clock_timestamp()",
     ).bind(hash).fetch_optional(pool).await.map_err(unavailable)?;
-    Ok(id.as_deref().and_then(|id| match mode {
+    Ok(id.as_deref().and_then(|id| stored_actor(mode, id)))
+}
+
+pub(crate) fn stored_actor(mode: Mode, id: &str) -> Option<Actor> {
+    match mode {
         Mode::Local => local_persona(id),
         Mode::Wallet => wallet::actor_from_id(id),
         Mode::ReadOnly => None,
-    }))
+    }
 }
 
 fn actor_disagrees(headers: &HeaderMap, actor: &Actor) -> bool {

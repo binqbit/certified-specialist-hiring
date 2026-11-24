@@ -31,7 +31,7 @@ def check_agent_negotiation(api_url):
             response = error
         with response:
             payload = response.read()
-            assert response.status == expected, (method, path, expected, response.status, payload[:300])
+            assert response.status in (expected if isinstance(expected, tuple) else (expected,)), (method, path, expected, response.status, payload[:300])
             if path == "/session/local":
                 sessions[body["id"]] = response.headers["Set-Cookie"].split(";")[0]
             return json.loads(payload)
@@ -99,14 +99,27 @@ def check_agent_negotiation(api_url):
     call("POST", intents, specialist, initial, key="", expected=422)
     call("POST", intents, specialist, {**initial, "kind": "fundBooking"}, expected=422)
     call("POST", intents, specialist, {**initial, "scope": "private budget injected into shared quote"}, expected=422)
-    verify_outcome(call("POST", intents, specialist, initial), "draft", "quoteMandateRequired")
+    key = uuid4().hex
+    draft = call("POST", intents, specialist, initial, key=key)
+    verify_outcome(draft, "draft", "quoteMandateRequired")
+    assert call("POST", intents, specialist, initial, key=key) == draft
+    owner_reviews = [r for r in context(specialist)["ownerReviews"] if r["id"] == draft["reviewId"]]
+    assert len(owner_reviews) == 1
+    assert owner_reviews[0]["terms"] == {k:quote[k] for k in ("minutes","deadline","priceMicroCcd")}
+    assert owner_reviews[0]["reason"] == draft["reason"]
+    assert all(r["id"] != draft["reviewId"] for r in context(client)["ownerReviews"])
+    resolve = agent + "/reviews/" + draft["reviewId"] + "/resolve"
+    call("POST", resolve, client, {"expectedProposalRevision":1,"resolution":"end"}, expected=404)
+    call("POST", resolve, specialist, {"expectedProposalRevision":1,"resolution":"end"})
+
     assert call("GET", proposal, client) == opened
 
     policy_input = {"minPriceMicroCcd": 25_100_001, "maxPriceMicroCcd": 47_600_002,
                     "maxMinutes": 85, "latestDeadline": due, "expectedProposalRevision": 1,
                     "expectedPolicyRevision": 0}
     call("PUT", policy, observer, policy_input, expected=404)
-    call("PUT", policy, client, policy_input, expected=403)
+    buyer_policy = {**policy_input, "minPriceMicroCcd": 17_500_000, "maxPriceMicroCcd": 55_000_000}
+    call("PUT", policy, client, buyer_policy)
     call("PUT", policy, specialist, policy_input)
     call("PUT", policy, specialist, policy_input, expected=409)
     assert revisions(specialist)["expectedPolicyRevision"] == 1
@@ -127,6 +140,13 @@ def check_agent_negotiation(api_url):
         result = call("POST", intents, specialist, {**quote, **active, **changed})
         verify_outcome(result, "draft", "outsidePolicy")
     assert call("GET", proposal, client) == opened
+    review_path = agent+"/reviews/"+result["reviewId"]+"/resolve"
+    resume = {"expectedProposalRevision":1, "resolution":"resume",
+              "nextIntent":{**active,"kind":"requestOwnerReview","reason":"clarifyDeadline"}}
+    resume_key = uuid4().hex
+    scheduled = call("POST",review_path,specialist,resume,key=resume_key)
+    assert scheduled["jobId"] and call("POST",review_path,specialist,resume,key=resume_key)==scheduled
+    assert all(r["id"] != result["reviewId"] for r in context(specialist)["ownerReviews"])
 
     # Concurrent retries publish one shared quote with unchanged scope, terms and qualification.
     key = uuid4().hex
@@ -194,12 +214,17 @@ def check_agent_negotiation(api_url):
     assert call("GET", proposal, client) == quoted
 
     call("GET", intents, observer, expected=404)
-    assert call("GET", intents, client)["items"] == []
+    assert all(r["outcome"] == "ownerReview" for r in call("GET", intents, client)["items"])
     review = call("POST", intents, client, {**revisions(client), "kind": "requestOwnerReview"})
     verify_outcome(review, "ownerReview", "requestedByOwnerAgent")
     private_history = call("GET", intents, client)["items"]
-    assert len(private_history) == 1 and private_history[0]["reason"] == "requestedByOwnerAgent"
-    assert all(entry["reason"] != "requestedByOwnerAgent" for entry in call("GET", intents, specialist)["items"])
+    assert any(r.get("reviewId") == review["reviewId"] for r in private_history)
+    assert all(r.get("reviewId") != review["reviewId"] for r in call("GET", intents, specialist)["items"])
+    resolve = agent + "/reviews/" + review["reviewId"] + "/resolve"
+    resolution = {"expectedProposalRevision": quoted["revision"], "resolution": "end"}
+    call("POST", resolve, specialist, resolution, expected=404)
+    call("POST", resolve, client, resolution)
+    assert all(r["id"] != review["reviewId"] for r in context(client)["ownerReviews"])
     assert call("GET", proposal, specialist) == quoted
     decision = {"expectedRevision": quoted["revision"], "decision": "agree"}
     first = call("POST", proposal + "/decision", client, decision)
@@ -214,6 +239,49 @@ def check_agent_negotiation(api_url):
     assert context(client)["private"]["remainingBudgetMicroCcd"] == available - quote["priceMicroCcd"]
     call("POST", intents, specialist, {**quote, **revisions(specialist)}, expected=409)
     assert call("GET", proposal, specialist) == closed
+
+
+    # Both first-party agents share only typed questions and numeric terms.
+    fresh_brief = call("POST", "/briefs", client, brief_input)
+    opened = call("POST", "/proposals", client, {**invite, "briefId": fresh_brief["id"]})
+    proposal = "/proposals/" + opened["id"]
+    agent = proposal + "/agent"
+    intents = agent + "/intents"
+    for owner, limits in ((client, buyer_policy), (specialist, policy_input)):
+        call("PUT", agent + "/policy", owner, limits)
+        call("PUT", agent + "/mandate", owner, {**revisions(owner), "expiresAt": grant["expiresAt"],
+             "allowProposeQuote": True, "allowClarification": owner == client})
+    ask = {"kind": "askClarification", "topic": "acceptanceCriteria"}
+    question = call("POST", intents, client, {**ask, **revisions(client)})
+    verify_outcome(question, "questionShared", "withinMandate")
+    qid = question["clarificationId"]
+    assert context(specialist)["shared"]["clarifications"][0]["id"] == qid
+    answer = {"kind": "answerClarification", "clarificationId": qid, "answer": "confirmed"}
+    call("POST", intents, client, {**answer, **revisions(client)}, expected=409)
+    verify_outcome(call("POST", intents, specialist, {**answer, **revisions(specialist)}), "draft", "clarificationMandateRequired")
+    call("PUT", agent + "/mandate", specialist, {**revisions(specialist), "expiresAt": grant["expiresAt"],
+         "allowProposeQuote": True, "allowClarification": True})
+    verify_outcome(call("POST", intents, specialist, {**answer, **revisions(specialist)}), "answerShared", "withinMandate")
+    assert context(client)["shared"]["clarifications"][0]["answer"] == "confirmed"
+    draft = {**quote, "kind": "proposeCounteroffer", **revisions(client)}
+    call("POST", intents, client, draft, expected=422)
+    verify_outcome(call("POST", intents, specialist, {**quote, **revisions(specialist)}), "quotePublished", "withinMandate")
+    counter = {**quote, "kind": "proposeCounteroffer", **revisions(client)}
+    verify_outcome(call("POST", intents, client, {**counter, "priceMicroCcd": buyer_policy["maxPriceMicroCcd"] + 1}), "draft", "outsidePolicy")
+    request = call("POST", intents, client, {**revisions(client), "kind": "requestOwnerReview", "reason": "reviewTerms",
+                    "terms": {k:quote[k] for k in ("minutes","priceMicroCcd","deadline")}})
+    resolve = agent + "/reviews/" + request["reviewId"] + "/resolve"
+    resolve_input = {"expectedProposalRevision":revisions(client)["expectedProposalRevision"], "resolution":"resume",
+                     "nextIntent":counter}
+    call("POST", resolve, client, {**resolve_input, "nextIntent":{**counter,"expectedPolicyRevision":0}}, expected=409)
+    resolution_key = uuid4().hex
+    job = call("POST", resolve, client, resolve_input, key=resolution_key)
+    assert job["jobId"] and call("POST", resolve, client, resolve_input, key=resolution_key) == job
+    # The worker can run the scheduled action concurrently in the full-stack suite.
+    if context(client)["revision"] == counter["expectedProposalRevision"]:
+        call("POST", intents, client, counter, expected=(200, 409))
+    latest = call("GET",proposal,client)["versions"][-1]
+    assert latest["proposedBy"] == "clientAgent" and not latest["clientApproved"] and not latest["specialistApproved"]
 
 
 if __name__ == "__main__":

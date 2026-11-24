@@ -13,26 +13,19 @@ import {
   MoneyInput,
   today,
 } from './ui';
+import { AgentDialogue } from './AgentDialogue';
+import type { AgentContext } from './AgentDialogue';
+import { AgentQueue } from './AgentQueue';
 import './AgentNegotiation.css';
 
-interface Settings {
-  policyRevision: number;
-  mandateRevision: number;
-  minPriceMicroCcd: number | null;
-  maxPriceMicroCcd: number | null;
-  maxMinutes: number | null;
-  latestDeadline: string | null;
-  canProposeQuote: boolean;
-  expiresAt: string | null;
-}
-interface AgentContext {
-  role: 'client' | 'specialist';
-  status: Proposal['status'];
-  revision: number;
-  settings: Settings;
-}
+type Settings = AgentContext['settings'];
 interface Receipt {
-  outcome: 'quotePublished' | 'draft' | 'ownerReview';
+  outcome:
+    | 'quotePublished'
+    | 'draft'
+    | 'ownerReview'
+    | 'questionShared'
+    | 'answerShared';
   reason: string;
   terms: { priceMicroCcd: number; minutes: number; deadline: string } | null;
   quoteRevision: number | null;
@@ -43,9 +36,15 @@ const outcomes = {
   quotePublished: 'Quote published',
   draft: 'Private draft',
   ownerReview: 'Review requested',
+  questionShared: 'Question shared',
+  answerShared: 'Answer shared',
 };
 const reasons: Record<string, string> = {
   withinMandate: 'Within your limits and permission.',
+  clarificationMandateRequired:
+    'Permission is required to share clarifications.',
+  bookingInfeasible: 'These terms cannot currently be booked.',
+  bookingUnverified: 'The booking requirements could not be verified.',
   quoteMandateRequired: 'Your permission is required to publish this quote.',
   outsidePolicy: 'These terms exceed your saved limits.',
   requestedByOwnerAgent: 'Your agent requested a decision.',
@@ -103,7 +102,7 @@ function Activity({ path, actor }: { path: string; actor: Actor }) {
   );
 }
 
-function SpecialistControls({
+function OwnerControls({
   ctx,
   path,
   actor,
@@ -121,10 +120,12 @@ function SpecialistControls({
   const [error, setError] = useState('');
   const [editedLimits, setEditedLimits] = useState(false);
   const [expiry, setExpiry] = useState('');
+  const [allowTerms, setAllowTerms] = useState(true);
+  const [allowClarify, setAllowClarify] = useState(false);
   const [now, setNow] = useState(Date.now);
   const until = Date.parse(s.expiresAt ?? '');
   const selected = Date.parse(expiry);
-  const active = s.canProposeQuote && until > now;
+  const active = (s.canProposeQuote || s.canClarify) && until > now;
   const open = ctx.status === 'invited' || ctx.status === 'quoted';
   const canEnable =
     !editedLimits &&
@@ -183,7 +184,8 @@ function SpecialistControls({
         expectedProposalRevision: ctx.revision,
         expectedPolicyRevision: s.policyRevision,
         expectedMandateRevision: s.mandateRevision,
-        allowProposeQuote: allow,
+        allowProposeQuote: allow && allowTerms,
+        allowClarification: allow && allowClarify,
         expiresAt: allow ? new Date(selected).toISOString() : null,
       },
       'PUT',
@@ -256,11 +258,19 @@ function SpecialistControls({
         <p>
           Your agent may propose a price, effort and deadline within your saved
           limits. Changes to the shared scope or acceptance criteria require
-          fresh permission. You and the client keep the final decision.
+          fresh permission. Both owners approve the final terms.
         </p>
         {active ? (
           <>
             <p>Enabled until {timestamp(s.expiresAt!)}.</p>
+            <p className="muted">
+              {[
+                s.canProposeQuote && 'Numeric terms',
+                s.canClarify && 'Clarification questions and replies',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
             <div className="form-actions">
               <button
                 className="button secondary"
@@ -287,6 +297,22 @@ function SpecialistControls({
                   void mandate(true);
                 }}
               >
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={allowTerms}
+                    onChange={(e) => setAllowTerms(e.target.checked)}
+                  />{' '}
+                  Propose numeric terms
+                </label>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={allowClarify}
+                    onChange={(e) => setAllowClarify(e.target.checked)}
+                  />{' '}
+                  Share clarification questions and replies
+                </label>
                 <Field label="Permission expires (your local time)">
                   <input
                     required
@@ -299,7 +325,10 @@ function SpecialistControls({
                   <button
                     className="button secondary"
                     disabled={
-                      change.busy || change.conflict || !(selected > Date.now())
+                      change.busy ||
+                      change.conflict ||
+                      (!allowTerms && !allowClarify) ||
+                      !(selected > Date.now())
                     }
                   >
                     Enable quote permission
@@ -350,15 +379,22 @@ function PrivateWorkspace({
           The proposal has changed. Review the latest terms.
         </ErrorBox>
       ) : (
-        context.data.role === 'specialist' && (
-          <SpecialistControls
+        <>
+          <OwnerControls
             ctx={context.data}
             actor={actor}
             path={path}
             updated={updated}
             refresh={context.reload}
           />
-        )
+          <AgentDialogue
+            actor={actor}
+            path={path}
+            ctx={context.data}
+            refresh={context.reload}
+          />
+          <AgentQueue actor={actor} proposalId={proposal.id} />
+        </>
       )}
       <Activity path={path} actor={actor} />
     </div>
@@ -379,7 +415,7 @@ export function AgentNegotiation(props: {
       <summary>
         {props.proposal.specialistId === props.actor.id
           ? 'Private agent settings and activity'
-          : 'Private agent activity'}
+          : 'Private buyer agent settings and activity'}
       </summary>
       {open && <PrivateWorkspace {...props} />}
     </details>

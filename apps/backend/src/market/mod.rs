@@ -1,5 +1,7 @@
 pub(crate) mod agent_context;
+mod agent_dialogue;
 pub(crate) mod agent_intents;
+pub(crate) mod agent_jobs;
 mod agent_settings;
 mod avatar;
 mod briefs;
@@ -52,11 +54,19 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
             get(proposals::list).post(proposals::invite),
         )
         .route("/api/proposals/:id", get(proposals::get))
+        .route(
+            "/api/proposals/:id/agent/reviews/:review/resolve",
+            post(agent_dialogue::resolve),
+        )
         .route("/api/proposals/:id/quote", post(proposals::quote))
         .route("/api/proposals/:id/decision", post(proposals::decide))
         .route(
             "/api/proposals/:id/agent/context",
             get(agent_context::context),
+        )
+        .route(
+            "/api/proposals/:id/agent/jobs",
+            get(agent_jobs::history).post(agent_jobs::enqueue),
         )
         .route(
             "/api/proposals/:id/agent/policy",

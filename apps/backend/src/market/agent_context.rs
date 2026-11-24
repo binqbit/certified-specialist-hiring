@@ -38,22 +38,35 @@ async fn build(db: &mut PgConnection, proposal_id: &str, owner_id: &str) -> Resu
             'role', CASE WHEN p.client_id = $1 THEN 'client' ELSE 'specialist' END,
             'shared', jsonb_build_object(
                 'brief', jsonb_build_object(
-                    'id', p.brief_id, 'revision', p.brief_revision, 'title', p.title,
+                    'id', p.brief_id, 'revision', p.brief_revision, 'clientId', p.client_id,
+                    'evidence', coalesce((SELECT requirements->'sharedEvidence' FROM public.market_brief_requirements WHERE brief_id=p.brief_id AND revision=p.brief_revision),'[]'::jsonb), 'title', p.title,
                     'description', p.description, 'criteria', p.criteria, 'deadline', p.deadline),
                 'offer', jsonb_build_object(
-                    'id', p.offer_id, 'revision', p.offer_revision,
+                    'id', p.offer_id, 'revision', p.offer_revision, 'specialistId', p.specialist_id,
+                    'evidence', coalesce(ot.evidence,'[]'::jsonb), 'deadlineRates',coalesce(ot.deadline_rates,'[]'::jsonb),
+                    'specialty',ot.specialty, 'hourlyRateMicroCcd',ot.hourly_rate_micro_ccd,
                     'title', p.offer_title, 'specialistName', p.specialist_name),
                 'qualifications', jsonb_build_object(
                     'source', 'specialistDeclaration', 'holderProof', 'notEvaluated',
                     'listed', p.qualifications, 'required', p.required_qualification),
-                'quotes', p.versions),
+                'quotes', p.versions,
+                'clarifications', coalesce((SELECT jsonb_agg(jsonb_build_object(
+                    'id', c.id,'proposalRevision', c.proposal_revision,'askedBy',c.asked_by,'topic',c.topic,
+                    'answer',c.answer,'answeredBy',c.answered_by,'askedAt',c.asked_at) ORDER BY c.asked_at,c.id)
+                    FROM public.agent_clarifications c WHERE c.proposal_id=p.id),'[]'::jsonb)),
+            'ownerReviews', coalesce((SELECT jsonb_agg(jsonb_build_object(
+                'id',r.id,'proposalRevision',r.proposal_revision,'reason',r.reason,'terms',r.terms) ORDER BY r.id)
+                FROM public.agent_owner_reviews r WHERE r.proposal_id=p.id AND r.owner_id=$1
+                   AND r.resolution IS NULL),'[]'::jsonb),
             'private', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object(
-                'briefRevision', b.revision, 'budgetMicroCcd', b.budget_micro_ccd,
+                'briefRevision', b.revision, 'matching',coalesce(r.requirements,'{}'::jsonb), 'budgetMicroCcd', b.budget_micro_ccd,
                 'targetBudgetMicroCcd', b.target_budget_micro_ccd,
                 'remainingBudgetMicroCcd', greatest(b.budget_micro_ccd - coalesce(spent.cost, 0), 0)::bigint)
                 END)
          FROM proposal p
          LEFT JOIN public.market_briefs b ON b.id = p.brief_id AND b.owner_id = $1 AND p.client_id = $1
+         LEFT JOIN public.market_brief_requirements r ON (r.brief_id,r.revision)=(b.id,b.revision)
+         LEFT JOIN public.market_offer_terms ot ON (ot.offer_id,ot.revision)=(p.offer_id,p.offer_revision)
          LEFT JOIN public.market_agreed_costs spent ON spent.brief_id = b.id"
     );
     sqlx::query_scalar(query)
