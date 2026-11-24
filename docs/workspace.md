@@ -28,7 +28,7 @@ The same photo appears beside the specialist’s name across their public offers
 
 ## Private negotiation settings
 
-Open a proposal in **My workspace → Proposals**. Under **Private agent settings and activity**, each owner can set their private limits and grant time-limited permission for clarifications and numeric offers. A counteroffer or delegated quote needs both owners’ approval on that revision. An owner can end their private review or resume it with a specific next action. Each participant sees their own drafts and review requests. Both can read a published quote through the proposal’s usual history. [Internal negotiation agents](agent-integration.md)
+Open a proposal in **My workspace → Proposals**. Under **Private agent settings and activity**, each owner can set their private limits and grant time-limited permission for clarifications and numeric offers. A counteroffer or delegated quote needs both owners’ approval on that revision. With an AI-enabled worker, each owner can start or stop model turns under those permissions and read the rationale in their private activity. An owner can end their private review or resume it with a specific next action. Each participant sees their own drafts and review requests. Both can read a published quote through the proposal’s usual history. [Internal negotiation agents](agent-integration.md)
 
 ## Wallet sign-in and booking
 
@@ -68,10 +68,12 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | `/offers`, `/offers/mine`, `/offers/{id}` | Browse published services, inspect private drafts as the owner, create and revise listings. |
 | `/qualifications/recommendations`, `/chain/specialists/{account}/qualifications` | Read the advisory catalogue or inspect the specialist’s portfolio at a pinned finalized block. |
 | `/briefs`, `/briefs/{id}` | Create, list, read and edit the owner’s private briefs and budgets. |
+| `/agent/brief-draft` | Request an AI suggestion for the signed-in account or read the current result. The owner reviews and saves the brief separately. |
+| `/briefs/{id}/matches/analysis` | Request a private comparison of the most relevant offers across the catalogue or read the report and its evidence. |
 | `/briefs/{id}/matches` | Check up to eight published offers per page against the owner’s remaining budget, specialty, accepted and preferred policies, effort and deadline. Pass the returned `next` as `after` for the next page. The requested date, alternatives and registry evidence share a finalized block. Missing evidence is reported explicitly. |
 | `/proposals/{id}/eligibility` | Check the selected qualification, current booking settings and calendar for the latest shared terms. Only the two participants can read this result. The specialist proves possession when confirming. |
 | `/proposals`, `/proposals/{id}`, `/proposals/{id}/quote`, `/proposals/{id}/decision` | Invite a specialist, view a shared snapshot and quote revisions, agree or decline. |
-| `/proposals/{id}/agent/{context,policy,mandate,intents}` | Read the participant’s negotiation context, manage owner permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#endpoints) |
+| `/proposals/{id}/agent/{context,policy,mandate,intents,model}` | Read the participant’s negotiation context, manage owner permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#endpoints) |
 | `/proposals/{id}/agent/jobs`, `/proposals/{id}/agent/reviews/{review}/resolve` | Queue an owner-scoped action, inspect its outcome or resolve a pending private review. |
 | `/specialist/setup`, `/specialist/setup/offer`, `/specialist/setup/availability` | Read the signed-in specialist’s setup and prepare their own wallet updates. |
 | `/proposals/{id}/booking`, `/proposals/{id}/booking/prepare` | Read the current booking or prepare the buyer’s reviewed funding call. |
