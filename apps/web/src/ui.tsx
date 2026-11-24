@@ -173,6 +173,7 @@ export const statusLabel: Record<Proposal['status'], string> = {
   invited: 'Brief shared',
   quoted: 'Quote ready',
   agreed: 'Terms agreed',
+  legacyReview: 'Specialist approval needed',
   declined: 'Closed',
 };
 export function Status({ value }: { value: Proposal['status'] }) {

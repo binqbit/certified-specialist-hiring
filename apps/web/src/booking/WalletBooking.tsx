@@ -366,7 +366,7 @@ export default function WalletBooking({
           )}
         </div>
       ) : !r ? (
-        client ? (
+        p.status === 'legacyReview' ? <p>New funding requires both owners’ approval.</p> : client ? (
           <>
             {' '}
             {plan && (

@@ -1,6 +1,6 @@
 use super::agent_settings;
 use super::mutation::Mutation;
-use super::proposals::{self, Quote};
+use super::proposals::{self, Author, Quote};
 use super::*;
 use axum::extract::{Path, State};
 use chrono::{DateTime, Utc};
@@ -118,7 +118,10 @@ pub(crate) async fn evaluate(
                     {
                         ("draft", "outsidePolicy", None)
                     }
-                    Some(expiry) => match quote.publish(&mut change.tx, id, Some(expiry)).await? {
+                    Some(expiry) => match quote
+                        .publish(&mut change.tx, id, Author::SpecialistAgent, Some(expiry))
+                        .await?
+                    {
                         Some(revision) => ("quotePublished", "withinMandate", Some(revision)),
                         None => ("draft", "quoteMandateRequired", None),
                     },

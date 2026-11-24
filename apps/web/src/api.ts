@@ -42,6 +42,9 @@ export interface Brief {
   revision: number;
 }
 export interface Terms {
+  proposedBy: 'specialist' | 'specialistAgent' | 'clientAgent';
+  clientApproved: boolean;
+  specialistApproved: boolean;
   revision: number;
   scope: string;
   criteria: string;
@@ -65,7 +68,7 @@ export interface Proposal {
   deadline: string;
   qualifications: Qualification[];
   requiredQualification: Qualification | null;
-  status: 'invited' | 'quoted' | 'agreed' | 'declined';
+  status: 'invited' | 'quoted' | 'agreed' | 'declined' | 'legacyReview';
   revision: number;
   versions: Terms[];
 }

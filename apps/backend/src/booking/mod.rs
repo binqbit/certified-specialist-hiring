@@ -224,6 +224,9 @@ async fn read_live(w: &Workspace, id: &str, p: &Value) -> ApiResult<Value> {
             return Ok(result);
         }
     }
+    if p["status"] == "legacyReview" {
+        return Ok(result);
+    }
     if std::env::var_os("CSH_VERIFIER_URL").is_none() {
         return Err(bad(
             "Configure the Web3 ID verifier before funding a new request.",
@@ -264,6 +267,11 @@ async fn prepare(
         return Err(AccessError::Booking(Error(
             StatusCode::FORBIDDEN,
             "Only the testnet client can prepare funding.".into(),
+        )));
+    }
+    if p["status"] != "agreed" {
+        return Err(AccessError::Booking(bad(
+            "Both owners must approve the exact quote before preparing funding.",
         )));
     }
     prepare_live(&w, &id, &p, selection)

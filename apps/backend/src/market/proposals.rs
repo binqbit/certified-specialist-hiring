@@ -43,7 +43,7 @@ async fn find(db: &mut PgConnection, id: &str, actor: &str) -> Result<Proposal> 
 pub(crate) async fn agreed(pool: &PgPool, id: &str, actor: &Actor) -> Result<Value> {
     let mut db = pool.acquire().await?;
     let item = find(&mut db, id, &actor.id).await?;
-    if item.status != "agreed" {
+    if !matches!(item.status.as_str(), "agreed" | "legacyReview") {
         return Err(error(
             StatusCode::CONFLICT,
             "Agree to a quote before booking.",
@@ -160,6 +160,21 @@ pub(super) struct Quote {
     deadline: String,
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Author {
+    Specialist,
+    SpecialistAgent,
+}
+
+impl Author {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Specialist => "specialist",
+            Self::SpecialistAgent => "specialistAgent",
+        }
+    }
+}
+
 impl Quote {
     // Called after locking this proposal. A delegated numeric quote can change
     // the price, effort and date, but must preserve the exact shared work.
@@ -206,6 +221,7 @@ impl Quote {
         self,
         db: &mut PgConnection,
         id: &str,
+        author: Author,
         expires_at: Option<DateTime<Utc>>,
     ) -> Result<Option<i32>> {
         let next = sqlx::query_scalar::<_, i32>(
@@ -219,8 +235,8 @@ impl Quote {
         .await?;
         let Some(next) = next else { return Ok(None) };
         sqlx::query(
-            "INSERT INTO public.market_quotes(proposal_id,revision,scope,criteria,price_micro_ccd,minutes,deadline)
-             VALUES($1,$2,$3,$4,$5,$6,$7::text::date)",
+            "INSERT INTO public.market_quotes(proposal_id,revision,scope,criteria,price_micro_ccd,minutes,deadline,proposed_by)
+             VALUES($1,$2,$3,$4,$5,$6,$7::text::date,$8)",
         )
         .bind(id)
         .bind(next)
@@ -229,8 +245,12 @@ impl Quote {
         .bind(self.price_micro_ccd)
         .bind(self.minutes)
         .bind(self.deadline)
-        .execute(db)
+        .bind(author.name())
+        .execute(&mut *db)
         .await?;
+        if matches!(author, Author::Specialist) {
+            approve(db, id, next, "specialist").await?;
+        }
         Ok(Some(next))
     }
 }
@@ -258,7 +278,7 @@ pub(super) struct Current {
     revision: i32,
 }
 
-pub(super) async fn lock(
+async fn lock_version(
     db: &mut PgConnection,
     id: &str,
     participant: &Actor,
@@ -273,7 +293,20 @@ pub(super) async fn lock(
     .fetch_optional(db)
     .await?
     .ok_or_else(missing)?;
-    if item.revision != expected || !matches!(item.status.as_str(), "invited" | "quoted") {
+    if item.revision != expected {
+        return Err(conflict());
+    }
+    Ok(item)
+}
+
+pub(super) async fn lock(
+    db: &mut PgConnection,
+    id: &str,
+    participant: &Actor,
+    expected: i32,
+) -> Result<Current> {
+    let item = lock_version(db, id, participant, expected).await?;
+    if !matches!(item.status.as_str(), "invited" | "quoted") {
         return Err(conflict());
     }
     Ok(item)
@@ -297,11 +330,67 @@ pub(super) async fn quote(
     }
     input.validate()?;
     input
-        .publish(&mut change.tx, &id, None)
+        .publish(&mut change.tx, &id, Author::Specialist, None)
         .await?
         .ok_or_else(conflict)?;
     let item = find(&mut change.tx, &id, &participant.id).await?;
     change.finish(json!(item)).await
+}
+
+async fn approve(db: &mut PgConnection, id: &str, revision: i32, party: &str) -> Result<bool> {
+    Ok(sqlx::query(
+        "INSERT INTO public.market_quote_approvals(proposal_id,quote_revision,party)
+         VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(revision)
+    .bind(party)
+    .execute(db)
+    .await?
+    .rows_affected()
+        == 1)
+}
+
+// Sibling agreements and edits to the private budget follow this same brief lock.
+// A specialist who confirms last sees only that the client must review the terms.
+async fn validate_budget(
+    db: &mut PgConnection,
+    id: &str,
+    current: &Current,
+    revision: i32,
+    client: bool,
+) -> Result<()> {
+    let ceiling: i64 = sqlx::query_scalar(
+        "SELECT budget_micro_ccd FROM public.market_briefs WHERE id=$1 FOR UPDATE",
+    )
+    .bind(&current.brief_id)
+    .fetch_one(&mut *db)
+    .await?;
+    let (due, affordable): (String, bool) = sqlx::query_as(
+        "SELECT to_char(q.deadline,'YYYY-MM-DD'),
+            q.price_micro_ccd + coalesce(spent.cost, 0)
+              - CASE WHEN p.status='legacyReview' AND EXISTS (
+                    SELECT FROM public.booking_keys k WHERE k.proposal_id=p.id)
+                THEN q.price_micro_ccd ELSE 0 END <= $3::bigint
+         FROM public.market_quotes q
+         JOIN public.market_proposals p ON p.id=q.proposal_id
+         LEFT JOIN public.market_agreed_costs spent ON spent.brief_id=p.brief_id
+         WHERE q.proposal_id=$1 AND q.revision=$2",
+    )
+    .bind(id)
+    .bind(revision)
+    .bind(ceiling)
+    .fetch_one(db)
+    .await?;
+    current_deadline(&due)?;
+    if !affordable {
+        return Err(invalid(if client {
+            "This quote exceeds the remaining private budget. Review your brief before agreeing."
+        } else {
+            "The client must review this proposal before it can be agreed."
+        }));
+    }
+    Ok(())
 }
 
 pub(super) async fn decide(
@@ -322,49 +411,60 @@ pub(super) async fn decide(
     if let Some(v) = change.previous {
         return Ok(Json(v));
     }
-    let current = lock(&mut change.tx, &id, &participant, input.expected_revision).await?;
-    let next = match input.decision {
+    let current = lock_version(&mut change.tx, &id, &participant, input.expected_revision).await?;
+    let legacy = current.status == "legacyReview";
+    if !legacy && !matches!(current.status.as_str(), "invited" | "quoted") {
+        return Err(conflict());
+    }
+    match input.decision {
         DecisionKind::Agree => {
-            if participant.id != current.client_id {
-                return Err(forbidden());
-            }
-            if current.status != "quoted" {
+            if current.status == "invited" {
                 return Err(conflict());
             }
-            // Serialize all agreements and private-ceiling edits for one brief, including
-            // agreements with different specialists. Read the accumulated cost after taking the lock.
-            let ceiling: i64 = sqlx::query_scalar(
-                "SELECT budget_micro_ccd FROM public.market_briefs WHERE id=$1 AND owner_id=$2 FOR UPDATE",
+            let client = participant.id == current.client_id;
+            let quote_revision = current.revision - i32::from(legacy);
+            if !approve(
+                &mut change.tx,
+                &id,
+                quote_revision,
+                if client { "client" } else { "specialist" },
             )
-            .bind(&current.brief_id)
-            .bind(&participant.id)
-            .fetch_one(&mut *change.tx)
-            .await?;
-            let (due, affordable): (String, bool) = sqlx::query_as(
-                "SELECT to_char(q.deadline,'YYYY-MM-DD'),
-                        q.price_micro_ccd + coalesce(spent.cost, 0) <= $3::bigint
-                 FROM public.market_quotes q LEFT JOIN public.market_agreed_costs spent ON spent.brief_id=$4
-                 WHERE q.proposal_id=$1 AND q.revision=$2",
+            .await?
+            {
+                return Err(if client { conflict() } else { forbidden() });
+            }
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM public.market_quote_approvals WHERE proposal_id=$1 AND quote_revision=$2",
+            ).bind(&id).bind(quote_revision).fetch_one(&mut *change.tx).await?;
+            if client || count == 2 {
+                validate_budget(&mut change.tx, &id, &current, quote_revision, client).await?;
+            }
+            if count == 2 {
+                sqlx::query(
+                    "UPDATE public.market_proposals SET status='agreed',revision=$2 WHERE id=$1",
+                )
+                .bind(&id)
+                .bind(quote_revision + 1)
+                .execute(&mut *change.tx)
+                .await?;
+            }
+        }
+        DecisionKind::Decline => {
+            let written = sqlx::query(
+                "UPDATE public.market_proposals SET status='declined',revision=revision+1
+                 WHERE id=$1 AND (status<>'legacyReview' OR NOT EXISTS (
+                     SELECT FROM public.booking_keys WHERE proposal_id=$1))",
             )
             .bind(&id)
-            .bind(current.revision)
-            .bind(ceiling)
-            .bind(&current.brief_id)
-            .fetch_one(&mut *change.tx)
+            .execute(&mut *change.tx)
             .await?;
-            current_deadline(&due)?;
-            if !affordable {
-                return Err(invalid("This quote exceeds the remaining private budget. Review your brief before agreeing."));
+            if written.rows_affected() == 0 {
+                return Err(invalid(
+                    "A wallet funding request was already prepared for this historical agreement.",
+                ));
             }
-            "agreed"
         }
-        DecisionKind::Decline => "declined",
-    };
-    sqlx::query("UPDATE public.market_proposals SET status=$2,revision=revision+1 WHERE id=$1")
-        .bind(&id)
-        .bind(next)
-        .execute(&mut *change.tx)
-        .await?;
+    }
     let item = find(&mut change.tx, &id, &participant.id).await?;
     change.finish(json!(item)).await
 }

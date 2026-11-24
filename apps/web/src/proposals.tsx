@@ -234,6 +234,8 @@ function Review({
   const latest = p.versions.at(-1);
   const client = p.clientId === actor.id;
   const open = p.status === 'quoted' || p.status === 'invited';
+  const legacy = p.status === 'legacyReview';
+  const mineApproved = client ? latest?.clientApproved : latest?.specialistApproved;
   const action = client
     ? latest
       ? 'Review the latest terms and decide whether to agree.'
@@ -287,6 +289,12 @@ function Review({
                 <span className="quiet">Revision {latest.revision}</span>
               </div>
               <TermsBody terms={latest} />
+              {latest.proposedBy !== 'specialist' && (
+                <p className="muted">
+                  Proposed by the {latest.proposedBy === 'clientAgent' ? 'client’s' : 'specialist’s'} agent.
+                  {' '}Client approval {latest.clientApproved ? 'received' : 'pending'} · Specialist approval {latest.specialistApproved ? 'received' : 'pending'}.
+                </p>
+              )}
             </section>
           ) : (
             sharedBrief
@@ -299,8 +307,10 @@ function Review({
               </button>
             </div>
             <p>
-              {open
-                ? action
+              {legacy
+                ? 'This earlier agent quote still needs the specialist’s approval.'
+                : open
+                ? (p.status === 'quoted' && mineApproved ? 'Waiting for the other party to approve this version.' : action)
                 : p.status === 'agreed'
                   ? 'Both parties have agreed to the latest quoted terms.'
                   : 'This proposal is closed.'}
@@ -311,13 +321,18 @@ function Review({
                   {latest ? 'Revise quote' : 'Prepare quote'}
                 </GoLink>
               )}
-              {client && p.status === 'quoted' && latest && (
+              {client && !mineApproved && p.status === 'quoted' && latest && (
                 <BudgetDecision
                   actor={actor}
                   p={p}
                   terms={latest}
                   onAgree={() => setConfirm('agree')}
                 />
+              )}
+              {!client && !mineApproved && latest && (p.status === 'quoted' || legacy) && (
+                <button className="button primary" onClick={() => setConfirm('agree')}>
+                  Agree to terms
+                </button>
               )}
               {open && (
                 <button
@@ -337,7 +352,7 @@ function Review({
             </div>
           </aside>
         </div>
-        {p.status === 'agreed' && (
+        {(p.status === 'agreed' || legacy) && (
           <Suspense fallback={<Loading />}>
             <BookingHandoff proposal={p} actor={actor} />
           </Suspense>
@@ -417,6 +432,12 @@ function Review({
                 {ccd(latest.priceMicroCcd)} CCD. No payment will be taken.
               </p>
               <TermsBody terms={latest} />
+              {latest.proposedBy !== 'specialist' && (
+                <p className="muted">
+                  Proposed by the {latest.proposedBy === 'clientAgent' ? 'client’s' : 'specialist’s'} agent.
+                  {' '}Client approval {latest.clientApproved ? 'received' : 'pending'} · Specialist approval {latest.specialistApproved ? 'received' : 'pending'}.
+                </p>
+              )}
             </>
           ) : (
             <p>

@@ -101,7 +101,9 @@ def check_market(api_url):
     call("POST", proposal_url + "/decision", specialist, decision, expect=403)
     call("POST", proposal_url + "/decision", client, {**decision, "expectedRevision": 2}, expect=409)
     agreed = call("POST", proposal_url + "/decision", client, decision)
-    assert agreed["status"] == "agreed" and agreed["versions"] == revised["versions"]
+    assert agreed["status"] == "agreed"
+    assert revised["versions"][-1]["specialistApproved"] and not revised["versions"][-1]["clientApproved"]
+    assert agreed["versions"] == [*revised["versions"][:-1], {**revised["versions"][-1], "clientApproved": True}]
     assert call("GET", proposal_url, specialist) == call("GET", proposal_url, client) == agreed
     call("POST", proposal_url + "/quote", specialist, {**quote, "expectedRevision": 4}, expect=409)
 

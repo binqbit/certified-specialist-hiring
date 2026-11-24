@@ -201,7 +201,17 @@ def check_agent_negotiation(api_url):
     assert len(private_history) == 1 and private_history[0]["reason"] == "requestedByOwnerAgent"
     assert all(entry["reason"] != "requestedByOwnerAgent" for entry in call("GET", intents, specialist)["items"])
     assert call("GET", proposal, specialist) == quoted
-    closed = call("POST", proposal + "/decision", client, {"expectedRevision": quoted["revision"], "decision": "agree"})
+    decision = {"expectedRevision": quoted["revision"], "decision": "agree"}
+    first = call("POST", proposal + "/decision", client, decision)
+    assert first["status"] == "quoted" and first["revision"] == quoted["revision"]
+    assert first["versions"][-1]["clientApproved"] and not first["versions"][-1]["specialistApproved"]
+    assert first["versions"][-1]["proposedBy"] == "specialistAgent"
+    available = brief_input["budgetMicroCcd"] - sibling_quote["priceMicroCcd"]
+    assert context(client)["private"]["remainingBudgetMicroCcd"] == available
+    call("GET", proposal + "/booking", client, expected=409)
+    closed = call("POST", proposal + "/decision", specialist, decision)
+    assert closed["status"] == "agreed" and closed["versions"][-1]["specialistApproved"]
+    assert context(client)["private"]["remainingBudgetMicroCcd"] == available - quote["priceMicroCcd"]
     call("POST", intents, specialist, {**quote, **revisions(specialist)}, expected=409)
     assert call("GET", proposal, specialist) == closed
 
