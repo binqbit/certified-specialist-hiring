@@ -13,6 +13,7 @@ export type MaterialKind =
   | 'report'
   | 'settlement';
 export interface Material {
+  uploader: string;
   digest: string;
   kind: MaterialKind;
   bytes: number;

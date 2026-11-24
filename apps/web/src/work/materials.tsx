@@ -95,8 +95,16 @@ export function Materials({
       <h2>Private materials</h2>
       <ul className="agent-receipts">
         {items.map((m) => (
-          <li key={m.kind + m.agreement + m.digest}>
+          <li key={[m.agreement, m.kind, m.digest, m.uploader].join('/')}>
             <strong>{m.kind}</strong> · {m.bytes.toLocaleString()} bytes
+            {m.uploader && (
+              <p className="policy-id">
+                Uploaded by{' '}
+                {m.uploader === actor.id
+                  ? 'you'
+                  : m.uploader.replace(/^wallet:testnet:/, '')}
+              </p>
+            )}
             <p className="policy-id">{m.digest}</p>
             <button
               className="text-link"

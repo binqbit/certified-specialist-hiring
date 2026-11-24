@@ -82,7 +82,7 @@ pub(super) async fn read(
     if let (Value::Object(fields), Value::Object(details)) = (&mut result, execution) {
         fields.extend(details);
     }
-    result["materials"]=json!(files.iter().map(|f|json!({"digest":f.digest,"kind":f.kind,"bytes":f.bytes,"agreement":f.agreement,"createdAt":f.created_at})).collect::<Vec<_>>());
+    result["materials"]=json!(files.iter().map(|f|json!({"digest":f.digest,"kind":f.kind,"bytes":f.bytes,"agreement":f.agreement,"uploader":f.uploader,"createdAt":f.created_at})).collect::<Vec<_>>());
     Ok(Json(result))
 }
 

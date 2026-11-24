@@ -59,7 +59,7 @@ export const documents = {
       {
         id: 'negotiation', title: 'Negotiation settings and agent activity',
         text: [
-          'For each proposal, the specialist can save a private price range, maximum effort and latest delivery date. The workspace records changes to those limits, when the specialist gives permission to publish a quote, when that permission expires and when it is revoked.',
+          'For each proposal, both parties can save a private price range, maximum effort and latest delivery date. The workspace records changes to those limits and when each person grants, revokes or lets permission expire for offers and clarifications.',
           'Each participant can see their own agent activity, including private drafts, requests for their review, proposed terms and the recorded outcome. When a quote is published, both participants can read its price, effort and deadline alongside the shared scope and acceptance criteria. Each owner’s limits, drafts and pending decisions stay private in the application.',
           'The workspace keeps these records after permission expires or is revoked. Earlier quotes remain available in the shared proposal.',
         ],

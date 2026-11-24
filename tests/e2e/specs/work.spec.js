@@ -195,6 +195,7 @@ test('client can review exactly the accessible delivery and an included correcti
   s.materials = [
     {
       kind: 'delivery',
+      uploader: 'wallet:testnet:' + accounts.specialist,
       agreement: s.agreement,
       digest: hash(data),
       bytes: data.length,
@@ -202,6 +203,7 @@ test('client can review exactly the accessible delivery and an included correcti
     },
   ];
   const uploads = await open(page, s, new Map([[hash(data), data]]));
+  await expect(page.getByText('Uploaded by ' + accounts.specialist)).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download verified file' }).click();
   expect((await download).suggestedFilename()).toContain(hash(data));

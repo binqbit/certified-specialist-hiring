@@ -192,6 +192,12 @@ function WorkBody({
           minutes · due {new Date(w.deadline).toLocaleString()}.
         </p>
         <p className="policy-id">Agreement {w.agreement}</p>
+        {w.phase !== 'Closed' && (
+          <p>
+            Preparing a file for Wallet uploads it to this private booking. Both
+            parties can open it from that point.
+          </p>
+        )}
         {w.phase === 'Closed' ? (
           <p>
             {{
