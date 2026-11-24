@@ -1,6 +1,6 @@
 # Local backend operations
 
-The backend has one Rust crate and two processes. The API serves the browser workspace, marketplace API, health checks and metrics over HTTP. The worker records a heartbeat in PostgreSQL so an operator can verify it still has write access. The worker and API share the same release image and embedded migration history. Booking and dispute state remains in the contracts. [Start the backend](../README.md#run-the-marketplace-workspace)
+The base backend runs an API and a worker from one Rust crate. The optional private delivery profile runs an additional signing worker. The API serves the browser workspace, marketplace API, health checks and metrics over HTTP. The worker records a heartbeat in PostgreSQL so an operator can verify it still has write access. The worker and API share the same release image and embedded migration history. Booking and dispute state remains in the contracts. [Start the backend](../README.md#run-the-marketplace-workspace)
 
 ## Services and data
 
@@ -72,3 +72,46 @@ To rehearse recovery, use the source revision appropriate for the archive and a 
 ```
 
 Bootstrap creates the PostgreSQL roles before restore. Starting the app after restore lets the migrator validate the restored history and apply any pending migrations. Use `docker compose -f compose.backend.yaml down` with the intended project configuration to stop a stack and retain its volumes. [PostgreSQL restore options](https://www.postgresql.org/docs/18/app-pgrestore.html)
+
+## Private delivery
+
+From the repository root, start the optional private material store together with the backend. Docker Compose, Python 3.11+, OpenSSL and gzip are required for this local profile.
+
+```sh
+./infra/backend/manage --delivery up
+```
+
+The first run creates two bucket keys, a dedicated PostgreSQL password and an Ed25519 delivery seed in the private `delivery/` subdirectory of the backend secrets directory. It derives `CSH_DELIVERY_PUBLIC_KEY` from the seed on each managed startup. Back up the complete secrets directory separately and restrict access to the backup. Retain the seed for the lifetime of bookings which committed its public key.
+
+The single-node SeaweedFS volume holds the private `csh-delivery` bucket, filer metadata and storage keys. Compose exposes the S3 gateway only on the internal delivery network. Its HTTP rules permit reads and conditional creates beneath `work/`. The underlying filer, master and gRPC interfaces stay on their own network. No storage or signer port is published. The API receives its own writer credential. Only the signer receives the Ed25519 seed, its read-only S3 key and the `csh_delivery` database password. The API can read receipts. The signer can inspect its queue, schedule another check, read the recipient view and insert receipts. The database administrator applies these grants after migration, including when enabling delivery on an existing backend. [SeaweedFS S3 conditional operations](https://github.com/seaweedfs/seaweedfs/wiki/S3-Conditional-Operations)
+
+Without a configured deployment the command starts the local backend and private bucket. To run the signer, set `CSH_TESTNET_NODE`, `CSH_MARKET_INDEX`, `CSH_MARKET_SUBINDEX` and `CSH_MARKET_MODULE` to your verified deployment settings and rerun the command. The helper enables the `signing` Compose profile when the pins are present. In the normal funding flow the buyer and specialist review terms containing the delivery public key. Receipt issuance requires finalized booking and delivery state and a successful full read of the committed bytes. The ordinary background worker has independent credentials and responsibilities.
+
+```sh
+docker compose -f compose.backend.yaml -f compose.delivery.yaml --profile signing ps -a
+docker compose -f compose.backend.yaml -f compose.delivery.yaml --profile signing logs --tail=100 objects-store objects delivery-grants delivery-signer
+./infra/backend/manage --delivery backup
+./infra/backend/manage --delivery update
+```
+
+The helper also detects an existing delivery volume when running a standard backup or update. During backup it pauses the running application processes and signer, then stops the object store. It saves the PostgreSQL dump, the cold object volume and a checksum manifest as one recovery directory and resumes the previously running services. During update it starts the new release after the checkpoint. The first update from a database-only stack creates a recovery set containing the database alone. Archive data includes private files and storage metadata. Keep it on access-controlled, encrypted storage.
+
+### Recover a delivery-enabled project
+
+Use an unused Compose project, different loopback ports, the matching protected copy of the full secrets directory and a trusted recovery set. Recovery checks the manifest, signing key, both archive hashes and the object archive structure before starting services. It refuses to write into a project with an existing database or object volume. It creates the signing role before restoring database grants, imports the private objects, then runs normal migrations and starts the services. Keep all parts from the same checkpoint.
+
+```sh
+export COMPOSE_PROJECT_NAME=csh-delivery-recovery
+export CSH_API_PORT=18080 CSH_PROMETHEUS_PORT=19090
+export CSH_BACKEND_SECRETS_DIR=/absolute/path/to/recovered/secrets
+./infra/backend/manage --delivery restore /absolute/path/to/csh-backup-delivery
+curl --fail http://127.0.0.1:18080/readyz
+```
+
+### Verify without a Docker daemon
+
+With the SeaweedFS 4.55 `weed` binary, Docker Compose CLI and curl with AWS SigV4 support, run the storage check below. It creates a disposable store and fresh credentials, checks denied anonymous and read-only writes, tests a failed overwrite, and recovers private bytes from a cold backup. `--wasm` also exercises the real Rust storage client against that bucket, signs the downloaded content, starts review on the compiled contracts and checks the final withdrawal. Build the modules with the repository’s local contract workflow before selecting this option. [SeaweedFS 4.55 release](https://github.com/seaweedfs/seaweedfs/releases/tag/4.55)
+
+```sh
+python3 tests/backend/delivery_storage.py --weed /absolute/path/to/weed --wasm
+```

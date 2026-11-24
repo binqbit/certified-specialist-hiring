@@ -2,6 +2,7 @@
 """Initialize local credentials, back up PostgreSQL, or update an existing stack."""
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
@@ -12,23 +13,32 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import delivery_ops
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRET_NAMES = ("postgres_password", "migrator_password", "runtime_password")
 
 
+COMPOSE_FLAGS = ["-f", "compose.backend.yaml"]
+DELIVERY = False
+
+
 def compose(*args, **kwargs):
     return subprocess.run(
-        ["docker", "compose", "-f", "compose.backend.yaml", *args],
+        ["docker", "compose", *COMPOSE_FLAGS, *args],
         cwd=ROOT, check=True, **kwargs,
     )
+
+
+def compose_config():
+    return json.loads(compose("config", "--format", "json", stdout=subprocess.PIPE).stdout)
 
 
 def secrets_directory():
     # Ask Compose to resolve paths so .env, exported settings and relative paths
     # have exactly the same meaning during initialization and container startup.
-    result = compose("config", "--format", "json", stdout=subprocess.PIPE)
-    return Path(json.loads(result.stdout)["secrets"]["runtime_password"]["file"]).parent
+    return Path(compose_config()["secrets"]["runtime_password"]["file"]).parent
 
 
 def init_secrets():
@@ -58,8 +68,13 @@ def init_secrets():
     print(f"Credentials ready in {dest}")
 
 
-def backup():
-    dest = ROOT / os.environ.get("CSH_BACKEND_BACKUP_DIR", ".local/backend/backups")
+def backup_directory():
+    return ROOT / os.environ.get("CSH_BACKEND_BACKUP_DIR", ".local/backend/backups")
+
+
+def backup(dest=None):
+    announce = dest is None
+    dest = dest or backup_directory()
     dest.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     with tempfile.NamedTemporaryFile(dir=dest, prefix=f"csh-{stamp}-", suffix=".partial",
@@ -82,45 +97,152 @@ def backup():
                 os.close(directory_fd)
         finally:
             partial.unlink(missing_ok=True)
-    print(archive, flush=True)
+    if announce:
+        print(archive, flush=True)
     return archive
 
 
-def update():
-    # Serialize operators using the same local project and credentials.
+@contextlib.contextmanager
+def operation_lock():
     with (secrets_directory() / "postgres_password").open("rb") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("An update is already running with these backend credentials.")
-        compose("build")
-        compose("run", "--rm", "--no-deps", "bootstrap", "--check")
-        services = compose("ps", "--status", "running", "--services", "api", "worker",
-                           stdout=subprocess.PIPE, text=True).stdout.split()
-        try:
+            raise SystemExit("Another backend operation is using these credentials.")
+        yield
+
+
+def retained_volume(name):
+    volume = compose_config()["volumes"][name]["name"]
+    names = subprocess.check_output(["docker", "volume", "ls", "--quiet", "--filter",
+                                     f"name={volume}"], text=True).splitlines()
+    return volume in names
+
+
+def running():
+    return compose("ps", "--status", "running", "--services",
+                   stdout=subprocess.PIPE, text=True).stdout.splitlines()
+
+
+def checkpoint(restart):
+    # Quiesce every writer first, then stop the store to snapshot its metadata
+    # and objects together. Track the actual running services for failure recovery.
+    active = running()
+    groups = [["api", "worker", "delivery-signer"], ["objects", "objects-store"]]
+    paused = []
+    try:
+        for group in groups if DELIVERY else groups[:1]:
+            services = [s for s in group if s in active]
             if services:
+                paused.append(services)
                 compose("stop", *services)
-            archive = backup()
-        except (OSError, subprocess.CalledProcessError, KeyboardInterrupt):
-            if services:
-                compose("start", "--wait", "--wait-timeout", "90", *services)
-            raise
-        try:
-            compose("up", "--no-build", "--wait", "--wait-timeout", "180")
-        except (subprocess.CalledProcessError, KeyboardInterrupt):
-            print(f"Update incomplete. Inspect Compose logs. Pre-update database: {archive}",
-                  file=sys.stderr)
-            raise
+        if DELIVERY:
+            return delivery_ops.archive(compose, backup_directory(), backup, retained_volume("objects"))
+        return backup()
+    except BaseException:
+        restart = True
+        raise
+    finally:
+        if restart:
+            for services in reversed(paused):
+                compose("start", "--wait", "--wait-timeout", "120", *services)
+
+
+def update():
+    compose("build")
+    if DELIVERY:
+        compose("up", "--no-deps", "--wait", "postgres")
+    compose("run", "--rm", "--no-deps", "bootstrap", "--check")
+    if DELIVERY:
+        compose("run", "--rm", "--no-deps", "delivery-grants", "--check")
+    archive = checkpoint(restart=False)
+    try:
+        compose("up", "--no-build", "--wait", "--wait-timeout", "240")
+    except (subprocess.CalledProcessError, KeyboardInterrupt):
+        print(f"Update incomplete. Inspect Compose logs. Pre-update archive: {archive}",
+              file=sys.stderr)
+        raise
+
+
+def restore(directory):
+    # Only a fresh project can be restored. Old volumes may survive Compose down.
+    if any(retained_volume(name) for name in ("pgdata", "objects")) or running():
+        raise SystemExit("Restore requires an empty project with fresh PostgreSQL and object volumes.")
+    files = delivery_ops.verified_set(directory)
+    compose("build")
+    compose("up", "--no-deps", "--wait", "postgres")
+    compose("run", "--rm", "--no-deps", "bootstrap")
+    compose("run", "--rm", "--no-deps", "delivery-grants", "--role")
+    if "objects.tar.gz" in files:
+        # The upstream storage image seeds an empty filerldb2 directory during
+        # volume creation. The project-level check above rejects any retained volume.
+        with (directory / "objects.tar.gz").open("rb") as stream:
+            compose("run", "--rm", "--no-deps", "-T", "objects-archive",
+                    "tar", "-C", "/data", "-xzf", "-", stdin=stream)
+    with (directory / "postgres.dump").open("rb") as stream:
+        compose("exec", "-T", "postgres", "pg_restore", "--single-transaction", "--exit-on-error",
+                "-U", "postgres", "-d", "csh", stdin=stream)
+    compose("up", "--no-build", "--wait", "--wait-timeout", "240")
+
+
+def main():
+    global DELIVERY
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--delivery", action="store_true", help="include private object storage and signing")
+    parser.add_argument("action", choices=["init", "up", "backup", "update", "restore"])
+    parser.add_argument("archive", type=Path, nargs="?", help="delivery recovery set to restore")
+    args = parser.parse_args()
+    DELIVERY = args.delivery
+    # A conventional update or backup must still cover private material once
+    # this project has a delivery volume. An init-only key bundle is harmless.
+    if not DELIVERY and args.action in {"up", "update", "backup"}:
+        project = compose_config()["name"]
+        volumes = subprocess.check_output(
+            ["docker", "volume", "ls", "--quiet", "--filter", f"label=com.docker.compose.project={project}",
+             "--filter", "label=com.docker.compose.volume=objects"], text=True)
+        DELIVERY = bool(volumes.strip())
+    if (args.archive is not None) != (args.action == "restore") or (args.action == "restore" and not DELIVERY):
+        parser.error("Use --delivery restore DIRECTORY for recovery")
+    os.umask(0o077)
+    if DELIVERY:
+        COMPOSE_FLAGS.extend(["-f", "compose.delivery.yaml"])
+    if args.action in {"init", "up"}:
+        init_secrets()
+    if DELIVERY:
+        directory = secrets_directory()
+        if args.action in {"up", "update"} and not (directory / "delivery").is_dir() and retained_volume("objects"):
+            raise SystemExit("Restore the original delivery credentials for the retained object volume")
+        os.environ["CSH_DELIVERY_PUBLIC_KEY"] = delivery_ops.credentials(
+            directory, create=args.action in {"init", "up", "update"})
+        env = compose_config()["services"]["api"]["environment"]
+        pins = ("CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE")
+        if any(env.get(p) is not None for p in pins):
+            if not all(env.get(p) for p in (*pins, "CSH_TESTNET_NODE")):
+                parser.error("Set all three marketplace pins and CSH_TESTNET_NODE to enable signing")
+            COMPOSE_FLAGS.extend(["--profile", "signing"])
+    if args.action == "init":
+        return
+    with operation_lock():
+        if args.action == "up":
+            if retained_volume("pgdata"):
+                update()
+            else:
+                compose("up", "--build", "--wait", "--wait-timeout", "240")
+        elif args.action == "update":
+            update()
+        elif args.action == "backup":
+            if DELIVERY:
+                checkpoint(restart=True)
+            else:
+                backup()
+        elif args.action == "restore":
+            restore(args.archive.resolve())
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["init", "backup", "update"])
-    action = parser.parse_args().action
-    os.umask(0o077)
     try:
-        {"init": init_secrets, "backup": backup, "update": update}[action]()
+        main()
     except subprocess.CalledProcessError as exc:
         sys.exit(exc.returncode or 1)
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         sys.exit(str(exc))

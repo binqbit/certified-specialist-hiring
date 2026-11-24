@@ -1,0 +1,150 @@
+# Optional overlay. Start with ./infra/backend/manage --delivery up.
+x-delivery-storage: &storage
+  CSH_S3_ENDPOINT: http://objects:3900
+  CSH_S3_BUCKET: csh-delivery
+  CSH_S3_REGION: us-east-1
+  CSH_DELIVERY_PUBLIC_KEY: ${CSH_DELIVERY_PUBLIC_KEY:-}
+
+x-isolated: &isolated
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+
+services:
+  objects-store:
+    <<: *isolated
+    image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+    entrypoint: [/usr/bin/weed]
+    user: "1000:1000"
+    command:
+      - mini
+      - -dir=/data
+      - -ip=127.0.0.1
+      - -ip.bind=0.0.0.0
+      - -s3.port=8333
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+      - -s3.autoCreateBucket=false
+      - -s3.iam.readOnly=true
+      - -admin.ui=false
+      - -webdav=false
+      - -bucket=csh-delivery
+      - -s3.config=/run/secrets/s3_identities
+    networks: [object-core]
+    restart: unless-stopped
+    stop_grace_period: 60s
+    volumes: [objects:/data]
+    tmpfs: [/tmp]
+    secrets: [s3_identities]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "-o", "/dev/null", "http://127.0.0.1:8333/status", "-o", "/dev/null", "http://127.0.0.1:8888/buckets/csh-delivery/"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+
+  # Only the S3 port crosses into the application network. The filer, master
+  # and gRPC ports stay on the storage-only network, outside the signer's reach.
+  objects:
+    <<: *isolated
+    image: ${COMPOSE_PROJECT_NAME}-s3-proxy:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: infra/backend/delivery/Dockerfile
+    networks: [object-core, delivery]
+    restart: unless-stopped
+    depends_on:
+      objects-store: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "3", "-O", "/dev/null", "http://127.0.0.1:3900/status"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  delivery-grants:
+    image: ${COMPOSE_PROJECT_NAME}-postgres:local
+    pull_policy: never
+    user: postgres
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp, /var/lib/postgresql]
+    entrypoint: [/bin/bash, /opt/csh/delivery.sh]
+    environment: {PGHOST: postgres, PGDATABASE: csh}
+    secrets: [postgres_password, delivery_password]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+  api:
+    networks: [default, delivery]
+    environment:
+      <<: *storage
+      CSH_S3_ACCESS_KEY_FILE: /run/secrets/s3_api_id
+      CSH_S3_SECRET_KEY_FILE: /run/secrets/s3_api_secret
+    secrets: [s3_api_id, s3_api_secret]
+    depends_on:
+      objects: {condition: service_healthy}
+      delivery-grants: {condition: service_completed_successfully}
+
+  delivery-signer:
+    image: ${COMPOSE_PROJECT_NAME}-runtime:local
+    pull_policy: never
+    profiles: [signing]
+    command: [worker, delivery]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [default, delivery]
+    environment:
+      <<: *storage
+      CSH_S3_ACCESS_KEY_FILE: /run/secrets/s3_signer_id
+      CSH_S3_SECRET_KEY_FILE: /run/secrets/s3_signer_secret
+      CSH_DELIVERY_SEED_FILE: /run/secrets/delivery_seed
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: csh
+      POSTGRES_USER: csh_delivery
+      POSTGRES_PASSWORD_FILE: /run/secrets/delivery_password
+      CSH_TESTNET_NODE:
+      CSH_MARKET_INDEX:
+      CSH_MARKET_SUBINDEX:
+      CSH_MARKET_MODULE:
+      RUST_LOG: ${RUST_LOG:-info}
+    secrets: [s3_signer_id, s3_signer_secret, delivery_password, delivery_seed]
+    depends_on:
+      objects: {condition: service_healthy}
+      delivery-grants: {condition: service_completed_successfully}
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+
+  # An ephemeral offline volume reader/writer for recovery operations.
+  objects-archive:
+    <<: *isolated
+    image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+    user: "1000:1000"
+    entrypoint: []
+    profiles: [recovery]
+    network_mode: none
+    volumes: [objects:/data]
+    command: [tar, -C, /data, -czf, "-", .]
+
+networks:
+  object-core:
+    internal: true
+  delivery:
+    internal: true
+volumes:
+  objects:
+secrets:
+  s3_identities: {file: "${CSH_BACKEND_SECRETS_DIR:-./.local/backend/secrets}/delivery/s3_identities"}
+  s3_api_id: {file: "${CSH_BACKEND_SECRETS_DIR:-./.local/backend/secrets}/delivery/s3_api_id"}
+  s3_api_secret: {file: "${CSH_BACKEND_SECRETS_DIR:-./.local/backend/secrets}/delivery/s3_api_secret"}
+  s3_signer_id: {file: "${CSH_BACKEND_SECRETS_DIR:-./.local/backend/secrets}/delivery/s3_signer_id"}
+  s3_signer_secret: {file: "${CSH_BACKEND_SECRETS_DIR:-./.local/backend/secrets}/delivery/s3_signer_secret"}
+  delivery_seed: {file: "${CSH_BACKEND_SECRETS_DIR:-./.local/backend/secrets}/delivery/delivery_seed"}
+  delivery_password: {file: "${CSH_BACKEND_SECRETS_DIR:-./.local/backend/secrets}/delivery/delivery_password"}

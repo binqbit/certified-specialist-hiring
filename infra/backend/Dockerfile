@@ -1,5 +1,6 @@
 FROM postgres:18.7-bookworm@sha256:194e55feb2597b1465dbee81cc9fd8d204566cd2eb42c8d22fd6c931a38781b1 AS database
 COPY --chmod=0555 infra/backend/postgres/bootstrap.sh /opt/csh/bootstrap.sh
+COPY --chmod=0555 infra/backend/postgres/delivery.sh /opt/csh/delivery.sh
 
 FROM prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 AS monitoring
 COPY --chmod=0444 infra/backend/monitoring/*.yml /etc/prometheus/
