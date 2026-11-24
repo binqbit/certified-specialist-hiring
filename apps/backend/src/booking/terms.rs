@@ -17,6 +17,67 @@ pub(super) struct Selection {
     pub windows_hours: [u32; 4],
     pub buyer_compensation: String,
     pub specialist_compensation: String,
+    pub delivery: Option<DeliverySelection>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct DeliverySelection {
+    pub delivery_key: String,
+    pub review_hours: u32,
+    pub max_corrections: u16,
+}
+
+pub(super) fn delivery_key(
+    config: &marketplace::Config,
+) -> ApiResult<Option<concordium_std::PublicKeyEd25519>> {
+    let raw = match std::env::var("CSH_DELIVERY_PUBLIC_KEY") {
+        Ok(v) => v,
+        Err(std::env::VarError::NotPresent) => return Ok(None),
+        Err(e) => return Err(unavailable(e)),
+    };
+    let mut key = [0u8; 32];
+    hex::decode_to_slice(raw, &mut key).map_err(unavailable)?;
+    let key = concordium_std::PublicKeyEd25519(key);
+    if key.0 == [0; 32] || key == config.verifier {
+        return Err(unavailable("delivery signer must have its own nonzero key"));
+    }
+    Ok(Some(key))
+}
+
+impl Selection {
+    pub fn work_policy(
+        &self,
+        supported: bool,
+        config: &marketplace::Config,
+    ) -> ApiResult<Option<marketplace::WorkPolicy>> {
+        let Some(selected) = &self.delivery else {
+            return if supported {
+                Err(bad(
+                    "Review the delivery key, review period and correction limit before funding.",
+                ))
+            } else {
+                Ok(None)
+            };
+        };
+        if !supported {
+            return Err(bad(
+                "This marketplace module does not support delivery policies.",
+            ));
+        }
+        let key = delivery_key(config)?
+            .ok_or_else(|| unavailable("delivery public key is not configured"))?;
+        if hex::encode(key.0) != selected.delivery_key || selected.review_hours == 0 {
+            return Err(bad(
+                "Refresh the delivery policy and choose a positive review period.",
+            ));
+        }
+        Ok(Some(marketplace::WorkPolicy {
+            delivery_key: key,
+            review_ms: u64::from(selected.review_hours) * 3_600_000,
+            max_corrections: selected.max_corrections,
+        }))
+    }
 }
 
 pub(super) fn account(actor: &str) -> ApiResult<AccountAddress> {

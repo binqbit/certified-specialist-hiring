@@ -9,7 +9,13 @@ interface Reviewer {
   revision: string;
   termsHash: string;
 }
+export interface DeliveryPolicy {
+  deliveryKey: string;
+  reviewHours: number;
+  maxCorrections: number;
+}
 export interface FundingReview {
+  delivery?: DeliveryPolicy;
   requestId: string;
   agreementHash: string;
   termsDigest: string;
@@ -92,7 +98,48 @@ async function digest(...parts: Uint8Array[]) {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', joined)));
 }
 
+export async function reviewedPolicyHash(
+  review: FundingReview,
+): Promise<string> {
+  if (
+    review.windowsHours.length !== 4 ||
+    review.windowsHours.some(
+      (h) => !Number.isSafeInteger(h) || h < 1 || h > 4294967295,
+    )
+  )
+    throw Error('Invalid review windows.');
+  const document = bytes(await digest(text.encode(review.policy)));
+  const windows = review.windowsHours.map((h) =>
+    little64(BigInt(h) * 3600000n),
+  );
+  const policy = review.delivery;
+  if (!policy)
+    return digest(text.encode('CSH:audit-policy:v1'), document, ...windows);
+  if (
+    !/^[0-9a-f]{64}$/.test(policy.deliveryKey) ||
+    /^0+$/.test(policy.deliveryKey) ||
+    !Number.isSafeInteger(policy.reviewHours) ||
+    policy.reviewHours < 1 ||
+    policy.reviewHours > 4294967295 ||
+    !Number.isInteger(policy.maxCorrections) ||
+    policy.maxCorrections < 0 ||
+    policy.maxCorrections > 65535
+  )
+    throw Error('Invalid delivery terms.');
+  const limit = new Uint8Array(2);
+  new DataView(limit.buffer).setUint16(0, policy.maxCorrections, true);
+  return digest(
+    text.encode('CSH:work-policy:v1'),
+    document,
+    ...windows,
+    bytes(policy.deliveryKey),
+    little64(BigInt(policy.reviewHours) * 3600000n),
+    limit,
+  );
+}
+
 export interface FundingEncoding {
+  method?: 'submitWorkRequest';
   schema: string;
   termsSchema: string;
   quoteSchema: string;
@@ -115,8 +162,29 @@ export async function fundingParameters(
   } = prepared;
   const parameter = Parameter.fromHexString(encoded);
   const args = Parameter.parseWithSchemaTypeBase64(parameter, schema);
-  const { request, policy_document, windows } =
-    args as unknown as FundingPayload;
+  const work = prepared.method === 'submitWorkRequest';
+  if (work !== !!r.delivery || (prepared.method !== undefined && !work))
+    throw Error('Funding method differs from the reviewed delivery terms.');
+  const call = args as unknown as {
+    funding?: FundingPayload;
+    work_policy?: {
+      delivery_key: string;
+      review_ms: bigint;
+      max_corrections: bigint;
+    };
+  };
+  if (
+    work &&
+    (!call.work_policy ||
+      call.work_policy.delivery_key !== r.delivery!.deliveryKey ||
+      BigInt(call.work_policy.review_ms) !==
+        BigInt(r.delivery!.reviewHours) * 3600000n ||
+      Number(call.work_policy.max_corrections) !== r.delivery!.maxCorrections)
+  )
+    throw Error('The delivery policy differs from the composed contract call.');
+  const { request, policy_document, windows } = work
+    ? call.funding!
+    : (args as unknown as FundingPayload);
   const t = request.terms,
     p = request.panel;
   const buyer = AccountAddress.fromBase58(r.buyer);
@@ -175,11 +243,7 @@ export async function fundingParameters(
     windows.repeat_ms,
     windows.fallback_ms,
   ];
-  const policyHash = await digest(
-    text.encode('CSH:audit-policy:v1'),
-    bytes(policy),
-    ...durations.map((v) => little64(BigInt(v))),
-  );
+  const policyHash = await reviewedPolicyHash(r);
   if (
     Parameter.toHexString(Parameter.fromBase64SchemaType(schema, args)) !==
       encoded ||

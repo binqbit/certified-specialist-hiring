@@ -186,6 +186,7 @@ test('booking form requires an explicit fallback auditor and retains the full ad
   await page.route('**/api/proposals/' + id + '/booking', route => route.fulfill({ json: {
     mode: 'testnet', genesisHash: 'bd'.repeat(32), marketplace: { index: '1', subindex: '0' },
     request: null, qualification: { code: 'QA', registry: '42,0' },
+    workFunding: {deliveryKey:'39'.repeat(32)},
     list: { name: 'Reviewers', revision: '1', members: [member, fallback] },
   } }));
   const submissions = [];
@@ -201,6 +202,8 @@ test('booking form requires an explicit fallback auditor and retains the full ad
   for (const label of ['Response', 'First round', 'Repeat round', 'Fallback']) {
     await page.getByRole('spinbutton', { name: label, exact: true }).fill('24');
   }
+  await expect(page.getByLabel(/Client review period/)).toHaveValue('72');
+  await page.getByLabel(/Included corrections/).fill('0');
   const field = page.getByRole('combobox', { name: 'Fallback auditor' });
   const review = page.getByRole('button', { name: 'Review funding and fees' });
   await review.click();
@@ -217,7 +220,8 @@ test('booking form requires an explicit fallback auditor and retains the full ad
   await noHorizontalScroll(page);
   await review.click();
   await expect.poll(() => submissions.length).toBe(1);
-  expect(submissions[0]).toMatchObject({ members: [member], fallback, threshold: 1 });
+  expect(submissions[0]).toMatchObject({ members: [member], fallback, threshold: 1,
+    delivery:{deliveryKey:'39'.repeat(32),reviewHours:72,maxCorrections:0} });
 });
 
 test('specialist and client agree to the same quote and a third account cannot see the brief', async ({ browser, baseURL }) => {

@@ -17,6 +17,11 @@ export interface Panel {
   budget: string;
 }
 export interface Review {
+  delivery?: {
+    deliveryKey: string;
+    reviewHours: number;
+    maxCorrections: number;
+  };
   requestId: string;
   agreementHash: string;
   termsDigest: string;
@@ -36,6 +41,7 @@ export interface Review {
   panel: Panel;
 }
 export interface Prepared {
+  method?: 'submitWorkRequest';
   schema: string;
   termsSchema: string;
   quoteSchema: string;
@@ -51,6 +57,7 @@ export interface Booking {
   marketplaceModule: string;
   confirmSchema: string;
   digestSchema: string;
+  workFunding?: { deliveryKey: string | null };
   requestId?: string;
   review?: Review;
   list?: { name: string; revision: string; members: string[] };
@@ -62,6 +69,7 @@ export interface Booking {
   };
   request: null | {
     status: 'Pending' | 'Confirmed' | 'Withdrawn' | 'Expired';
+    policyHash: string;
     termsDigest: string;
     agreementHash: string;
     policyId: string;

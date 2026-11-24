@@ -19,6 +19,18 @@ function ReviewTerms({ r }: { r: Review }) {
   );
   return (
     <div className="stack compact">
+      {r.delivery && (
+        <section className="stack compact">
+          <h3>Delivery and acceptance</h3>
+          <p>
+            Review within {r.delivery.reviewHours} hours after access is
+            recorded. Agreed correction limit: {r.delivery.maxCorrections}.
+          </p>
+          <p className="break">
+            Delivery signing key · {r.delivery.deliveryKey}
+          </p>
+        </section>
+      )}
       <dl className="funding-amounts">
         {money('Work price', r.workPrice)}
         {money('Client dispute deposit', r.buyerDeposit)}
@@ -75,6 +87,13 @@ function FundingForm({
   const [error, setError] = useState('');
   const [fallback, setFallback] = useState('');
   const list = s.list!;
+  if (s.workFunding && !s.workFunding.deliveryKey)
+    return (
+      <p>
+        Funding is unavailable until the operator configures the delivery
+        signing key.
+      </p>
+    );
   if (list.members.length < 2)
     return (
       <p>
@@ -104,6 +123,15 @@ function FundingForm({
         threshold: Number(f.get('threshold')),
         fallback: f.get('fallback'),
         policy: f.get('policy'),
+        ...(s.workFunding
+          ? {
+              delivery: {
+                deliveryKey: s.workFunding.deliveryKey,
+                reviewHours: Number(f.get('deliveryReviewHours')),
+                maxCorrections: Number(f.get('maxCorrections')),
+              },
+            }
+          : {}),
         windowsHours: [
           'Response',
           'First round',
@@ -123,6 +151,31 @@ function FundingForm({
         Qualification · {s.qualification?.code} at registry{' '}
         {s.qualification?.registry}
       </p>
+      {s.workFunding && (
+        <fieldset>
+          <legend>Delivery terms</legend>
+          <Field label="Client review period (hours after access)">
+            <input
+              type="number"
+              name="deliveryReviewHours"
+              min="1"
+              max="4294967295"
+              required
+              defaultValue="72"
+            />
+          </Field>
+          <Field label="Included corrections (0 for none)">
+            <input
+              type="number"
+              name="maxCorrections"
+              min="0"
+              max="65535"
+              required
+            />
+          </Field>
+          <small>Delivery signing key · {s.workFunding.deliveryKey}</small>
+        </fieldset>
+      )}
       <fieldset>
         <legend>
           Auditors from {list.name} · revision {list.revision}
@@ -386,7 +439,12 @@ export default function WalletBooking({
                     onClick={() =>
                       act(() =>
                         send('fund', () =>
-                          submit(s, actor, 'submitAuditableRequest', plan),
+                          submit(
+                            s,
+                            actor,
+                            plan.method ?? 'submitAuditableRequest',
+                            plan,
+                          ),
                         ),
                       )
                     }

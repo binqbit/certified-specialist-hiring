@@ -21,6 +21,7 @@ fn agreed_workspace_quote_funds_the_real_contract_once() {
         "requiredQualification":{"policyId":hex::encode(fixture.qualification),"title":"Data QA","issuer":"Local issuer","url":"https://example.test/data"},
         "versions":[{"revision":2,"scope":"Inspect the CSV.","criteria":"Report duplicated rows.","priceMicroCcd":320_000,"minutes":60,"deadline":deadline}]});
     let selection = terms::Selection {
+        delivery: None,
         members: vec![AUDITOR.to_string()],
         threshold: 1,
         fallback: FALLBACK.to_string(),
@@ -85,6 +86,43 @@ fn agreed_workspace_quote_funds_the_real_contract_once() {
         .unwrap();
     assert_eq!(fixture.request(id).status, RequestStatus::Confirmed);
     assert_eq!(fixture.day(FIRST_DAY).reserved_minutes, 60);
+    let input = terms::build(&proposal, &selection, &pricing, [29; 32]).unwrap();
+    let policy = marketplace::WorkPolicy {
+        delivery_key: concordium_std::PublicKeyEd25519([57; 32]),
+        review_ms: 72 * 3_600_000,
+        max_corrections: 1,
+    };
+    let (_, prepared) = prepare_work_response(BUYER, &pricing, &selection, input, policy);
+    let work: marketplace::SubmitWorkRequest =
+        concordium_std::from_bytes(&hex::decode(prepared["parameter"].as_str().unwrap()).unwrap())
+            .unwrap();
+    let id = work.funding.request.id;
+    fixture
+        .call(BUYER, "submitWorkRequest", payment, &work)
+        .unwrap();
+    let record = fixture
+        .view::<Option<marketplace::WorkRecord>>("viewWork", &id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(record.policy, policy);
+    assert_eq!(record.phase, marketplace::WorkPhase::AwaitingConfirmation);
+    let confirmation = fixture.confirm_params(id, 6);
+    fixture
+        .call(
+            SPECIALIST,
+            "confirmRequest",
+            terms.specialist_deposit,
+            &confirmation,
+        )
+        .unwrap();
+    assert_eq!(
+        fixture
+            .view::<Option<marketplace::WorkRecord>>("viewWork", &id)
+            .unwrap()
+            .unwrap()
+            .phase,
+        marketplace::WorkPhase::Working
+    );
 }
 
 /// The deployment and dates are synthetic and stable across contract builds. The quote uses two
@@ -118,6 +156,7 @@ fn wallet_funding_vector_matches_the_preparation_endpoint() {
     let members = vec![audit_member(7), audit_member(8)];
     let fallback = audit_member(9);
     let selection = terms::Selection {
+        delivery: None,
         members: members.iter().map(|a| a.account.to_string()).collect(),
         threshold: 2,
         fallback: fallback.account.to_string(),
@@ -164,5 +203,19 @@ fn wallet_funding_vector_matches_the_preparation_endpoint() {
     assert_eq!(
         prepared, fixture,
         "Rust endpoint and wallet funding vector diverged"
+    );
+    let policy = marketplace::WorkPolicy {
+        delivery_key: PublicKeyEd25519([0x39; 32]),
+        review_ms: 72 * 3_600_000,
+        max_corrections: 2,
+    };
+    let (_, work_prepared) = prepare_work_response(BUYER, &pricing, &selection, input, policy);
+    let expected: Value = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/wallet/work-funding-review.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        work_prepared, expected,
+        "work funding ABI and independent wallet vector diverged"
     );
 }

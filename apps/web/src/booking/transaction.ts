@@ -23,7 +23,10 @@ import {
   present,
   type Authorization,
 } from 'qualified-booking-wallet/src/booking.ts';
-import { fundingParameters } from 'qualified-booking-wallet/src/funding.ts';
+import {
+  fundingParameters,
+  reviewedPolicyHash,
+} from 'qualified-booking-wallet/src/funding.ts';
 import { api } from '../api';
 import { checkAgreement } from './agreement';
 import type { Actor, Proposal } from '../api';
@@ -65,15 +68,35 @@ async function connection(state: DeploymentPin, actor: Actor) {
     throw Error(
       'The wallet node returned a different network or marketplace module.',
     );
-  return { wallet, client, account, address };
+  return { wallet, client, account, address, methods: instance.methods };
 }
 
 export async function submit(
   state: Booking,
   actor: Actor,
-  method: 'submitAuditableRequest' | 'withdrawRequest' | 'expireRequest',
+  method:
+    | 'submitAuditableRequest'
+    | 'submitWorkRequest'
+    | 'withdrawRequest'
+    | 'expireRequest',
   prepared?: Prepared,
 ) {
+  if (prepared) {
+    const expected = state.workFunding
+      ? 'submitWorkRequest'
+      : 'submitAuditableRequest';
+    if (
+      method !== expected ||
+      (prepared.method ?? 'submitAuditableRequest') !== expected ||
+      (state.workFunding &&
+        (!state.workFunding.deliveryKey ||
+          prepared.review.delivery?.deliveryKey !==
+            state.workFunding.deliveryKey))
+    )
+      throw Error(
+        'Refresh the booking and review its funding method and delivery key.',
+      );
+  }
   const schema = prepared?.schema || state.digestSchema;
   const parameter = prepared
     ? Parameter.fromHexString(prepared.parameter)
@@ -132,7 +155,17 @@ async function sendUpdate(
   args: SmartContractParameters,
   amount: CcdAmount.Type,
 ) {
-  const { client, account, address } = await connection(state, actor);
+  const { client, account, address, methods } = await connection(state, actor);
+  if (
+    method === 'submitAuditableRequest' &&
+    methods.some(
+      (name) => ReceiveName.toString(name) === 'marketplace.submitWorkRequest',
+    )
+  ) {
+    throw Error(
+      'This marketplace requires reviewing its delivery terms before funding.',
+    );
+  }
   const receiveName = ReceiveName.fromString('marketplace.' + method);
   const sim = await client.invokeContract({
     contract: address,
@@ -165,6 +198,10 @@ export async function prove(state: Booking, p: Proposal, actor: Actor) {
   const q = state.request;
   if (!q || !state.requestId || !state.review)
     throw Error('Refresh the funded request and review its terms.');
+  if ((await reviewedPolicyHash(state.review)) !== q.policyHash)
+    throw Error(
+      'The displayed review and delivery terms differ from the funded booking.',
+    );
   await checkAgreement(p, state.review);
   const challenge = await api<PinnedChallenge>(
     '/chain/challenges',

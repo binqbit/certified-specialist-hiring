@@ -104,3 +104,58 @@ test('substituting sendable ABI parameters while preserving the reviewed values 
     await assert.rejects(fundingParameters({ ...fixture, parameter: encoded }, fixture.review.buyer));
   }
 });
+
+test('work funding binds the exact delivery signer, review period and correction limit', async () => {
+  const work = JSON.parse(
+    readFileSync(
+      new URL(
+        '../../fixtures/wallet/work-funding-review.json',
+        import.meta.url,
+      ),
+    ),
+  );
+  const schema = Buffer.from(
+    getUpdateContractParameterSchema(
+      Uint8Array.from(actualSchema).buffer,
+      ContractName.fromString('marketplace'),
+      EntrypointName.fromString('submitWorkRequest'),
+    ),
+  ).toString('base64');
+  assert.equal(work.schema, schema);
+  const signed = await fundingParameters(work, work.review.buyer);
+  assert.equal(
+    Parameter.toHexString(Parameter.fromBase64SchemaType(schema, signed)),
+    work.parameter,
+  );
+  for (const edit of [
+    (p) => {
+      delete p.method;
+    },
+    (p) => {
+      delete p.review.delivery;
+    },
+    (p) => {
+      p.review.delivery.maxCorrections++;
+    },
+    (p) => {
+      p.review.delivery.deliveryKey = '1a'.repeat(32);
+    },
+    (p) => {
+      p.review.delivery.reviewHours++;
+    },
+    (p) => {
+      p.review.delivery.maxCorrections = 65538;
+    },
+    (p) => {
+      const args = structuredClone(signed);
+      args.work_policy.max_corrections += 1n;
+      p.parameter = Parameter.toHexString(
+        Parameter.fromBase64SchemaType(schema, args),
+      );
+    },
+  ]) {
+    const changed = structuredClone(work);
+    edit(changed);
+    await assert.rejects(fundingParameters(changed, work.review.buyer));
+  }
+});
