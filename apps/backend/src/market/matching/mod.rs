@@ -453,11 +453,11 @@ fn accepted(r: &Requirements, q: Option<&Qualification>) -> bool {
         || q.and_then(|v| v.policy_id.as_ref())
             .is_some_and(|id| r.accepted_policy_ids.contains(id))
 }
-pub(in crate::market) async fn check_client_terms(
+pub(in crate::market) async fn client_terms_allowed(
     db: &mut PgConnection,
     id: &str,
     deadline: NaiveDate,
-) -> Result<()> {
+) -> Result<bool> {
     // Serialize brief edits with this agreement, including the original budget check.
     #[derive(sqlx::FromRow)]
     struct Constraints {
@@ -474,17 +474,25 @@ pub(in crate::market) async fn check_client_terms(
         LEFT JOIN public.market_brief_requirements r ON (r.brief_id,r.revision)=(b.id,b.revision)
         WHERE p.id=$1 FOR UPDATE OF b").bind(id).fetch_one(db).await?;
     let r = c.requirements.0;
-    if deadline > r.latest_deadline.unwrap_or(c.deadline)
-        || !accepted(&r, c.selected.as_ref().map(|q| &q.0))
-        || r.specialty.as_ref().is_some_and(|s| {
-            !c.specialty
+    Ok(deadline <= r.latest_deadline.unwrap_or(c.deadline)
+        && accepted(&r, c.selected.as_ref().map(|q| &q.0))
+        && r.specialty.as_ref().is_none_or(|s| {
+            c.specialty
                 .as_ref()
                 .is_some_and(|label| s.eq_ignore_ascii_case(label))
-        })
-    {
-        return Err(invalid(
+        }))
+}
+
+pub(in crate::market) async fn check_client_terms(
+    db: &mut PgConnection,
+    id: &str,
+    deadline: NaiveDate,
+) -> Result<()> {
+    if client_terms_allowed(db, id, deadline).await? {
+        Ok(())
+    } else {
+        Err(invalid(
             "The client must review the current brief requirements before agreement.",
-        ));
+        ))
     }
-    Ok(())
 }

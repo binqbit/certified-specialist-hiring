@@ -66,6 +66,13 @@ def check_matching(origin):
     invite = {"briefId":brief["id"], "briefRevision":2, "offerId":offer["id"], "offerRevision":2}
     request("POST","/proposals",buyer,{**invite,"requiredQualification":qualification(other_id)},422)
     proposal = request("POST","/proposals",buyer,{**invite,"requiredQualification":qualification(required_id)})
+    agent_path="/proposals/"+proposal["id"]+"/agent/context"
+    buyer_context=request("GET",agent_path,buyer)
+    seller_context=request("GET",agent_path,seller)
+    assert buyer_context["private"]["matching"]["acceptedPolicyIds"] == [required_id]
+    assert "acceptedPolicyIds" not in json.dumps(seller_context)
+    assert seller_context["shared"]["offer"]["deadlineRates"] == rates
+    assert buyer_context["shared"]["brief"]["evidence"] == [approved]
     public_check = request("GET","/proposals/"+proposal["id"]+"/eligibility",seller)
     assert "effortNeeded" in public_check["unknowns"]
     assert str(inputs["budgetMicroCcd"]) not in json.dumps(public_check)
