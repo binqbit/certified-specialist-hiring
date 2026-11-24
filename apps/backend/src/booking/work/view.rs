@@ -141,9 +141,9 @@ pub(super) async fn assignments(State(w): State<Workspace>, headers: HeaderMap) 
     if w.mode != Mode::Wallet {
         return Ok(Json(json!({"items":[]})));
     }
-    let d = chain::deployment()
-        .map_err(unavailable)?
-        .ok_or_else(|| bad("No deployment configured."))?;
+    let Some(d) = chain::deployment().map_err(unavailable)? else {
+        return Ok(Json(json!({"items":[]})));
+    };
     let key = d.key();
     let account = terms::account(&actor.id)?;
     let ids:Vec<String>=sqlx::query_scalar("SELECT proposal_id FROM public.booking_sync WHERE deployment=$1 AND (snapshot->'reviewers') ? $2 ORDER BY proposal_id")

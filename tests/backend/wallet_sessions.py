@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Rust wallet session integration test on a private PostgreSQL Unix socket."""
+"""Exercise wallet sessions and finalized booking cursors on a private PostgreSQL socket."""
 
 import os
 from pathlib import Path
@@ -32,14 +32,19 @@ def main():
         options = shlex.join(["-h", "", "-k", tmp, "-p", "5432"])
         run(["pg_ctl", "-D", data, "-l", Path(tmp) / "postgres.log", "-w", "-o", options, "start"])
         try:
-            migrations = ROOT / "apps/backend/migrations"
-            run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c", "CREATE ROLE csh_app LOGIN",
-                 "-f", migrations / "0002_identity.sql",
-                 "-f", migrations / "0006_profile_avatars.sql"], stdout=subprocess.DEVNULL)
+            run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "-c", "CREATE ROLE csh_app LOGIN"],
+                stdout=subprocess.DEVNULL)
+            password = Path(tmp) / "local_password"
+            password.touch(mode=0o600)
+            password.write_text("private-socket", encoding="ascii")
+            env.update(POSTGRES_HOST=tmp, POSTGRES_PORT="5432", POSTGRES_USER="postgres",
+                       POSTGRES_DB="postgres", POSTGRES_PASSWORD_FILE=str(password),
+                       CSH_LOCAL_PERSONAS="false")
+            run(["cargo", "run", "--locked", "-p", "backend", "--bin", "api", "--", "migrate"])
             env["CSH_TEST_DATABASE_URL"] = "postgresql://csh_app@localhost/postgres?" + urlencode({"host": tmp})
-            run(["cargo", "test", "--locked", "-p", "backend", "--lib",
-                 "identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
-                 "--", "--exact", "--ignored"])
+            for scenario in ("identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
+                             "booking::sync::tests::cursor_preserves_latest_finalized_state_after_delayed_reads"):
+                run(["cargo", "test", "--locked", "-p", "backend", "--lib", scenario, "--", "--exact", "--ignored"])
         finally:
             run(["pg_ctl", "-D", data, "-w", "-m", "fast", "stop"])
 

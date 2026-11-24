@@ -234,7 +234,7 @@ mod tests {
         )
         .bind(&proposal)
         .bind(deployment)
-        .bind([3; 32].as_slice())
+        .bind([3_u8; 32].as_slice())
         .execute(&mut *tx)
         .await
         .unwrap();

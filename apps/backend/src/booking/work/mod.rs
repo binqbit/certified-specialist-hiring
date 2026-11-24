@@ -82,17 +82,18 @@ async fn resolve(w: &Workspace, actor: &Actor, proposal: &str) -> ApiResult<Opti
         return Ok(None);
     }
     let account = terms::account(&actor.id)?;
-    let mut s = w.snapshot().await?;
+    let deployment = chain::deployment().map_err(unavailable)?.map(|d| d.key());
     let row:Option<(String,String,Option<Vec<u8>>)>=sqlx::query_as(
        "SELECT p.client_id,p.specialist_id,k.salt FROM public.market_proposals p LEFT JOIN public.booking_keys k
         ON k.proposal_id=p.id AND k.deployment=$2 WHERE p.id=$1")
-       .bind(proposal).bind(&s.key).fetch_optional(&w.pool).await.map_err(unavailable)?;
+       .bind(proposal).bind(deployment).fetch_optional(&w.pool).await.map_err(unavailable)?;
     let (client, specialist, salt) = row.ok_or_else(hidden)?;
     let buyer = terms::account(&client)?;
     let specialist = terms::account(&specialist)?;
     let participant = account == buyer || account == specialist;
     let absent = || if participant { Ok(None) } else { Err(hidden()) };
     let Some(salt) = salt else { return absent() };
+    let mut s = w.snapshot().await?;
     if !s.supports_work().await? {
         return absent();
     }
