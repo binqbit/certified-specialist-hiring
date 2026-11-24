@@ -1,6 +1,6 @@
 # Internal negotiation agents
 
-Each request belongs to the account authenticated by the Rust API. The worker calls OpenAI for the task the owner selected. During negotiation it acts on one proposal under one party’s permissions. A shared proposal records the permitted terms or clarification. Each owner’s model explanation stays private. Wallet transactions require separate approval.
+Each request belongs to the account authenticated by the Rust API. The worker calls OpenAI for the task the owner selected. During negotiation it acts on one proposal under one party’s permissions. A shared proposal records the permitted terms or clarification. Each owner’s explanation stays private. If a reviewed quote conflicts with that owner’s price, budget, effort or deadline limit, the worker reports the checked discrepancy. Wallet transactions require separate approval.
 
 ## Enable the worker
 

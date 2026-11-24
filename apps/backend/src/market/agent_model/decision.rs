@@ -52,10 +52,72 @@ fn redact(value: &mut Value, owner_handles: &[&str]) {
     }
 }
 
+// Only compare terms with the authenticated owner's private limits. A review is
+// nonbinding, but its explanation must still describe the actual quoted terms.
+fn quote_limit_issue(quote: &Value, settings: &Value, budget: Option<i64>) -> Option<String> {
+    fn ccd(micro: i64) -> String {
+        let decimal = format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000);
+        format!(
+            "{} CCD",
+            decimal.trim_end_matches('0').trim_end_matches('.')
+        )
+    }
+
+    let price = quote["priceMicroCcd"].as_i64()?;
+    if let Some(limit) = budget.filter(|limit| price > *limit) {
+        return Some(format!(
+            "The quoted price of {} exceeds your remaining budget of {}.",
+            ccd(price),
+            ccd(limit)
+        ));
+    }
+    if let Some(limit) = settings["maxPriceMicroCcd"]
+        .as_i64()
+        .filter(|limit| price > *limit)
+    {
+        return Some(format!(
+            "The quoted price of {} exceeds your maximum of {}.",
+            ccd(price),
+            ccd(limit)
+        ));
+    }
+    if let Some(limit) = settings["minPriceMicroCcd"]
+        .as_i64()
+        .filter(|limit| price < *limit)
+    {
+        return Some(format!(
+            "The quoted price of {} is below your minimum of {}.",
+            ccd(price),
+            ccd(limit)
+        ));
+    }
+    if let (Some(minutes), Some(limit)) =
+        (quote["minutes"].as_i64(), settings["maxMinutes"].as_i64())
+    {
+        if minutes > limit {
+            return Some(format!(
+                "The quoted {minutes} minutes exceed your limit of {limit} minutes."
+            ));
+        }
+    }
+    if let (Some(date), Some(limit)) = (
+        quote["deadline"].as_str(),
+        settings["latestDeadline"].as_str(),
+    ) {
+        if date > limit {
+            return Some(format!(
+                "The quoted deadline of {date} falls after your latest allowed date of {limit}."
+            ));
+        }
+    }
+    None
+}
+
 struct Context<'a> {
     input: Value,
     questions: Vec<&'a Value>,
     latest: Option<&'a Value>,
+    quote_issue: Option<String>,
     specialist: bool,
     can_quote: bool,
     can_clarify: bool,
@@ -141,11 +203,20 @@ impl<'a> Context<'a> {
             .filter_map(|id| id.as_str())
             .filter(|s| !s.is_empty())
             .collect();
+        let latest = records(&shared["quotes"]).next_back();
+        let budget = if specialist {
+            None
+        } else {
+            private["remainingBudgetMicroCcd"].as_i64()
+        };
+        let quote_issue = latest.and_then(|quote| quote_limit_issue(quote, settings, budget));
+        input["currentQuoteLimitIssue"] = json!(quote_issue);
         redact(&mut input, &handles);
         Self {
             input,
             questions,
-            latest: records(&shared["quotes"]).next_back(),
+            latest,
+            quote_issue,
             specialist,
             can_quote: settings["canProposeQuote"] == true,
             can_clarify: settings["canClarify"] == true,
@@ -290,10 +361,21 @@ impl<'a> Context<'a> {
             action["expectedMandateRevision"] = snapshot["settings"]["mandateRevision"].clone();
             serde_json::from_value::<Intent>(action).map_err(|_| DecisionError::Invalid)
         };
+        let reviewing = duplicate || action["kind"] == "requestOwnerReview";
         let mut intent = bind(action)?;
         if let Some(latest) = self.latest.filter(|_| duplicate) {
             intent = bind(json!({"kind":"requestOwnerReview","reason":"reviewTerms",
                                "terms":fields(latest,&["priceMicroCcd","minutes","deadline"])}))?;
+        }
+        if reviewing {
+            if let (Some(quote), Some(issue)) = (self.latest, &self.quote_issue) {
+                intent = bind(json!({"kind":"requestOwnerReview","reason":"ownerDecision",
+                             "terms":fields(quote,&["priceMicroCcd","minutes","deadline"])}))?;
+                return Ok((
+                    intent,
+                    format!("{issue} Review these terms before continuing."),
+                ));
+            }
         }
         Ok((intent, explanation.to_owned()))
     }
@@ -336,6 +418,25 @@ mod tests {
            "settings":{"policyRevision":3,"mandateRevision":2,"canProposeQuote":true,"canClarify":true},
            "private":{"remainingBudgetMicroCcd":6192,"matching":{"estimatedMinutes":15,"sharedEvidence":[{"url":"https://secret.invalid/private"}]}},
            "finalizedBooking":{"privateField":"never export"}})
+    }
+
+    #[test]
+    fn review_cannot_describe_an_over_budget_quote_as_affordable() {
+        let mut snapshot = snapshot("client");
+        snapshot["shared"]["quotes"][0]["priceMicroCcd"] = json!(72_000_000);
+        snapshot["private"]["remainingBudgetMicroCcd"] = json!(65_000_000);
+        let ctx = Context::new(&snapshot);
+        let false_review = json!({"action":{"kind":"requestOwnerReview","reason":"reviewTerms"},
+                                     "explanation":"The quoted terms fit your budget."});
+        let (intent, summary) = ctx.parse(false_review, &snapshot).unwrap();
+        assert_eq!(json!(intent)["reason"], "ownerDecision");
+        assert!(summary.contains("72 CCD exceeds your remaining budget of 65 CCD"));
+        assert_eq!(
+            ctx.input["currentQuoteLimitIssue"],
+            "The quoted price of 72 CCD exceeds your remaining budget of 65 CCD."
+        );
+        snapshot["role"] = json!("specialist");
+        assert!(Context::new(&snapshot).input["currentQuoteLimitIssue"].is_null());
     }
 
     #[test]
