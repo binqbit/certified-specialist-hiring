@@ -20,7 +20,7 @@ pub(super) struct Programme {
 }
 
 pub(super) static PROGRAMMES: LazyLock<Vec<Programme>> = LazyLock::new(|| {
-    serde_json::from_str::<Catalogue>(web3id_verifier::discovery::RECOMMENDATIONS)
+    serde_json::from_str::<Catalogue>(marketplace_chain::discovery::RECOMMENDATIONS)
         .expect("bundled qualification catalogue")
         .specialties
         .into_iter()

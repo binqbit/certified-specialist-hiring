@@ -15,12 +15,18 @@ struct Catalogue {
 #[derive(Deserialize)]
 struct Specialty {
     id: String,
-    recommendations: Vec<Recommendation>,
+    recommendations: Vec<Programme>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Recommendation {
+pub struct Programme {
+    pub programme_id: String,
+    pub title: String,
+    pub issuer: String,
+    pub source_url: String,
+    pub rationale: String,
+    #[serde(skip_serializing)]
     policy_pins: Vec<PolicyPin>,
 }
 
@@ -50,6 +56,13 @@ impl Catalogue {
 static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| {
     serde_json::from_str(RECOMMENDATIONS).expect("invalid bundled recommendations")
 });
+
+pub fn programmes() -> impl Iterator<Item = &'static Programme> {
+    CATALOGUE
+        .specialties
+        .iter()
+        .flat_map(|specialty| specialty.recommendations.iter())
+}
 
 pub enum Listing {
     Web3Id {
@@ -142,7 +155,7 @@ mod tests {
     #[test]
     fn advisory_matches_the_exact_network_and_policy() {
         let catalogue: Catalogue = serde_json::from_value(json!({"specialties":[{"id":"cloud",
-            "recommendations":[{"policyPins":[{"genesisHash":"chain","policyId":"award"}]}]}]}))
+            "recommendations":[{"programmeId":"DEMO","title":"Demo","issuer":"Example","sourceUrl":"https://example.org","rationale":"Introductory","policyPins":[{"genesisHash":"chain","policyId":"award"}]}]}]}))
         .unwrap();
         assert_eq!(catalogue.recommended_for("chain", "award"), ["cloud"]);
         assert!(catalogue.recommended_for("other", "award").is_empty());

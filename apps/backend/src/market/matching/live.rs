@@ -7,7 +7,7 @@ use concordium_rust_sdk::{
 use concordium_std::{AccountAddress, Timestamp};
 use marketplace::{BookingCalendarQuery, BookingDay, DayCapacity, DayKey, SetOffer};
 use serde::Serialize;
-use web3id_verifier::{chain::Chain, discovery::RegistryEvidence};
+use marketplace_chain::{chain::Chain, discovery::RegistryEvidence};
 
 pub(super) struct Finalized {
     market: ContractClient<()>,

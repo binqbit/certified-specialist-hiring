@@ -1,0 +1,17 @@
+[package]
+name = "marketplace-chain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+anyhow = "1"
+concordium-rust-sdk = "=10.0.0"
+concordium-std = "=11.0.0"
+ed25519-dalek = "=2.2.0"
+hex = "0.4"
+marketplace = { path = "../../contracts/marketplace" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros"] }
+tonic = { version = "0.12", features = ["tls-webpki-roots"] }

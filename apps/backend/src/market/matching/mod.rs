@@ -14,7 +14,7 @@ use policy::{DeadlineRate, Evidence, Requirements};
 use serde::{Deserialize, Serialize};
 use sqlx::{types::Json as DbJson, PgConnection};
 use tokio::time::{timeout_at, Duration, Instant};
-use web3id_verifier::discovery::RegistryEvidence;
+use marketplace_chain::discovery::RegistryEvidence;
 
 const READ_BUDGET: Duration = Duration::from_secs(12);
 
@@ -410,7 +410,7 @@ pub(crate) async fn funding_feasible(
     let checks = async {
         let mut registry = market.clone();
         let (programme, calendar) = tokio::try_join!(
-            web3id_verifier::chain::Chain::programme_at(&mut registry, block, terms.qualification),
+            marketplace_chain::chain::Chain::programme_at(&mut registry, block, terms.qualification),
             calendar_at(
                 market,
                 block,

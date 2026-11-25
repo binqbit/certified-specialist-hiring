@@ -51,4 +51,4 @@ COPY packages/booking-wallet/ packages/booking-wallet/
 COPY --from=wallet-deps /workspace/packages/booking-wallet/node_modules packages/booking-wallet/node_modules
 RUN npm --prefix packages/booking-wallet run build
 ENV CARGO_NET_OFFLINE=true
-CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix packages/booking-wallet test && node --test services/web3id-verifier/catalog/recommendations.test.mjs"]
+CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix packages/booking-wallet test && node --test crates/marketplace-chain/catalog/recommendations.test.mjs"]

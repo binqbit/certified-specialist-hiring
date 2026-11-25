@@ -1,5 +1,5 @@
 [workspace]
-members = ["apps/backend", "contracts/marketplace", "contracts/audit", "crates/auditor-interface", "services/web3id-verifier"]
+members = ["apps/backend", "contracts/marketplace", "contracts/audit", "crates/auditor-interface", "crates/marketplace-chain", "services/web3id-verifier"]
 resolver = "2"
 
 [profile.release]

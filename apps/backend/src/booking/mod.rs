@@ -25,7 +25,7 @@ use rand::{rngs::OsRng, RngCore};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use web3id_verifier::chain::Chain;
+use marketplace_chain::chain::Chain;
 
 use crate::{
     chain,

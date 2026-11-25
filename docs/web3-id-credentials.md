@@ -15,7 +15,7 @@ These programmes already exist. The links below identify how employers can verif
 
 ## Find suitable qualifications and inspect a specialist's evidence
 
-The marketplace publishes default recommendations by specialty. For cloud foundations the buyer can choose the programme relevant to the work, such as AWS or Azure. Each entry identifies the issuer, the programme or exam code, what it assesses, and issuer-controlled sources for verification. Clients may also consider programmes and independent certifications outside this catalogue. [Machine-readable catalogue](../services/web3id-verifier/catalog/recommendations.json)
+The marketplace publishes default recommendations by specialty. For cloud foundations the buyer can choose the programme relevant to the work, such as AWS or Azure. Each entry identifies the issuer, the programme or exam code, what it assesses, and issuer-controlled sources for verification. Clients may also consider programmes and independent certifications outside this catalogue. [Machine-readable catalogue](../crates/marketplace-chain/catalog/recommendations.json)
 
 Specialists can call `setMyQualifications` with a new revision and a list of claims. A `Web3Id` claim points to a published policy digest. An `External` claim supplies an award title, a named issuer and a public verification URL. Use a shareable credential page that the holder is comfortable putting on chain. Anyone can read the current entry with `viewQualifications(account)`. A finalized profile update establishes which account published the claim.
 

@@ -477,6 +477,7 @@ dependencies = [
  "hex",
  "image",
  "marketplace",
+ "marketplace-chain",
  "mime",
  "prometheus",
  "rand 0.8.8",
@@ -493,7 +494,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
- "web3id-verifier",
 ]
 
 [[package]]
@@ -2427,6 +2427,22 @@ dependencies = [
  "iri-string",
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "marketplace-chain"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "concordium-rust-sdk",
+ "concordium-std",
+ "ed25519-dalek",
+ "hex",
+ "marketplace",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tonic",
 ]
 
 [[package]]
@@ -4681,12 +4697,12 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "marketplace",
+ "marketplace-chain",
  "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
- "tonic",
  "tower 0.5.3",
  "tower-http",
  "zeroize",

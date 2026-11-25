@@ -16,7 +16,7 @@ npm test
 npm run build
 cd ../..
 cargo test --locked -p web3id-verifier --test proof -- --include-ignored
-node --test services/web3id-verifier/catalog/recommendations.test.mjs
+node --test crates/marketplace-chain/catalog/recommendations.test.mjs
 ```
 
 The tests issue synthetic commitments, generate cryptographic presentations with the holder key and verify the issuer signature and holder proof. An HTTP integration test exchanges a challenge for encoded confirmation bytes and submits those bytes to the local Concordium Wasm engine. It supplies finalized data through a local test reader. A separate test uses two funded requests and a compiled CIS-4 registry to exercise revocation after proof verification. The proof contains only the qualification code and the two issuer-signed fragments of the specialist account. Public confirmation includes the holder key, which can link bookings involving the same credential.

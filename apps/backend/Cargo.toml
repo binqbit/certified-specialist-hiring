@@ -14,7 +14,7 @@ auditor-interface = { path = "../../crates/auditor-interface" }
 base64 = "0.22"
 marketplace = { path = "../../contracts/marketplace" }
 mime = "0.3"
-web3id-verifier = { path = "../../services/web3id-verifier" }
+marketplace-chain = { path = "../../crates/marketplace-chain" }
 anyhow = "1"
 axum = "=0.7.9"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }

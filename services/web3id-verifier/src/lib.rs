@@ -1,5 +1,4 @@
-pub mod chain;
-pub mod discovery;
+pub use marketplace_chain::{chain, discovery};
 pub mod http;
 pub mod proof;
 

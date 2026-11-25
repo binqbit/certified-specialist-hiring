@@ -52,14 +52,14 @@ pub(crate) fn deployment() -> anyhow::Result<Option<Deployment>> {
 /// Process configuration is fixed at startup. Funding, discovery and recovery
 /// use the same connection and independently pin each read to a finalized block.
 pub(crate) async fn configured(
-) -> anyhow::Result<&'static (Deployment, web3id_verifier::chain::Chain)> {
-    static CONNECTION: tokio::sync::OnceCell<(Deployment, web3id_verifier::chain::Chain)> =
+) -> anyhow::Result<&'static (Deployment, marketplace_chain::chain::Chain)> {
+    static CONNECTION: tokio::sync::OnceCell<(Deployment, marketplace_chain::chain::Chain)> =
         tokio::sync::OnceCell::const_new();
     CONNECTION
         .get_or_try_init(|| async {
             let deployment =
                 deployment()?.context("The marketplace deployment is not configured.")?;
-            let chain = web3id_verifier::chain::Chain::connect(
+            let chain = marketplace_chain::chain::Chain::connect(
                 &env::var("CSH_TESTNET_NODE")?,
                 TESTNET_GENESIS_BLOCK_HASH,
                 deployment.market,

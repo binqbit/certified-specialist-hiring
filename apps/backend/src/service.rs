@@ -201,9 +201,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
                 get(|| async {
                     (
                         [(CONTENT_TYPE, "application/json")],
-                        include_str!(
-                            "../../../services/web3id-verifier/catalog/recommendations.json"
-                        ),
+                        marketplace_chain::discovery::RECOMMENDATIONS,
                     )
                 }),
             )
