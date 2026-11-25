@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   MessageCircleQuestion,
+  FileText,
   ReceiptText,
   Target,
   Clock,
@@ -50,7 +51,14 @@ interface Clarification {
   proposalRevision: number;
   askedBy: string;
   topic: keyof typeof topics;
-  answer: 'confirmed' | 'needsRevision' | null;
+  answer: 'confirmed' | 'needsRevision' | 'notKnown' | null;
+  answeredBy?: string | null;
+  answeredAt?: string | null;
+  note?: string | null;
+  sourceUrl?: string | null;
+  humanReply?: boolean;
+  humanQuestion?: boolean;
+  questionText?: string | null;
 }
 export interface AgentContext {
   role: 'client' | 'specialist';
@@ -70,13 +78,49 @@ export interface AgentContext {
     brief: { deadline: string };
   };
 }
-const topics = {
+export const topics = {
   scope: 'Is the shared scope complete?',
   acceptanceCriteria: 'Are the acceptance criteria complete?',
   deadline: 'Is the proposed deadline suitable?',
   effort: 'Is the estimated effort suitable?',
   qualification: 'Is the selected qualification appropriate?',
+  portfolioContribution:
+    'Is the specialist’s contribution described in the shared portfolio evidence?',
+  projectMaterials: 'Has the client shared project references?',
 };
+export function questionChoices(
+  role: AgentContext['role'],
+  revision: number,
+  owner: string,
+  history: Clarification[],
+) {
+  const icons = {
+    scope: Target,
+    acceptanceCriteria: ListChecks,
+    deadline: Clock,
+    effort: ClipboardCheck,
+    qualification: BadgeCheck,
+    portfolioContribution: ClipboardCheck,
+    projectMaterials: FileText,
+  };
+  return (Object.keys(topics) as (keyof typeof topics)[])
+    .filter(
+      (topic) =>
+        !(topic === 'portfolioContribution' && role === 'specialist') &&
+        !(topic === 'projectMaterials' && role === 'client') &&
+        !history.some(
+          (q) =>
+            q.topic === topic &&
+            q.proposalRevision === revision &&
+            q.askedBy === owner,
+        ),
+    )
+    .map((topic) => ({
+      value: topic,
+      label: topics[topic],
+      icon: icons[topic],
+    }));
+}
 const reviewReasons = {
   ownerDecision: 'Your agent needs your decision.',
   quoteMandateRequired: 'This offer requires your permission to publish.',
@@ -107,7 +151,16 @@ function TurnForm({
   const [kind, setKind] = useState<'terms' | 'clarify'>(
     ctx.role === 'client' && ctx.status !== 'quoted' ? 'clarify' : 'terms',
   );
-  const [topic, setTopic] = useState('scope');
+  const questions = questionChoices(
+    ctx.role,
+    ctx.revision,
+    actor.id,
+    ctx.shared.clarifications,
+  );
+  const [chosenTopic, setTopic] = useState('');
+  const topic = questions.some((q) => q.value === chosenTopic)
+    ? chosenTopic
+    : (questions[0]?.value ?? '');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const stale =
@@ -208,19 +261,7 @@ function TurnForm({
               label="Shared question"
               value={topic}
               onChange={setTopic}
-              options={Object.entries(topics).map(([value, label]) => ({
-                value,
-                label,
-                icon: (
-                  {
-                    scope: Target,
-                    acceptanceCriteria: ListChecks,
-                    deadline: Clock,
-                    effort: ClipboardCheck,
-                    qualification: BadgeCheck,
-                  } as const
-                )[value as keyof typeof topics],
-              }))}
+              options={questions}
             />
           ) : (
             <div className="field-grid">
@@ -250,7 +291,9 @@ function TurnForm({
           )}
           <button
             className="button secondary"
-            disabled={action.busy || action.conflict}
+            disabled={
+              action.busy || action.conflict || (kind === 'clarify' && !topic)
+            }
           >
             {review ? 'Resume with this action' : 'Queue agent action'}
           </button>
@@ -276,20 +319,8 @@ function TurnForm({
 }
 
 export function AgentDialogue(props: Props) {
-  const { ctx, actor, path, refresh } = props;
-  const reply = useWrite(actor);
+  const { ctx } = props;
   const open = ctx.status === 'quoted' || ctx.status === 'invited';
-  async function answer(id: string, answer: 'confirmed' | 'needsRevision') {
-    const result = await reply.write(path + '/intents', {
-      kind: 'answerClarification',
-      clarificationId: id,
-      answer,
-      expectedProposalRevision: ctx.revision,
-      expectedPolicyRevision: ctx.settings.policyRevision,
-      expectedMandateRevision: ctx.settings.mandateRevision,
-    });
-    if (result) refresh();
-  }
   return (
     <>
       {ctx.ownerReviews.length > 0 && (
@@ -298,53 +329,6 @@ export function AgentDialogue(props: Props) {
           {ctx.ownerReviews.map((review) => (
             <TurnForm key={review.id} {...props} review={review} />
           ))}
-        </section>
-      )}
-      {ctx.shared.clarifications.length > 0 && (
-        <section className="stack compact">
-          <h3>Shared clarifications</h3>
-          {ctx.shared.clarifications.map((q) => (
-            <div key={q.id}>
-              <strong>{topics[q.topic]}</strong>
-              <p className="muted">
-                Revision {q.proposalRevision} ·{' '}
-                {q.answer === 'confirmed'
-                  ? 'Confirmed'
-                  : q.answer === 'needsRevision'
-                    ? 'Revision requested'
-                    : q.proposalRevision !== ctx.revision
-                      ? 'Superseded'
-                      : 'Awaiting reply'}
-              </p>
-              {!q.answer &&
-                q.askedBy !== actor.id &&
-                q.proposalRevision === ctx.revision &&
-                open &&
-                (ctx.settings.canClarify ? (
-                  <div className="form-actions">
-                    <button
-                      className="button secondary"
-                      disabled={reply.busy}
-                      onClick={() => answer(q.id, 'confirmed')}
-                    >
-                      Reply: confirmed
-                    </button>
-                    <button
-                      className="text-link"
-                      disabled={reply.busy}
-                      onClick={() => answer(q.id, 'needsRevision')}
-                    >
-                      Request a revision
-                    </button>
-                  </div>
-                ) : (
-                  <p>
-                    Enable clarification permission to reply through your agent.
-                  </p>
-                ))}
-            </div>
-          ))}
-          {reply.error && <ErrorBox retry={refresh}>{reply.error}</ErrorBox>}
         </section>
       )}
       {open && (

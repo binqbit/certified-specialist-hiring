@@ -1,4 +1,9 @@
 import type { Actor } from './api';
+import {
+  CandidateRecommendation,
+  type Candidate,
+} from './CandidateRecommendation';
+import './research.css';
 import { useQuery, useWrite } from './api';
 import { ErrorBox, Loading } from './ui';
 
@@ -10,21 +15,6 @@ type AnalysisStatus =
   | 'unavailable'
   | 'failed'
   | 'stale';
-interface Candidate {
-  offerId: string;
-  offerRevision: number;
-  title: string;
-  status: 'feasible' | 'alternative' | 'unknown' | 'infeasible';
-  references: {
-    kind: 'offer' | 'qualification' | 'source' | 'fit';
-    label: string;
-    url?: string | null;
-  }[];
-  briefExcerpt?: string | null;
-  reasonCodes: string[];
-  finalizedBlock?: string | null;
-  checkedAt?: string | null;
-}
 interface Analysis {
   status: AnalysisStatus;
   jobId: string | null;
@@ -32,17 +22,25 @@ interface Analysis {
   briefRevision: number;
   candidateCount: number;
   assessedCount: number;
+  emptyReason?:
+    | 'noPublishedOffers'
+    | 'noSpecialtyMatch'
+    | 'noAcceptedQualification'
+    | null;
   checkedAt?: string | null;
   model?: string;
   items?: Candidate[];
 }
 
-const fitLabels = {
-  feasible: 'Meets the checked requirements',
-  alternative: 'Alternative within your flexible deadline',
-  unknown: 'Checks incomplete',
-  infeasible: 'Requirements not met',
+const emptyReasons = {
+  noPublishedOffers:
+    'There are no published offers from other specialists in this catalogue.',
+  noSpecialtyMatch:
+    'No published offers match the specialty required by this brief.',
+  noAcceptedQualification:
+    'No matching offer lists one of the qualifications accepted by this brief.',
 };
+
 const processing = (data: Analysis) =>
   data.status === 'pending' || data.status === 'running';
 
@@ -127,65 +125,14 @@ export function CandidateAnalysis({
                   {report.model && ' · ' + report.model}
                 </p>
               )}
-              <ol className="agent-receipts">
+              <ol className="research-results">
                 {report.items?.map((item) => (
-                  <li key={item.offerId}>
-                    <a
-                      className="text-link"
-                      href={
-                        '/offers/' +
-                        encodeURIComponent(item.offerId) +
-                        '?brief=' +
-                        encodeURIComponent(id)
-                      }
-                    >
-                      {item.title}
-                    </a>
-                    <p>
-                      <strong>{fitLabels[item.status]}</strong> · Offer revision{' '}
-                      {item.offerRevision}
-                    </p>
-                    {item.briefExcerpt && (
-                      <p>
-                        <strong>From your brief</strong> · “{item.briefExcerpt}”
-                      </p>
-                    )}
-                    {item.references.length > 0 && (
-                      <ul aria-label="Evidence for this comparison">
-                        {item.references.map((ref, i) => (
-                          <li key={i}>
-                            {ref.url && /^https:\/\//i.test(ref.url) ? (
-                              <a
-                                href={ref.url}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                {ref.label}
-                              </a>
-                            ) : (
-                              ref.label
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {item.reasonCodes.map((code) => (
-                      <p key={code}>{reasons[code] ?? code}</p>
-                    ))}
-                    {item.finalizedBlock && (
-                      <details>
-                        <summary>Verification snapshot</summary>
-                        <p>
-                          Finalized block <code>{item.finalizedBlock}</code>
-                        </p>
-                        {item.checkedAt && (
-                          <small>
-                            {new Date(item.checkedAt).toLocaleString()}
-                          </small>
-                        )}
-                      </details>
-                    )}
-                  </li>
+                  <CandidateRecommendation
+                    key={item.offerId}
+                    item={item}
+                    briefId={id}
+                    reasons={reasons}
+                  />
                 ))}
               </ol>
             </>
@@ -200,13 +147,25 @@ export function CandidateAnalysis({
             </p>
           ) : report.candidateCount === 0 ? (
             <p>
-              No published offers meet your catalogue filters.{' '}
-              <a
-                className="text-link"
-                href={'/briefs/' + encodeURIComponent(id) + '/edit'}
-              >
-                Review brief requirements
-              </a>
+              {report.emptyReason
+                ? emptyReasons[report.emptyReason]
+                : 'No published offers meet your catalogue filters.'}{' '}
+              {report.emptyReason === 'noPublishedOffers' ? (
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={state.reload}
+                >
+                  Check the catalogue again
+                </button>
+              ) : (
+                <a
+                  className="text-link"
+                  href={'/briefs/' + encodeURIComponent(id) + '/edit'}
+                >
+                  Review brief requirements
+                </a>
+              )}
             </p>
           ) : (
             <>
@@ -235,7 +194,7 @@ export function CandidateAnalysis({
                       ? 'offer matches'
                       : 'offers match'}{' '}
                     your catalogue filters. Running the search sends your
-                    brief’s scope, acceptance criteria and details of
+                    brief’s scope, acceptance criteria and evidence about
                     {report.assessedCount === 1
                       ? ' one shortlisted offer'
                       : ' up to ' +

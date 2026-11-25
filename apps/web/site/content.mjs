@@ -45,14 +45,14 @@ export const documents = {
       {
         id: 'directory', title: 'Your public listing',
         text: [
-          'When you publish an offer, directory visitors can see your account identifier, display name, service description, rate, and the qualification titles, issuers and sources you list. Anyone with your Concordium address can open your public account page to see your published offers and any profile photo you upload. The photo is public even if you have no published offers. Use a photo you have permission to share.',
+          'When you publish an offer, directory visitors can see your account identifier, display name, service description, rate, and the qualifications and portfolio sources you list, including any project role, contribution, excerpt or public record you attach. Anyone with your Concordium address can open your public account page to see your published offers and any profile photo you upload. The photo is public even if you have no published offers. Use a photo you have permission to share.',
           'The service crops your photo to a 256 × 256 thumbnail, strips the original metadata and stores the thumbnail in its database. Replacing or removing it retires its previous address on this service.',
         ],
       },
       {
         id: 'workspace', title: 'Briefs, budgets and proposals',
         text: [
-          'The workspace stores drafts, budgets, invitations, quotes and agreement revisions in PostgreSQL. A saved brief and its budget are private to the client in the application. Sharing a brief gives the selected specialist its scope, acceptance criteria, deadline and selected qualification. Your budget stays private.',
+          'The workspace stores drafts, budgets, invitations, quotes and agreement revisions in PostgreSQL. A saved brief and its budget are private to the client in the application. Sharing a brief gives the selected specialist its scope, acceptance criteria, deadline and selected qualification, plus the project sources you approved for sharing. Your budget stays private.',
           'The parties can read their shared proposal and earlier quotes. Editing a listing or brief does not rewrite snapshots already shared. The operator manages the database and its backups. Use synthetic information in a local workspace, where people can switch between sample accounts.',
         ],
       },
@@ -61,6 +61,8 @@ export const documents = {
         text: [
           'For each proposal, both parties can save a private price range, maximum effort and latest delivery date. The workspace records changes to those limits and when each person grants, revokes or lets permission expire for offers and clarifications.',
           'When you request an AI draft, OpenAI receives the task description you enter. Candidate search sends excerpts from your brief and selected facts about up to eight matching offers from the directory. Enabling AI negotiation sends your role, the shared scope and terms, and your own relevant limits to OpenAI. Include only information you intend to send. The worker requests responses with storage disabled. Your draft, recommendations and explanations are visible to you in the workspace.',
+          'When you check a public link, the server requests the selected page or GitHub record. The destination receives the request from our server. The workspace stores the public page title, address and a short excerpt or the GitHub metadata, along with the check time. You choose whether to include the result with an offer or a shared brief.',
+          'An optional AI research request on a proposal sends the reviewed scope, selected evidence excerpts and findings for your role to OpenAI. Your private report belongs to your account. Questions and answers that you choose to share, including their notes and links, become visible to the other participant.',
           'Each participant can see their own agent activity, including private drafts, requests for their review, proposed terms and the recorded outcome. When a quote is published, both participants can read its price, effort and deadline alongside the shared scope and acceptance criteria. Each owner’s limits, drafts and pending decisions stay private in the application.',
           'The workspace keeps these records after permission expires or is revoked. Earlier quotes remain available in the shared proposal.',
         ],

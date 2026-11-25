@@ -309,7 +309,7 @@ test('specialist and client agree to the same quote and a third account cannot s
     await specialist.getByRole('button', { name: 'Send quote' }).click();
     await expect(specialist.getByText('1,700.5 CCD', { exact: true })).toBeVisible();
     await client.getByRole('button', { name: 'Refresh proposal' }).click();
-    await expect(client.getByText(/exceeds your remaining budget/)).toBeVisible();
+    await expect(client.getByRole('complementary').filter({ has: client.getByRole('heading', { name: 'Proposal actions' }) }).getByText(/exceeds your remaining budget/)).toBeVisible();
     await expect(client.getByRole('button', { name: 'Agree to terms' })).toBeDisabled();
     await expect(specialist.getByText(/exceeds your remaining budget/)).toHaveCount(0);
     await specialist.getByRole('link', { name: 'Revise quote' }).click();

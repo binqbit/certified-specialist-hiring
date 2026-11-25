@@ -13,6 +13,7 @@ import { go } from './navigation';
 import { useQuery, useWrite } from './api';
 import type { Actor, Brief, Offer, Proposal } from './api';
 import { ChoiceField } from './ChoiceField';
+import { ProjectSources } from './ResearchEvidence';
 import { Back, ccd, dateLabel, Empty, ErrorBox, GoLink, Loading } from './ui';
 
 export function Share({
@@ -112,14 +113,7 @@ export function Share({
                 <h4>Acceptance criteria</h4>
                 <p className="prose">{b.criteria}</p>
                 <p>Due {dateLabel(b.deadline)} (UTC)</p>
-                {b.requirements?.sharedEvidence.map((e) => (
-                  <p key={e.url}>
-                    <a href={e.url} target="_blank" rel="noreferrer">
-                      {e.title}
-                    </a>{' '}
-                    · Checked {dateLabel(e.observedOn)}
-                  </p>
-                ))}
+                <ProjectSources sources={b.requirements?.sharedEvidence} />
                 <ChoiceField
                   label="Required qualification"
                   help="A selected claim still needs independent verification."

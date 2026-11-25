@@ -224,7 +224,7 @@ export function OfferForm({
               Add qualification
             </button>
           </section>
-          <OfferMatchingFields
+          <OfferMatchingFields actor={actor}
             rates={deadlineRates}
             changeRates={setRates}
             evidence={evidence}

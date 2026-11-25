@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import type { Actor, Proposal } from './api';
 import { message, useQuery, useWrite } from './api';
 import {
@@ -14,6 +14,7 @@ import {
   today,
 } from './ui';
 import { AgentDialogue } from './AgentDialogue';
+import { SharedConversation } from './SharedConversation';
 import type { AgentContext } from './AgentDialogue';
 import { AgentQueue } from './AgentQueue';
 import { NegotiationModel } from './NegotiationModel';
@@ -359,10 +360,12 @@ function PrivateWorkspace({
   proposal,
   actor,
   reloadProposal,
+  onSettingsChange,
 }: {
   proposal: Proposal;
   actor: Actor;
   reloadProposal: () => void;
+  onSettingsChange: () => void;
 }) {
   const path = '/proposals/' + encodeURIComponent(proposal.id) + '/agent';
   const context = useQuery<AgentContext>(
@@ -375,6 +378,7 @@ function PrivateWorkspace({
   function updated(text: string) {
     setNotice(text);
     context.reload();
+    onSettingsChange();
   }
   return (
     <div className="agent-content stack">
@@ -385,6 +389,21 @@ function PrivateWorkspace({
         <Loading />
       ) : (
         <>
+          {stale ? (
+            <ErrorBox retry={reloadProposal} label="Refresh proposal">
+              The proposal has changed. Review the latest terms.
+            </ErrorBox>
+          ) : (
+            <AgentDialogue
+              actor={actor}
+              path={path}
+              ctx={context.data}
+              refresh={() => {
+                context.reload();
+                onSettingsChange();
+              }}
+            />
+          )}
           <NegotiationModel
             ctx={context.data}
             actor={actor}
@@ -392,26 +411,14 @@ function PrivateWorkspace({
             refresh={context.reload}
             stale={stale}
           />
-          {stale ? (
-            <ErrorBox retry={reloadProposal} label="Refresh proposal">
-              The proposal has changed. Review the latest terms.
-            </ErrorBox>
-          ) : (
-            <>
-              <OwnerControls
-                ctx={context.data}
-                actor={actor}
-                path={path}
-                updated={updated}
-                refresh={context.reload}
-              />
-              <AgentDialogue
-                actor={actor}
-                path={path}
-                ctx={context.data}
-                refresh={context.reload}
-              />
-            </>
+          {!stale && (
+            <OwnerControls
+              ctx={context.data}
+              actor={actor}
+              path={path}
+              updated={updated}
+              refresh={context.reload}
+            />
           )}
           <AgentQueue
             actor={actor}
@@ -425,23 +432,53 @@ function PrivateWorkspace({
   );
 }
 
-export function AgentNegotiation(props: {
+export function AgentNegotiation({
+  panelRef,
+  conversationRef,
+  ...props
+}: {
+  conversationRef: RefObject<HTMLDetailsElement | null>;
+  panelRef: RefObject<HTMLDetailsElement | null>;
+  onSettingsChange: () => void;
   proposal: Proposal;
   actor: Actor;
   reloadProposal: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [showConversation, setShowConversation] = useState(false);
+  const group = 'proposal-agent-' + props.proposal.id;
   return (
-    <details
-      className="agent-negotiation record-history"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary>
-        {props.proposal.specialistId === props.actor.id
-          ? 'Private agent settings and activity'
-          : 'Private buyer agent settings and activity'}
-      </summary>
-      {open && <PrivateWorkspace {...props} />}
-    </details>
+    <>
+      <details
+        name={group}
+        ref={conversationRef}
+        className="agent-negotiation record-history"
+        onToggle={(e) => setShowConversation(e.currentTarget.open)}
+      >
+        <summary>Shared proposal conversation</summary>
+        {showConversation && (
+          <SharedConversation
+            actor={props.actor}
+            proposalId={props.proposal.id}
+            revision={props.proposal.revision}
+            refreshProposal={props.reloadProposal}
+            onShared={props.onSettingsChange}
+          />
+        )}
+      </details>
+      <details
+        name={group}
+        ref={panelRef}
+        className="agent-negotiation record-history"
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+      >
+        <summary>
+          {props.proposal.specialistId === props.actor.id
+            ? 'Private agent settings and activity'
+            : 'Private buyer agent settings and activity'}
+        </summary>
+        {open && <PrivateWorkspace {...props} />}
+      </details>
+    </>
   );
 }

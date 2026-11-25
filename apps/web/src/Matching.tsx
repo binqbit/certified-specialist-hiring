@@ -7,6 +7,7 @@ import type {
 } from './api';
 import { useQuery } from './api';
 import { ccd, dateLabel, ErrorBox, Field, Loading, today } from './ui';
+import { EvidenceFields } from './EvidenceFields';
 import { CandidateAnalysis } from './CandidateAnalysis';
 
 export const emptyRequirements: BriefRequirements = {
@@ -18,74 +19,11 @@ export const emptyRequirements: BriefRequirements = {
   sharedEvidence: [],
 };
 
-function EvidenceFields({
-  items,
-  change,
-}: {
-  items: EvidenceSource[];
-  change: (items: EvidenceSource[]) => void;
-}) {
-  return (
-    <section className="stack compact">
-      <h3>Sources approved for sharing</h3>
-      {items.map((item, index) => (
-        <fieldset key={index} className="qual-field">
-          <legend>Source {index + 1}</legend>
-          {(['title', 'url', 'observedOn'] as const).map((key) => (
-            <Field
-              key={key}
-              label={
-                {
-                  title: 'What the source documents',
-                  url: 'HTTPS source URL',
-                  observedOn: 'Date checked',
-                }[key]
-              }
-            >
-              <input
-                required
-                type={{ title: 'text', url: 'url', observedOn: 'date' }[key]}
-                maxLength={key === 'url' ? 2048 : 160}
-                pattern={key === 'url' ? 'https://.+' : undefined}
-                max={key === 'observedOn' ? today() : undefined}
-                value={item[key]}
-                onChange={(e) =>
-                  change(
-                    items.map((v, i) =>
-                      i === index ? { ...v, [key]: e.target.value } : v,
-                    ),
-                  )
-                }
-              />
-            </Field>
-          ))}
-          <button
-            type="button"
-            className="text-link"
-            onClick={() => change(items.filter((_, i) => i !== index))}
-          >
-            Remove source
-          </button>
-        </fieldset>
-      ))}
-      {items.length < 16 && (
-        <button
-          type="button"
-          className="button secondary fit"
-          onClick={() =>
-            change([...items, { title: '', url: '', observedOn: today() }])
-          }
-        >
-          Add evidence source
-        </button>
-      )}
-    </section>
-  );
-}
 export function BriefMatchingFields({
-  value,
+  actor, value,
   change,
 }: {
+  actor: Actor;
   value: BriefRequirements;
   change: (v: BriefRequirements) => void;
 }) {
@@ -152,7 +90,7 @@ export function BriefMatchingFields({
           />
         </Field>
       ))}
-      <EvidenceFields
+      <EvidenceFields actor={actor} context="brief"
         items={value.sharedEvidence}
         change={(sharedEvidence) => change({ ...value, sharedEvidence })}
       />
@@ -160,11 +98,12 @@ export function BriefMatchingFields({
   );
 }
 export function OfferMatchingFields({
-  rates,
+  actor, rates,
   changeRates,
   evidence,
   changeEvidence,
 }: {
+  actor: Actor;
   rates: DeadlineRate[];
   changeRates: (r: DeadlineRate[]) => void;
   evidence: EvidenceSource[];
@@ -250,7 +189,7 @@ export function OfferMatchingFields({
           Add deadline rate
         </button>
       )}
-      <EvidenceFields items={evidence} change={changeEvidence} />
+      <EvidenceFields actor={actor} context="offer" items={evidence} change={changeEvidence} />
     </section>
   );
 }
@@ -282,6 +221,7 @@ const labels: Record<string, string> = {
   outsideDeadline: 'Exceeds the client’s latest acceptable date.',
   effortNeeded: 'Set estimated effort to check availability.',
   capacityUnknown: 'Available hours have not been confirmed.',
+  alternativeCapacityUnknown: 'A later date may fit the budget. Availability on those dates still needs confirmation.',
   calendarBoundary:
     'The deadline falls outside the specialist’s published calendar day.',
   insufficientCapacity: 'Too few free minutes by the deadline.',

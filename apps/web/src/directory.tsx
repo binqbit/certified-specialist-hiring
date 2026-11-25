@@ -19,12 +19,12 @@ import type { AccountProfile, Actor, Brief, Offer } from './api';
 import { useQuery } from './api';
 import { ChoiceField } from './ChoiceField';
 import { go } from './navigation';
+import { EvidenceList } from './ResearchEvidence';
 import { PortfolioPanel } from './portfolio';
 import {
   Avatar,
   Back,
   ccd,
-  dateLabel,
   Empty,
   ErrorBox,
   GoLink,
@@ -494,10 +494,10 @@ export function OfferDetail({
             <h2>Service overview</h2>
             <p className="prose">{o.description}</p>
             {!!o.evidence?.length && <section>
-              <h3>Specialist’s sources</h3>
-              <ul>{o.evidence.map((item, index) => (
-                <li key={index}><a href={item.url} target="_blank" rel="noreferrer">{item.title}</a> · Checked {dateLabel(item.observedOn)}</li>
-              ))}</ul>
+              <h3>Portfolio and experience</h3>
+              <EvidenceList label="Specialist’s sources" sources={o.evidence.map(item => ({
+                ...item, label: item.title, provenance: 'specialistSource',
+              }))} />
             </section>}
           </section>
           <Qualifications offer={o} />

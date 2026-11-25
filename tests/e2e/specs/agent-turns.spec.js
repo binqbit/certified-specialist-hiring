@@ -64,6 +64,71 @@ test('two owner agents exchange a quote and a counteroffer through the worker, l
     );
     const url = '/proposals/' + proposal.id,
       agent = url + '/agent';
+
+    // Before delegating anything, the owners can exchange evidence for this revision.
+    await clientPage.goto(url);
+    await expect(
+      clientPage.getByRole('region', { name: 'Your hiring assessment' }),
+    ).toBeVisible();
+    const topic =
+      'Is the specialist’s contribution described in the shared portfolio evidence?';
+    await clientPage
+      .getByText('Shared proposal conversation', { exact: true })
+      .click();
+    await clientPage
+      .getByRole('combobox', { name: 'Ask the other participant' })
+      .click();
+    await clientPage.getByRole('option', { name: topic }).click();
+    const question = 'Which duplicate-key check did you personally write?';
+    await clientPage.getByLabel('Question details (optional)').fill(question);
+    await clientPage.getByRole('button', { name: 'Share question' }).click();
+    await expect(
+      clientPage.getByRole('heading', { name: topic }),
+    ).toBeVisible();
+    await expertPage.goto(url);
+    await expertPage
+      .getByText('Shared proposal conversation', { exact: true })
+      .click();
+    await expect(expertPage.getByText(question, { exact: true })).toBeVisible();
+    await expertPage.getByText('Reply to this question').click();
+    await expertPage.getByRole('combobox', { name: 'Your response' }).click();
+    await expertPage
+      .getByRole('option', { name: 'Confirm', exact: true })
+      .click();
+    const note =
+      'I authored the duplicate-key query in this public work sample.';
+    const sample = 'https://example.org/work/duplicate-key-query';
+    await expertPage.getByLabel('Shared note (optional)').fill(note);
+    await expertPage
+      .getByLabel('Supporting HTTPS link (optional)')
+      .fill(sample);
+    await expertPage.getByRole('button', { name: 'Share reply' }).click();
+    await expect(
+      expertPage
+        .locator('.clarification-answer')
+        .getByText(note, { exact: true }),
+    ).toBeVisible();
+    await clientPage
+      .getByRole('button', { name: 'Refresh conversation' })
+      .click();
+    await expect(
+      clientPage
+        .locator('.clarification-answer')
+        .getByText(note, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      clientPage.getByRole('link', { name: 'Open shared source' }),
+    ).toHaveAttribute('href', sample);
+    const research = clientPage.getByRole('region', {
+      name: 'Your hiring assessment',
+    });
+    await research.getByRole('button', { name: 'Refresh assessment' }).click();
+    await research.getByText(/Sources for this assessment/).click();
+    await expect(research.getByRole('link', { name: note })).toHaveAttribute(
+      'href',
+      sample,
+    );
+
     for (const [p, actor] of [
       [clientPage, buyer],
       [expertPage, specialist],
@@ -125,13 +190,11 @@ test('two owner agents exchange a quote and a counteroffer through the worker, l
     await expect(
       clientPage.getByRole('heading', { name: 'Review the proposed terms.' }),
     ).toBeVisible();
-    const counter = clientPage
-      .locator('form')
-      .filter({
-        has: clientPage.getByRole('button', {
-          name: 'Resume with this action',
-        }),
-      });
+    const counter = clientPage.locator('form').filter({
+      has: clientPage.getByRole('button', {
+        name: 'Resume with this action',
+      }),
+    });
     await expect(counter.getByLabel('Proposed price (CCD)')).toHaveValue('10');
     await counter.getByLabel('Proposed price (CCD)').fill('9');
     await counter

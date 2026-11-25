@@ -69,7 +69,8 @@ export function NegotiationModel({
         <>
           <p>
             OpenAI ({availableModel}) can choose up to three negotiation turns
-            for you using the shared proposal and your private limits
+            for you using the shared brief, quotes, answers, evidence about the
+            work, and your private limits
             {ctx.role === 'client' ? ', including your budget' : ''}. Your agent
             can share questions and numeric terms within your permissions. Both
             people approve the final terms.

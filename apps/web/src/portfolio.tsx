@@ -1,3 +1,4 @@
+import { safeSource } from './source-url';
 import { useId, useState } from 'react';
 import { ChevronDown, Fingerprint, Library } from 'lucide-react';
 import { useQuery } from './api';
@@ -31,14 +32,6 @@ interface Portfolio {
   claims: (PolicyClaim | ExternalClaim)[];
 }
 
-function safeSource(url: string | undefined) {
-  if (!url) return;
-  try {
-    const source = new URL(url);
-    if (source.protocol === 'https:' && !source.username && !source.password)
-      return source.href;
-  } catch {}
-}
 function ExternalLink({ url, label }: { url?: string; label: string }) {
   const href = safeSource(url);
   return href ? (

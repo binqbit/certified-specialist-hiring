@@ -6,6 +6,7 @@ import type { Actor, Brief } from './api';
 import { go } from './navigation';
 import { BriefMatchingFields, emptyRequirements } from './Matching';
 import { BriefDraft } from './BriefDraft';
+import { ProjectSources } from './ResearchEvidence';
 import type { DraftSuggestion } from './BriefDraft';
 import {
   Back,
@@ -62,6 +63,7 @@ export function BriefView({
               <h2>Acceptance criteria</h2>
               <p className="prose">{b.criteria}</p>
             </div>
+            <ProjectSources sources={b.requirements?.sharedEvidence} />
           </section>
           <aside className="record-actions">
             <h2>Brief details</h2>
@@ -256,7 +258,7 @@ export function BriefForm({
               />
             </Field>
           </div>
-          <BriefMatchingFields value={requirements} change={setRequirements} />
+          <BriefMatchingFields actor={actor} value={requirements} change={setRequirements} />
         </Fields>
         {(inputError || change.error) && (
           <ErrorBox

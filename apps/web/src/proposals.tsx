@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, FileText, History, LockKeyhole } from 'lucide-react';
 import { go } from './navigation';
@@ -7,6 +7,7 @@ import type { Actor, Brief, Proposal, Terms } from './api';
 import { message, useQuery, useWrite } from './api';
 import { AgentNegotiation } from './AgentNegotiation';
 import { ProposalEligibility } from './Matching';
+import { ProposalAssessment } from './ProposalAssessment';
 import {
   Back,
   ClaimList,
@@ -233,6 +234,16 @@ function Review({
 }) {
   const change = useWrite(actor);
   const [confirm, setConfirm] = useState<'agree' | 'decline'>();
+  const [assessmentVersion, refreshAssessment] = useState(0);
+  const actionsRef = useRef<HTMLElement>(null);
+  const agentRef = useRef<HTMLDetailsElement>(null);
+  const conversationRef = useRef<HTMLDetailsElement>(null);
+  function showPanel(panel: HTMLDetailsElement | null) {
+    if (panel) {
+      panel.open = true;
+      panel.querySelector('summary')?.focus();
+    }
+  }
   const latest = p.versions.at(-1);
   const client = p.clientId === actor.id;
   const clientAccount = walletAddress(p.clientId);
@@ -307,7 +318,7 @@ function Review({
           ) : (
             sharedBrief
           )}
-          <aside className="record-actions">
+          <aside className="record-actions" ref={actionsRef} tabIndex={-1}>
             <div className="section-head">
               <h2>Proposal actions</h2>
               <button className="text-link" onClick={reload}>
@@ -360,6 +371,14 @@ function Review({
             </div>
           </aside>
         </div>
+        {open && <ProposalAssessment
+          key={p.id + ':' + p.revision + ':' + assessmentVersion}
+          proposal={p} actor={actor}
+          showControls={() => showPanel(agentRef.current)}
+          showConversation={() => showPanel(conversationRef.current)}
+          showActions={() => actionsRef.current?.focus()}
+          refreshProposal={reload}
+        />}
         {(p.status === 'agreed' || legacy) && (
           <Suspense fallback={<Loading />}>
             <BookingHandoff proposal={p} actor={actor} />
@@ -402,7 +421,7 @@ function Review({
           </section>
         </div>
         {open && latest && <ProposalEligibility proposalId={p.id} actor={actor} />}
-        <AgentNegotiation proposal={p} actor={actor} reloadProposal={reload} />
+        <AgentNegotiation proposal={p} actor={actor} reloadProposal={reload} panelRef={agentRef} conversationRef={conversationRef} onSettingsChange={() => refreshAssessment((version) => version + 1)} />
         {p.versions.length > 1 && (
           <section className="record-reading record-history">
             <h2>
