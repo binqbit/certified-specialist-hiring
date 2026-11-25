@@ -16,11 +16,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check backend formatting and lint
+      - name: Check formatting and lint across the Rust workspace
         run: |
           rustup component add rustfmt clippy
-          cargo fmt -p backend -- --check
-          cargo clippy --locked -p backend --all-targets -- -D warnings
+          cargo fmt --all -- --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test backend runtime
         run: cargo test --locked -p backend
       - name: Exercise wallet authentication and concurrent replay on PostgreSQL
