@@ -1,6 +1,6 @@
 FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS wallet-deps
-WORKDIR /workspace/tests/wallet
-COPY tests/wallet/package.json tests/wallet/package-lock.json ./
+WORKDIR /workspace/packages/booking-wallet
+COPY packages/booking-wallet/package.json packages/booking-wallet/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
 FROM rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS contract-tests
@@ -47,8 +47,8 @@ RUN echo 'dc66a89dff11d9335e85fa3c2788dcbca843e26a99a4aa13065c765422c3264f  test
     cargo test --locked --workspace --exclude backend --no-run && \
     cargo test --locked -p backend --lib --no-run
 
-COPY tests/wallet/ tests/wallet/
-COPY --from=wallet-deps /workspace/tests/wallet/node_modules tests/wallet/node_modules
-RUN npm --prefix tests/wallet run build
+COPY packages/booking-wallet/ packages/booking-wallet/
+COPY --from=wallet-deps /workspace/packages/booking-wallet/node_modules packages/booking-wallet/node_modules
+RUN npm --prefix packages/booking-wallet run build
 ENV CARGO_NET_OFFLINE=true
-CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix tests/wallet test && node --test services/web3id-verifier/catalog/recommendations.test.mjs"]
+CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix packages/booking-wallet test && node --test services/web3id-verifier/catalog/recommendations.test.mjs"]

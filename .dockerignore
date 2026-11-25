@@ -16,6 +16,9 @@
 !infra/backend/delivery/**
 !infra/backend/monitoring/
 !infra/backend/monitoring/*.yml
+!packages/
+!packages/booking-wallet/
+!packages/booking-wallet/**
 !contracts/
 !contracts/**
 !crates/

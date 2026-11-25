@@ -6,7 +6,7 @@ import { AccountAddress, ContractName, EntrypointName, Parameter } from '@concor
 import { fundingParameters } from '../src/funding.ts';
 
 // The Rust endpoint builds this same vector in wallet_funding_vector_matches_the_preparation_endpoint.
-const fixture = JSON.parse(readFileSync(new URL('../../fixtures/wallet/funding-review.json', import.meta.url), 'utf8'));
+const fixture = JSON.parse(readFileSync(new URL('../../../tests/fixtures/wallet/funding-review.json', import.meta.url), 'utf8'));
 const actualSchema = readFileSync(new URL('../../../target/concordium/marketplace.schema.bin', import.meta.url));
 const auditedRequestSchema = Buffer.from(getUpdateContractParameterSchema(
   Uint8Array.from(actualSchema).buffer, ContractName.fromString('marketplace'), EntrypointName.fromString('submitAuditableRequest'),
@@ -109,7 +109,7 @@ test('work funding binds the exact delivery signer, review period and correction
   const work = JSON.parse(
     readFileSync(
       new URL(
-        '../../fixtures/wallet/work-funding-review.json',
+        '../../../tests/fixtures/wallet/work-funding-review.json',
         import.meta.url,
       ),
     ),

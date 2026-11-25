@@ -8,8 +8,8 @@ RUN promtool check config /etc/prometheus/prometheus.yml
 
 FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS web
 WORKDIR /workspace/apps/web
-COPY tests/wallet/package.json /workspace/tests/wallet/
-COPY tests/wallet/src/booking.ts tests/wallet/src/funding.ts /workspace/tests/wallet/src/
+COPY packages/booking-wallet/package.json /workspace/packages/booking-wallet/
+COPY packages/booking-wallet/src/booking.ts packages/booking-wallet/src/funding.ts /workspace/packages/booking-wallet/src/
 COPY apps/web/package*.json apps/web/.npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY apps/web/ ./

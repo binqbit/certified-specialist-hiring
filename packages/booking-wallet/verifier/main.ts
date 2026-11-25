@@ -1,7 +1,7 @@
 import { detectConcordiumProvider } from '@concordium/browser-wallet-api-helpers';
 import { ConcordiumGRPCClient } from '@concordium/web-sdk/grpc';
 import { TransactionHash, isRejectTransaction } from '@concordium/web-sdk/types';
-import { confirm, confirmationParameters, formatCCD, matchesConfirmation, present, type Authorization, type Challenge } from './booking.ts';
+import { confirm, confirmationParameters, formatCCD, matchesConfirmation, present, type Authorization, type Challenge } from '../src/booking.ts';
 
 declare const __CONFIRM_SCHEMA__: string;
 const byId = <T extends HTMLElement>(name: string) => document.getElementById(name) as T;

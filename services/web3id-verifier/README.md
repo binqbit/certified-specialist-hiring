@@ -10,7 +10,7 @@ Build the marketplace and auditor Wasm modules first using the [workspace build 
 
 ```sh
 cargo test --locked --workspace
-cd tests/wallet
+cd packages/booking-wallet
 npm ci
 npm test
 npm run build
@@ -32,10 +32,10 @@ Configure a marketplace initialized with the verifier public key. Publish at lea
 | `CSH_MARKET_INDEX`, `CSH_MARKET_SUBINDEX` | Decimal instance index and subindex of the selected marketplace. |
 | `CSH_MARKET_MODULE` | The 32-byte hex module reference from this marketplace deployment. |
 | `CSH_VERIFIER_KEY_FILE` | Path to a protected file holding the verifier's 32-byte Ed25519 seed in hex, corresponding to the key pinned in the contract. This role requires no CCD spending key. |
-| `CSH_WALLET_DIST` | Optional path to the built `tests/wallet/dist` to serve the wallet from the same origin. |
+| `CSH_WALLET_DIST` | Optional path to the built `packages/booking-wallet/dist` to serve the wallet from the same origin. |
 | `CSH_LISTEN` | Defaults to `127.0.0.1:8080`. |
 
-Start with `cargo run --locked -p web3id-verifier`. With the wallet bundle enabled, open the service URL in the Concordium Wallet for Web browser. For a remote site, serve the verifier and wallet behind one HTTPS origin. The service keeps pending challenges in memory for up to five minutes. Restarting the service invalidates outstanding challenges. Run a single instance for this flow. [Wallet instructions](../../tests/wallet/README.md) · [Concordium node endpoints](https://docs.concordium.com/en/mainnet/technical-reference/concordium-client/transactions.html)
+Start with `cargo run --locked -p web3id-verifier`. With the wallet bundle enabled, open the service URL in the Concordium Wallet for Web browser. For a remote site, serve the verifier and wallet behind one HTTPS origin. The service keeps pending challenges in memory for up to five minutes. Restarting the service invalidates outstanding challenges. Run a single instance for this flow. [Wallet instructions](../../packages/booking-wallet/README.md) · [Concordium node endpoints](https://docs.concordium.com/en/mainnet/technical-reference/concordium-client/transactions.html)
 
 ## Request and confirmation
 

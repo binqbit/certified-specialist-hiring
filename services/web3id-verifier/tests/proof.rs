@@ -117,7 +117,7 @@ fn rejects_altered_credential_sets_disclosures_and_missing_holder_signature() {
 }
 
 #[test]
-#[ignore = "cross-stack test: install the pinned tests/wallet npm dependencies and run with --ignored"]
+#[ignore = "cross-stack test: install the pinned packages/booking-wallet npm dependencies and run with --ignored"]
 fn js_wallet_prover_answers_the_booking_statement_for_the_native_verifier() {
     use serde_json::json;
     use std::{
@@ -141,7 +141,7 @@ fn js_wallet_prover_answers_the_booking_statement_for_the_native_verifier() {
     });
     let mut node = Command::new("node")
         .arg("test-interop/prove.mjs")
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wallet"))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/booking-wallet"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

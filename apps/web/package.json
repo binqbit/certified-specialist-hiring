@@ -15,7 +15,7 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "@concordium/web-sdk": "12.0.3",
-    "qualified-booking-wallet": "file:../../tests/wallet"
+    "qualified-booking-wallet": "file:../../packages/booking-wallet"
   },
   "devDependencies": {
     "@types/react": "19.3.0",
