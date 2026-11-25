@@ -262,45 +262,61 @@ async fn assessed_page(
         return Ok((brief, next, Vec::new()));
     }
     let until = Instant::now() + READ_BUDGET;
-    let chain = finalized(local, until).await;
-    let mut items = Vec::new();
-    for row in rows {
-        let r = &brief.requirements.0;
-        let demand = Demand {
-            due: brief.deadline,
-            latest: r.latest_deadline.unwrap_or(brief.deadline),
-            minutes: r.estimated_minutes,
-            budget: Some(brief.remaining),
-            quoted_price: None,
-            hourly_rate: Some(row.hourly_rate_micro_ccd),
-            rates: &row.deadline_rates,
-        };
-        let mut result = assess(
-            &row.specialist_id,
-            &row.qualifications,
-            &demand,
-            r,
-            chain.as_ref(),
-            true,
-            until,
-        )
-        .await;
-        if r.specialty
-            .as_ref()
-            .is_some_and(|s| !s.eq_ignore_ascii_case(&row.specialty))
-        {
-            result.result.blockers.push("specialtyMismatch");
-            result.status = "infeasible";
-            result.result.option = None;
-            result.result.alternative = None;
-        }
-        items.push((row, result));
+    let chain = finalized(local, until).await.map(std::sync::Arc::new);
+    let mut reads = tokio::task::JoinSet::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        let r = brief.requirements.0.clone();
+        let (due, remaining) = (brief.deadline, brief.remaining);
+        let chain = chain.clone();
+        reads.spawn(async move {
+            let demand = Demand {
+                due,
+                latest: r.latest_deadline.unwrap_or(due),
+                minutes: r.estimated_minutes,
+                budget: Some(remaining),
+                quoted_price: None,
+                hourly_rate: Some(row.hourly_rate_micro_ccd),
+                rates: &row.deadline_rates,
+            };
+            let mut result = assess(
+                &row.specialist_id,
+                &row.qualifications,
+                &demand,
+                &r,
+                chain.as_deref(),
+                true,
+                until,
+            )
+            .await;
+            if r.specialty
+                .as_ref()
+                .is_some_and(|s| !s.eq_ignore_ascii_case(&row.specialty))
+            {
+                result.result.blockers.push("specialtyMismatch");
+                result.status = "infeasible";
+                result.result.option = None;
+                result.result.alternative = None;
+            }
+            (index, (row, result))
+        });
     }
+    let mut ordered = Vec::new();
+    while let Some(read) = reads.join_next().await {
+        ordered.push(read.map_err(|_| {
+            error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "The offer checks could not be completed.",
+            )
+        })?);
+    }
+    ordered.sort_by_key(|(index, _)| *index);
+    let items = ordered.into_iter().map(|(_, row)| row).collect();
     Ok((brief, next, items))
 }
 
 #[derive(sqlx::FromRow)]
 struct ProposalTerms {
+    revision: i32,
     specialist_id: String,
     deadline: NaiveDate,
     selected: Option<DbJson<Qualification>>,
@@ -313,7 +329,7 @@ async fn proposal_terms(
     id: &str,
     actor_id: Option<&str>,
 ) -> Result<ProposalTerms> {
-    sqlx::query_as("SELECT p.specialist_id,p.deadline,p.required_qualification AS selected,
+    sqlx::query_as("SELECT p.revision,p.specialist_id,p.deadline,p.required_qualification AS selected,
        q.minutes,q.deadline AS quoted_deadline,q.price_micro_ccd AS quoted_price FROM public.market_proposals p
        LEFT JOIN LATERAL (SELECT * FROM public.market_quotes WHERE proposal_id=p.id ORDER BY revision DESC LIMIT 1) q ON true
        WHERE p.id=$1 AND ($2::text IS NULL OR $2 IN(p.client_id,p.specialist_id))")
@@ -352,10 +368,18 @@ pub(super) async fn view(
     Ok(Json(json!(eligibility(&m.pool, &owner, &id).await?)))
 }
 pub(crate) async fn eligibility(pool: &PgPool, owner: &Actor, id: &str) -> Result<Eligibility> {
+    Ok(eligibility_with_revision(pool, owner, id).await?.1)
+}
+pub(in crate::market) async fn eligibility_with_revision(
+    pool: &PgPool,
+    owner: &Actor,
+    id: &str,
+) -> Result<(i32, Eligibility)> {
     let p = proposal_terms(&mut *pool.acquire().await?, id, Some(&owner.id)).await?;
+    let revision = p.revision;
     let due = p.quoted_deadline.unwrap_or(p.deadline);
     let minutes = p.minutes;
-    Ok(proposal_fit(p, minutes, due).await)
+    Ok((revision, proposal_fit(p, minutes, due).await))
 }
 /// Calendar for the original funded ordinals, including dates before this block.
 pub(crate) async fn calendar_at(

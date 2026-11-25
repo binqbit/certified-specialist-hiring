@@ -178,7 +178,7 @@ pub(super) async fn edit(
     write(m, headers, Some(id), input).await
 }
 
-async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: OfferInput) -> Reply {
+async fn write(m: Market, headers: HeaderMap, id: Option<String>, mut input: OfferInput) -> Reply {
     let owner = actor(&m, &headers).await?;
     let mut change = Mutation::begin(
         &m,
@@ -192,6 +192,9 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: OfferIn
         return Ok(Json(v));
     }
     input.validate()?;
+    if let Some(items) = &mut input.evidence {
+        super::research::pin(&mut change.tx, &owner.id, items).await?;
+    }
     let base = if let Some(id) = &id {
         let revision = sqlx::query_scalar::<_, i32>(
             "SELECT revision FROM public.market_offers WHERE id=$1 AND owner_id=$2 FOR UPDATE",

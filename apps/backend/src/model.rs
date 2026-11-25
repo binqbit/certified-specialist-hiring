@@ -11,15 +11,37 @@ use sqlx::PgConnection;
 const RESPONSES_URL: &str = "https://api.openai.com/v1/responses";
 const DEFAULT_MODEL: &str = "gpt-6-luna";
 const MAX_RESPONSE_BYTES: usize = 512 * 1024;
+pub(crate) const MAX_INPUT_BYTES: usize = 256 * 1024;
 
-// Preserve sentences/line breaks for evidence references without forwarding
-// embedded link targets or wallet addresses in free-text fields.
+// Preserve dates, amounts, technical terms and source indices. Contacts, wallet
+// addresses and link targets aren't needed to compare a work sample with a task.
 pub(crate) fn prompt_text(input: &str) -> String {
     static REFERENCES: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r#"(?i:https?://)[^\s<>"']+|\b[1-9A-HJ-NP-Za-km-z]{50}\b"#)
-            .expect("constant model input pattern")
+        regex::Regex::new(concat!(
+            r#"(?i:https?://|www\.)[^\s<>"']+"#,
+            r#"|(?i:\b(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|mil|int|io|ai|co|me|dev|app|info|biz|uk|de|fr|eu|ua|ca|au|jp|br|in)\b)(?:[/\?#][^\s<>"']*)?"#,
+            r"|\b[1-9A-HJ-NP-Za-km-z]{50}\b",
+            r"|(?i:\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b)",
+            r"|\+[1-9][0-9]{7,14}\b",
+            r"|\+[1-9][0-9]{0,2}[ -]?(?:\([0-9]{2,4}\)|[0-9]{1,3})[ -][0-9]{3}[ -][0-9]{3,4}\b",
+            r"|(?:\([0-9]{3}\)[ .\-]?|\b[0-9]{3}[ .\-])[0-9]{3}[ .\-][0-9]{4}\b",
+        )).expect("constant model input pattern")
     });
-    REFERENCES.replace_all(input, "[reference]").into_owned()
+    // Keep the Unicode email/handle matcher off the hot path for source prose.
+    // Both forms require an at-sign. Scrub them before handling bare domains.
+    static CONTACTS: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"[\w.%+\-]+@[\w.\-]+\.[\pL]{2,}|@[\w][\w.\-]*")
+            .expect("constant contact pattern")
+    });
+    let text = if input.contains('@') {
+        CONTACTS.replace_all(input, "[reference]")
+    } else {
+        std::borrow::Cow::Borrowed(input)
+    };
+    match REFERENCES.replace_all(&text, "[reference]") {
+        std::borrow::Cow::Owned(clean) => clean,
+        std::borrow::Cow::Borrowed(_) => text.into_owned(),
+    }
 }
 
 #[derive(Clone)]
@@ -112,7 +134,7 @@ impl Client {
         schema: &Value,
     ) -> Result<Value, Error> {
         let data = input.to_string();
-        if data.len() > 256 * 1024 {
+        if data.len() > MAX_INPUT_BYTES {
             return Err(Error::Rejected);
         }
         let body = json!({

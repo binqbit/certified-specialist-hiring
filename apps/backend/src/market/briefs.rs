@@ -156,7 +156,7 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: BriefIn
         ));
     }
     // Older clients omit the new fields on edit. Carry the previous revision forward.
-    let requirements = match (input.requirements, &id) {
+    let mut requirements = match (input.requirements, &id) {
         (Some(r), _) => r,
         (None, Some(id)) => sqlx::query_scalar::<_, DbJson<Requirements>>(
             "SELECT requirements FROM public.market_brief_requirements WHERE brief_id=$1 AND revision=$2")
@@ -164,6 +164,7 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: BriefIn
         (None, None) => Requirements::default(),
     };
     requirements.validate(&input.deadline)?;
+    super::research::pin(&mut change.tx, &owner.id, &mut requirements.shared_evidence).await?;
     let statement = if id.is_some() {
         "UPDATE public.market_briefs SET title=$1, description=$2, criteria=$3, budget_micro_ccd=$4,
                 deadline=$5::text::date, target_budget_micro_ccd=$6, revision=revision+1 WHERE id=$7 RETURNING id"

@@ -14,6 +14,7 @@ pub(crate) mod matching;
 mod mutation;
 mod offers;
 mod proposals;
+mod research;
 
 use axum::{
     extract::DefaultBodyLimit,
@@ -52,6 +53,8 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
                 .layer(DefaultBodyLimit::max(avatar::MAX_UPLOAD_BYTES)),
         )
         .route("/api/avatars/:actor/:digest", get(avatar::get))
+        .route("/api/evidence/github", post(research::check))
+        .route("/api/evidence/webpage", post(research::check_webpage))
         .route("/api/offers", get(offers::list).post(offers::create))
         .route("/api/offers/mine", get(offers::mine))
         .route("/api/offers/:id", get(offers::get).put(offers::edit))

@@ -15,6 +15,7 @@ pub(super) struct Finalized {
     pub now: u64,
     pub today: NaiveDate,
     bulk_calendar: bool,
+    legacy_reads: std::sync::Arc<tokio::sync::Semaphore>,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -49,6 +50,7 @@ impl Finalized {
             now,
             today,
             bulk_calendar,
+            legacy_reads: std::sync::Arc::new(tokio::sync::Semaphore::new(12)),
         })
     }
     pub async fn enabled(&self, specialist: AccountAddress) -> Result<bool> {
@@ -123,7 +125,12 @@ impl Finalized {
         for day in first.saturating_sub(2)..=last.saturating_add(2) {
             let mut market = self.market.clone();
             let block = self.block;
+            let slots = self.legacy_reads.clone();
             queries.spawn(async move {
+                let _read = slots
+                    .acquire()
+                    .await
+                    .expect("snapshot read budget stays open");
                 let value = market
                     .view::<_, Option<DayCapacity>, ViewError>(
                         "viewDay",

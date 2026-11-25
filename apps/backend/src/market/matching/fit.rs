@@ -103,7 +103,15 @@ pub(super) fn evaluate(
     };
     let Some(calendar) = calendar else {
         if let Err(reason) = price_at(demand, minutes, offset as u16) {
-            result.blockers.push(reason);
+            // Pricing can be checked without an on-chain calendar. A more
+            // affordable day inside the owner's flexibility is still possible,
+            // but cannot be presented as available until its capacity is read.
+            let last = (demand.latest - today).num_days().min(365);
+            if (offset + 1..=last).any(|day| price_at(demand, minutes, day as u16).is_ok()) {
+                result.unknowns.push("alternativeCapacityUnknown");
+            } else {
+                result.blockers.push(reason);
+            }
         }
         result.unknowns.push("capacityUnknown");
         return result;
@@ -207,6 +215,10 @@ mod tests {
         assert_eq!(option.price_micro_ccd, Some(100));
         assert_eq!(option.deadline, demand.latest);
         assert!(result.option.is_none());
+        let unchecked = evaluate(&demand, date, start.timestamp_millis() as u64, None);
+        assert_eq!(unchecked.status(), "unknown");
+        assert!(unchecked.unknowns.contains(&"alternativeCapacityUnknown"));
+        assert!(unchecked.alternative.is_none());
         let strict = Demand {
             latest: date,
             ..demand

@@ -66,14 +66,21 @@ async fn private_match_analysis_uses_checked_offers_in_postgres() {
     let calls = Arc::new(AtomicUsize::new(0));
     let received = calls.clone();
     let fake=serve(Router::new().route("/responses",post(move |Json(body):Json<Value>|async move{
-        received.fetch_add(1,Ordering::SeqCst);
+        let call=received.fetch_add(1,Ordering::SeqCst);
         assert_eq!(body["store"],false);
         assert_eq!(body["text"]["format"]["name"],"candidate_analysis");
         let prompt=body["input"][0]["content"].as_str().unwrap();
         for private in ["https://","private.invalid","local:specialist","987654321"] {assert!(!prompt.contains(private));}
         let data:Value=serde_json::from_str(prompt).unwrap();
-        let ranking:Vec<_>=data["candidates"].as_array().unwrap().iter().map(|item|
-            json!({"candidate":item["candidate"],"briefPoint":0,"references":[0]})).collect();
+        if call == 2 {
+            assert!(prompt.contains("The DNS incident involved resolver failures."));
+            assert!(!prompt.contains("private-webpage-observation") && !prompt.contains("research.invalid"));
+        }
+        let ranking:Vec<_>=data["candidates"].as_array().unwrap().iter().map(|item| {
+            let reference = item["references"].as_array().unwrap().iter()
+                .find(|r| r.get("declaredContribution").is_some()).map_or(0, |r| r["index"].as_u64().unwrap());
+            json!({"candidate":item["candidate"],"alignments":[{"briefPoint":0,"reference":reference}],"unansweredPoints":[1]})
+        }).collect();
         Json(json!({"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[
             {"type":"output_text","text":json!({"ranking":ranking}).to_string()}]}]}))
     }))).await;
@@ -117,6 +124,18 @@ async fn private_match_analysis_uses_checked_offers_in_postgres() {
         .unwrap();
     assert_eq!(item["status"], "unknown");
     assert_eq!(item["briefExcerpt"], "Review a CSV");
+    assert_eq!(item["recommendation"], "verifyBeforeInviting");
+    assert_eq!(item["holderProof"], "presentationRequiredAtBooking");
+    assert_eq!(item["alignments"][0]["briefExcerpt"], "Review a CSV");
+    assert_eq!(
+        item["alignments"][0]["reference"]["provenance"],
+        "offerDeclaration"
+    );
+    assert_eq!(item["unansweredBriefPoints"].as_array().unwrap().len(), 1);
+    assert!(item["unknowns"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("experienceNotSupplied")));
     assert_eq!(item["references"][0]["label"], "Listed specialty: Data");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(api(&path, &other, None).await.0, HttpStatus::NOT_FOUND);
@@ -197,6 +216,135 @@ async fn private_match_analysis_uses_checked_offers_in_postgres() {
     assert!(worker::next(&pool, Mode::Local, Some(&model))
         .await
         .unwrap());
-    assert_eq!(api(&path, &me, None).await.1["items"], json!([]));
+    let empty = api(&path, &me, None).await.1;
+    assert_eq!(empty["items"], json!([]));
+    assert_eq!(empty["emptyReason"], "noSpecialtyMatch");
     assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    // Highly relevant but certainly unaffordable offers and cheap unrelated
+    // offers and affordable offers missing a mandatory Web3 ID programme sort
+    // before the portfolio-only match by id. The matching
+    // terms occur only in the server-observed webpage excerpt, with a lower price
+    // on a later date within the client's flexibility.
+    let portfolio = format!("{tag}-last");
+    let field = format!("Networking {tag}");
+    let due = Utc::now().date_naive() + chrono::Days::new(10);
+    let latest = due + chrono::Days::new(2);
+    let undated = "Independent consulting";
+    sqlx::query("UPDATE public.market_briefs SET revision=4,title='DNS incident response',
+        description='Investigate DNS failures',criteria='Explain resolver incidents',budget_micro_ccd=10000000,
+        deadline=$2 WHERE id=$1").bind(&brief).bind(due).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO public.market_brief_requirements VALUES($1,4,$2)")
+        .bind(&brief)
+        .bind(json!({"specialty":field,"estimatedMinutes":60,"latestDeadline":latest}))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let qualification = json!([{"title":"Profile","url":"https://issuer.invalid/q","issuer":"Institute","policyId":policy}]);
+    sqlx::query("INSERT INTO public.market_offers(id,owner_id,owner_name,title,specialty,description,hourly_rate_micro_ccd,qualifications,published)
+        SELECT $1||n::text,'local:specialist','Specialist','DNS incident response',$2,'Explain DNS resolver incidents',30000000,$3::jsonb,true
+        FROM generate_series(1,9) n UNION ALL
+        SELECT $1||'cheaper'||n,'local:specialist','Specialist','Packaging',$2,'Package goods',5000000,$3::jsonb,true
+        FROM generate_series(1,9) n UNION ALL
+        SELECT $1||'no-policy'||n,'local:specialist','Specialist','DNS incident response',$2,'Explain DNS resolver incidents',5000000,'[]'::jsonb,true
+        FROM generate_series(1,9) n").bind(format!("{tag}-comp")).bind(&field).bind(&qualification).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO public.market_offers(id,owner_id,owner_name,title,specialty,description,hourly_rate_micro_ccd,qualifications,published)
+        VALUES($1,'local:specialist','Specialist',$2,$3,'General service',20000000,$4,true)")
+        .bind(&portfolio).bind(undated).bind(&field).bind(&qualification).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO public.market_offer_terms(offer_id,revision,specialty,hourly_rate_micro_ccd,deadline_rates,evidence)
+        VALUES($1,1,$2,20000000,$3,$4)").bind(&portfolio).bind(&field)
+        .bind(json!([{"withinDays":10,"multiplierBps":20000},{"withinDays":15,"multiplierBps":4000}]))
+        .bind(json!([{"title":"Migration notes","url":"https://research.invalid/notes","observedOn":due-chrono::Days::new(11),
+                "role":"Technical lead","contribution":"Reviewed records.",
+                "webpage":{"id":"private-webpage-observation","url":"https://research.invalid/notes",
+                "finalUrl":"https://research.invalid/final","observedAt":"2025-10-11T12:00:00Z","title":"Field notes",
+                "excerpt":"The DNS incident involved resolver failures."}}]))
+        .execute(&pool).await.unwrap();
+    let request = json!({"expectedBriefRevision":4,"expectedModel":"gpt-6-luna"});
+    assert_eq!(
+        api(&path, &me, Some((&format!("{first}e"), &request)))
+            .await
+            .0,
+        HttpStatus::OK
+    );
+    assert!(worker::next(&pool, Mode::Local, Some(&model))
+        .await
+        .unwrap());
+    let results = api(&path, &me, None).await.1;
+    assert_eq!(results["candidateCount"], 28);
+    assert_eq!(results["assessedCount"], 8);
+    let rows = results["items"].as_array().unwrap();
+    assert_eq!(rows[0]["offerId"], portfolio);
+    for n in 1..=9 {
+        let unaffordable = format!("{tag}-comp{n}");
+        assert!(rows.iter().all(|r| r["offerId"] != unaffordable));
+    }
+    let fit = rows.iter().find(|r| r["offerId"] == portfolio).unwrap();
+    assert_eq!(fit["estimate"]["priceMicroCcd"], 40_000_000);
+    assert_eq!(fit["status"], "unknown");
+    assert!(fit["unknowns"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("alternativeCapacityUnknown")));
+    assert!(!fit["unknowns"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("experienceNotSupplied")));
+    let source = &fit["alignments"][0]["reference"];
+    assert_eq!(source["role"], "Technical lead");
+    assert_eq!(
+        source["webpage"]["finalUrl"],
+        "https://research.invalid/final"
+    );
+    assert_eq!(
+        source["webpage"]["excerpt"],
+        "The DNS incident involved resolver failures."
+    );
+    assert_eq!(source["url"], "https://research.invalid/notes");
+    assert_eq!(source["provenance"], "specialistSource");
+    assert_eq!(fit["experienceEvidence"][0], *source);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn candidate_wallet_freshness_tracks_material_checks_across_blocks() {
+    let offer = Candidate {
+        id: "first".into(),
+        revision: 1,
+        title: "Project review".into(),
+        description: String::new(),
+        specialist_id: String::new(),
+        specialty: String::new(),
+        hourly_rate_micro_ccd: 100,
+        deadline_rates: DbJson(Vec::new()),
+        evidence: DbJson(Vec::new()),
+        qualifications: DbJson(Vec::new()),
+    };
+    let mut items = vec![(
+        offer,
+        Eligibility {
+            status: "feasible",
+            result: Fit::default(),
+            finalized_block: Some("one".into()),
+            checked_at: None,
+            programmes: vec![],
+            holder_proof: "presentationRequiredAtBooking",
+            preferred_policies: vec![],
+        },
+    )];
+    let previous = gate_hash(&items);
+    items[0].1.finalized_block = Some("two".into());
+    items[0].1.checked_at = Some(Utc::now());
+    assert_eq!(gate_hash(&items), previous);
+    items[0].1.result.blockers.push("insufficientCapacity");
+    assert_ne!(gate_hash(&items), previous);
+    items[0].1.result.blockers.clear();
+    items[0].1.programmes.push(Programme {
+        policy_id: "policy".into(),
+        issuer_key: "issuer".into(),
+        registry: "registry".into(),
+        qualification_code: "qualification".into(),
+        registry_evidence: RegistryEvidence::Mismatch,
+    });
+    assert_ne!(gate_hash(&items), previous);
 }

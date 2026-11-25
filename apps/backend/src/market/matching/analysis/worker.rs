@@ -15,6 +15,7 @@ struct Outcome {
     status: &'static str,
     checked_at: Option<chrono::DateTime<Utc>>,
     result: Option<Value>,
+    gate_hash: Option<Vec<u8>>,
 }
 impl Outcome {
     fn status(status: &'static str) -> Self {
@@ -22,6 +23,7 @@ impl Outcome {
             status,
             checked_at: None,
             result: None,
+            gate_hash: None,
         }
     }
 }
@@ -37,19 +39,11 @@ async fn analyze(
         return Ok(Outcome::status("stale"));
     }
     drop(connection);
-    let selected: Vec<(String, i32)> = serde_json::from_value(job.snapshot["offers"].clone())
-        .map_err(|_| invalid("Invalid saved shortlist."))?;
-    let ids: Vec<_> = selected.iter().map(|(id, _)| id.clone()).collect();
-    let (brief, _, items) = assessed_page(pool, owner, &job.brief_id, None, Some(&ids)).await?;
-    if job.snapshot["briefRevision"] != brief.revision
-        || job.snapshot["remaining"] != brief.remaining
-        || !items
-            .iter()
-            .map(|(o, _)| (&o.id, o.revision))
-            .eq(selected.iter().map(|(id, rev)| (id, *rev)))
-    {
+    let Some((brief, items)) = checked_offers(pool, owner, &job.brief_id, &job.snapshot).await?
+    else {
         return Ok(Outcome::status("stale"));
-    }
+    };
+    let gate_hash = Some(gate_hash(&items));
     let checked_at = Utc::now();
     let result = if items.is_empty() {
         json!([])
@@ -81,6 +75,7 @@ async fn analyze(
         status: "completed",
         checked_at: Some(checked_at),
         result: Some(result),
+        gate_hash,
     })
 }
 
@@ -119,9 +114,9 @@ pub(super) async fn next(
     if outcome.status == "pending" && job.attempts >= 3 {
         outcome = Outcome::status("failed");
     }
-    sqlx::query("UPDATE public.match_analyses SET status=$3,lease=NULL,result=$4,checked_at=$5,
+    sqlx::query("UPDATE public.match_analyses SET status=$3,lease=NULL,result=$4,checked_at=$5,gate_hash=$6,
         available_at=clock_timestamp()+make_interval(secs=>attempts*4) WHERE id=$1::text::uuid AND lease=$2::text::uuid")
-        .bind(&job.id).bind(&job.lease).bind(outcome.status).bind(outcome.result).bind(outcome.checked_at)
+        .bind(&job.id).bind(&job.lease).bind(outcome.status).bind(outcome.result).bind(outcome.checked_at).bind(outcome.gate_hash)
         .execute(pool).await?;
     Ok(true)
 }

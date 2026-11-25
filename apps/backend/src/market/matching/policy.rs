@@ -7,7 +7,17 @@ use url::Url;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::market) struct Evidence {
     pub(super) title: String,
-    pub(super) url: String,
+    pub(in crate::market) url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::market) role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::market) contribution: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::market) excerpt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::market) github: Option<crate::market::research::GithubObservation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(in crate::market) webpage: Option<crate::market::research::WebpageObservation>,
     pub(super) observed_on: NaiveDate,
 }
 
@@ -17,6 +27,15 @@ pub(in crate::market) fn validate_evidence(items: &[Evidence]) -> Result<()> {
     }
     for item in items {
         field(&item.title, 160, "Evidence title")?;
+        if let Some(role) = &item.role {
+            field(role, 120, "Role in the project")?;
+        }
+        if let Some(description) = &item.contribution {
+            field(description, 800, "Work contributed")?;
+        }
+        if let Some(excerpt) = &item.excerpt {
+            field(excerpt, 1200, "Source excerpt")?;
+        }
         let url = Url::parse(&item.url).map_err(|_| invalid("Use an HTTPS evidence URL."))?;
         if item.url.len() > 2048
             || url.scheme() != "https"

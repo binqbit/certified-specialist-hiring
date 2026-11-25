@@ -8,10 +8,12 @@ publish = false
 aws-sigv4 = { version = "=1.5.1", default-features = false, features = ["sign-http", "http1"] }
 aws-credential-types = "=1.3.0"
 ed25519-dalek = "=2.2.0"
+encoding_rs = "0.8"
 concordium-std = "=11.0.0"
 auditor-interface = { path = "../../crates/auditor-interface" }
 base64 = "0.22"
 marketplace = { path = "../../contracts/marketplace" }
+mime = "0.3"
 web3id-verifier = { path = "../../services/web3id-verifier" }
 anyhow = "1"
 axum = "=0.7.9"
@@ -22,6 +24,7 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 rand = "0.8"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+scraper = { version = "=0.27.0", default-features = false }
 sha2 = "0.10"
 serde_json = "1"
 url = "2"

@@ -5,6 +5,7 @@ mod worker;
 use super::*;
 use crate::market::mutation::Mutation;
 use crate::model;
+use sha2::{Digest, Sha256};
 pub(crate) use worker::run;
 
 #[derive(Deserialize, Serialize)]
@@ -21,6 +22,47 @@ async fn snapshot(db: &mut PgConnection, brief: &str, owner: &str) -> Result<Val
         .fetch_optional(db)
         .await?
         .ok_or_else(missing)
+}
+
+type CheckedOffers = Vec<(Candidate, Eligibility)>;
+
+async fn checked_offers(
+    pool: &PgPool,
+    owner: &Actor,
+    brief_id: &str,
+    snapshot: &Value,
+) -> Result<Option<(BriefTerms, CheckedOffers)>> {
+    let selected: Vec<(String, i32)> = serde_json::from_value(snapshot["offers"].clone())
+        .map_err(|_| invalid("Invalid saved shortlist."))?;
+    let ids: Vec<_> = selected.iter().map(|(id, _)| id.clone()).collect();
+    let (brief, _, items) = assessed_page(pool, owner, brief_id, None, Some(&ids)).await?;
+    if snapshot["briefRevision"] != brief.revision
+        || snapshot["remaining"] != brief.remaining
+        || !items
+            .iter()
+            .map(|(o, _)| (&o.id, o.revision))
+            .eq(selected.iter().map(|(id, rev)| (id, *rev)))
+    {
+        return Ok(None);
+    }
+    Ok(Some((brief, items)))
+}
+
+fn gate_hash(items: &CheckedOffers) -> Vec<u8> {
+    let material: Vec<_> = items
+        .iter()
+        .map(|(offer, fit)| {
+            json!([
+                offer.id,
+                offer.revision,
+                fit.status,
+                fit.result,
+                fit.programmes,
+                fit.preferred_policies
+            ])
+        })
+        .collect();
+    Sha256::digest(json!(material).to_string().as_bytes()).to_vec()
 }
 
 pub(in crate::market) async fn request(
@@ -106,6 +148,7 @@ struct Saved {
     model: String,
     checked_at: Option<chrono::DateTime<Utc>>,
     result: Option<Value>,
+    gate_hash: Option<Vec<u8>>,
 }
 
 pub(in crate::market) async fn get(
@@ -121,7 +164,7 @@ pub(in crate::market) async fn get(
     let current = snapshot(&mut tx, &id, &owner.id).await?;
     let available = model::available(&mut tx).await?;
     let saved = sqlx::query_as::<_, Saved>(
-        "SELECT id::text,status,snapshot,model,checked_at,result
+        "SELECT id::text,status,snapshot,model,checked_at,result,gate_hash
             FROM public.match_analyses WHERE brief_id=$1 AND owner_id=$2
             ORDER BY created_at DESC,id DESC LIMIT 1",
     )
@@ -130,7 +173,7 @@ pub(in crate::market) async fn get(
     .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
-    let mut result = json!({"candidateCount":current["candidateCount"],"assessedCount":current["offers"].as_array().map(Vec::len),"briefRevision":current["briefRevision"],"status":"idle","jobId":null,"availableModel":available});
+    let mut result = json!({"candidateCount":current["candidateCount"],"emptyReason":current["emptyReason"],"assessedCount":current["offers"].as_array().map(Vec::len),"briefRevision":current["briefRevision"],"status":"idle","jobId":null,"availableModel":available});
     if let Some(saved) = saved {
         result["jobId"] = json!(saved.id);
         result["model"] = json!(saved.model);
@@ -139,7 +182,25 @@ pub(in crate::market) async fn get(
         let prior_day = saved
             .checked_at
             .is_some_and(|at| at.date_naive() < Utc::now().date_naive());
-        if saved.snapshot != current || prior_day {
+        let mut stale = saved.snapshot != current || prior_day;
+        if !stale
+            && saved.status == "completed"
+            && !owner.id.starts_with("local:")
+            && current["candidateCount"].as_u64().is_some_and(|n| n > 0)
+        {
+            let checks = checked_offers(&m.pool, &owner, &id, &current).await?;
+            stale = checks
+                .is_none_or(|(_, items)| saved.gate_hash.as_ref() != Some(&gate_hash(&items)));
+            if !stale {
+                let mut db = m.pool.acquire().await?;
+                stale = snapshot(&mut db, &id, &owner.id).await? != current;
+            }
+            if stale {
+                sqlx::query("UPDATE public.match_analyses SET status='stale',result=NULL,gate_hash=NULL WHERE id=$1::text::uuid AND status='completed'")
+                    .bind(&saved.id).execute(&m.pool).await?;
+            }
+        }
+        if stale {
             result["status"] = json!("stale");
         } else {
             result["status"] = json!(saved.status);
