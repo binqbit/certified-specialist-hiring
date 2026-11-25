@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { UserRound, UsersRound } from 'lucide-react';
-import { api, message } from '../api';
-import type { Actor, Proposal } from '../api';
-import { ChoiceField } from '../ChoiceField';
-import { ErrorBox, Field, GoLink } from '../ui';
+import { api, message } from '../shared/api';
+import type { Actor } from '../accounts/model';
+import type { Proposal } from '../marketplace/model';
+import { ChoiceField } from '../shared/ChoiceField';
+import { ErrorBox, Field, GoLink } from '../shared/ui';
 import {
   formatCCD,
   specialistConfirmation,
@@ -13,7 +14,8 @@ import {
 import { Parameter } from '@concordium/web-sdk/types';
 import type { Booking, Prepared, Review } from './model';
 import { checkAgreement } from './agreement';
-import { confirmFunded, finalized, prove, submit } from './transaction';
+import { confirmFunded, prove, submit } from './transaction';
+import { finalized } from '../wallet/transactions';
 import { ConfirmBooking } from './ConfirmBooking';
 
 function ReviewTerms({ r }: { r: Review }) {

@@ -1,7 +1,8 @@
 import { lazy, Suspense } from 'react';
-import { useQuery } from '../api';
-import type { Actor, Proposal } from '../api';
-import { ErrorBox, Loading } from '../ui';
+import { useQuery } from '../shared/api';
+import type { Actor } from '../accounts/model';
+import type { Proposal } from '../marketplace/model';
+import { ErrorBox, Loading } from '../shared/ui';
 import type { Booking } from './model';
 
 const WalletBooking = lazy(() => import('./WalletBooking'));

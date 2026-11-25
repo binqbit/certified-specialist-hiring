@@ -1,4 +1,5 @@
 import type { Challenge } from 'qualified-booking-wallet/src/booking.ts';
+import type { DeploymentPin } from '../wallet/transactions';
 export type Address = Challenge['marketplace'];
 export interface Reviewer {
   account: string;
@@ -49,12 +50,9 @@ export interface Prepared {
   parameter: string;
   review: Review;
 }
-export interface Booking {
+export interface Booking extends DeploymentPin {
   mode: 'testnet';
   block: string;
-  genesisHash: string;
-  marketplace: Address;
-  marketplaceModule: string;
   confirmSchema: string;
   digestSchema: string;
   capacity?: { shortfall: number; eligibleDays: number[]; deadlineValid: boolean };

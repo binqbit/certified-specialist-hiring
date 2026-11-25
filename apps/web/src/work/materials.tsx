@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { api, message, type Actor } from '../api';
-import { ErrorBox, Field } from '../ui';
+import { api, message } from '../shared/api';
+import { type Actor } from '../accounts/model';
+import { ErrorBox, Field } from '../shared/ui';
 import type { Material, MaterialKind } from './model';
 import { hex } from './model';
 export const workPath = (id: string) =>

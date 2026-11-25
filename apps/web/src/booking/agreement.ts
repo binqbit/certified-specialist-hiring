@@ -1,4 +1,4 @@
-import type { Proposal } from '../api';
+import type { Proposal } from '../marketplace/model';
 import type { Review } from './model';
 
 // Keep the tuple in sync with the versioned Rust commitment in booking/terms.rs.

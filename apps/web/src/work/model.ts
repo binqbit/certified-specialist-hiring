@@ -1,6 +1,6 @@
 import { AccountAddress } from '@concordium/web-sdk/types';
 import type schemas from './schemas.json';
-import type { DeploymentPin } from '../booking/transaction';
+import type { DeploymentPin } from '../wallet/transactions';
 
 export type Method = keyof typeof schemas;
 export type MaterialKind =

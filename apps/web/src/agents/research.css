@@ -1,0 +1,84 @@
+.research-results {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.candidate-result {
+  display: grid;
+  gap: 10px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.candidate-result h4,
+.assessment-advice h3 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+}
+.candidate-result p,
+.proposal-assessment p {
+  margin: 0;
+}
+.candidate-result,
+.proposal-assessment {
+  overflow-wrap: anywhere;
+}
+.research-recommendation {
+  font-weight: 650;
+}
+.candidate-result blockquote {
+  margin: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--control-line);
+  color: var(--muted);
+}
+.research-checks,
+.assessment-findings {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+}
+.research-checks:empty {
+  display: none;
+}
+.fit-alignments h5,
+.research-checks h5,
+.assessment-findings h3 {
+  font-size: 14px;
+  font-weight: 700;
+  margin: 0;
+}
+.fit-alignments ul:not(.research-sources),
+.research-checks ul,
+.assessment-findings ul {
+  margin: 5px 0 0;
+  padding-inline-start: 18px;
+  color: var(--muted);
+}
+.assessment-findings li + li {
+  margin-top: 5px;
+}
+.proposal-assessment {
+  display: grid;
+  gap: 12px;
+}
+.proposal-assessment .section-head {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.proposal-assessment .assessment-advice {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  padding: 2px 0 2px 12px;
+  border-inline-start: 3px solid var(--accent);
+}
+.fit-alignments,
+.fit-alignment {
+  display: grid;
+  gap: 8px;
+}
+.fit-alignment + .fit-alignment {
+  margin-top: 5px;
+}

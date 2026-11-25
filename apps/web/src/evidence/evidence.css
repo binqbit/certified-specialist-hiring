@@ -1,0 +1,65 @@
+.research-sources {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.research-sources p {
+  margin: 0;
+}
+.research-meta {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.research-sources {
+  overflow-wrap: anywhere;
+}
+.research-sources {
+  display: grid;
+  gap: 12px;
+}
+.research-sources li > * + * {
+  margin-block-start: 3px;
+}
+.research-source-link {
+  color: var(--accent);
+  text-underline-offset: 3px;
+}
+.research-source-link svg {
+  vertical-align: middle;
+}
+.research-disclosure {
+  padding-block: 6px;
+}
+.research-disclosure summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 14px;
+  font-weight: 600;
+}
+.research-disclosure[open] > summary {
+  margin-bottom: 10px;
+}
+.source-observation {
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.source-observation strong {
+  color: var(--ink);
+}
+.source-excerpt {
+  margin: 4px 0;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--control-line);
+  white-space: pre-wrap;
+}
+.source-preview {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

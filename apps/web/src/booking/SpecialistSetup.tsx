@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, message, useQuery } from '../api';
-import type { Actor } from '../api';
-import { ErrorBox, Field, Fields, Loading } from '../ui';
-import type { DeploymentPin } from './transaction';
+import { api, message, useQuery } from '../shared/api';
+import type { Actor } from '../accounts/model';
+import { ErrorBox, Field, Fields, Loading } from '../shared/ui';
+import type { DeploymentPin } from '../wallet/transactions';
 
 interface ChainOffer {
   revision: string;
@@ -303,7 +303,7 @@ function WalletSetup({ actor }: { actor: Actor }) {
     });
   }
   async function receipt(state: Setup, item: Pending) {
-    const { finalized } = await import('./transaction');
+    const { finalized } = await import('../wallet/transactions');
     const ok = await finalized(state, actor, item.hash);
     if (!ok) {
       setPending(null);

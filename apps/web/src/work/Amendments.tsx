@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
-import { Field } from '../ui';
+import { Field } from '../shared/ui';
 import { bytes, dateDay, dayDate, hex, invoiceRef } from './model';
 import {
   amt,

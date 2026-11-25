@@ -4,8 +4,8 @@ import {
   Parameter,
 } from '@concordium/web-sdk/types';
 import type { SmartContractParameters } from '@concordium/browser-wallet-api-helpers';
-import { sendUpdate, type DeploymentPin } from '../booking/transaction';
-import type { Actor } from '../api';
+import { sendUpdate, type DeploymentPin } from '../wallet/transactions';
+import type { Actor } from '../accounts/model';
 import { bytes, hex, type Action, type Method, type Work, key } from './model';
 import schemas from './schemas.json';
 

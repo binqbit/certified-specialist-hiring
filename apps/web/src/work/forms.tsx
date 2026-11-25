@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { message, type Actor } from '../api';
-import { ErrorBox, Field } from '../ui';
+import { message } from '../shared/api';
+import { type Actor } from '../accounts/model';
+import { ErrorBox, Field } from '../shared/ui';
 import { money, type Action, type Preview, type Work } from './model';
 
 export interface FormProps {

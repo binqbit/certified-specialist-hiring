@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
-import { message, useQuery, type Actor } from '../api';
-import { Back, Dialog, ErrorBox, GoLink, Loading } from '../ui';
-import { finalized } from '../booking/transaction';
+import { message, useQuery } from '../shared/api';
+import { type Actor } from '../accounts/model';
+import { Back, Dialog, ErrorBox, GoLink, Loading } from '../shared/ui';
+import { finalized } from '../wallet/transactions';
 import { CaseActions, Opening } from './Disputes';
 import { Settlements } from './Settlements';
 import { Changes } from './Amendments';

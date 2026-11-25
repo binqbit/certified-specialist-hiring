@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { Overtime } from 'qualified-booking-wallet/src/booking.ts';
 import type { Booking } from './model';
 import { CalendarDays } from 'lucide-react';
-import { ChoiceField } from '../ChoiceField';
-import { Field } from '../ui';
+import { ChoiceField } from '../shared/ChoiceField';
+import { Field } from '../shared/ui';
 
 const utcDay = (date: string) => Date.parse(date + 'T00:00:00Z') / 86_400_000;
 const dayLabel = (day: number) =>

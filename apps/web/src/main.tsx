@@ -3,23 +3,17 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
-import './style.css';
-import { Header } from './header';
-import { Directory, OfferDetail, ProgrammeLinks } from './directory';
-import { BriefForm, BriefView } from './briefs';
-import { EditOffer, OfferForm } from './offers';
-import { Share } from './share';
-import { Workspace } from './workspace';
-import { ProposalView } from './proposals';
-import { AccountDialog, useSession } from './account';
-import { PublicAccount } from './PublicAccount';
-import { Empty, ErrorBox, GoLink, Loading } from './ui';
-import { currentRoute, followWorkspaceLink, go, migrateLegacyLink } from './navigation';
-import type { Session } from './api';
+import './app/style.css';
+import { Header } from './app/header';
+import { Directory, OfferDetail } from './marketplace/directory';
+import { ProgrammeLinks } from './qualifications/Guide';
+import { AccountDialog, useSession } from './accounts/account';
+import { PublicAccount } from './accounts/PublicAccount';
+import { Empty, ErrorBox, GoLink, Loading } from './shared/ui';
+import { currentRoute, followWorkspaceLink, go, migrateLegacyLink } from './app/navigation';
+import type { Session } from './accounts/model';
 
-const WorkWorkspace = lazy(() =>
-  import('./work/WorkWorkspace').then((module) => ({ default: module.WorkWorkspace })),
-);
+const PrivateWorkspace = lazy(() => import('./app/PrivateWorkspace'));
 const environmentSlot = document.getElementById('workspace-environment');
 const pageTitles = new Map([
   ['accounts', 'Concordium account'],
@@ -161,44 +155,18 @@ function App() {
         </button>
       </div>
     );
-  else if (
-    group === 'workspace' &&
-    !mode &&
-    (!id || id === 'briefs' || id === 'proposals' || id === 'offers')
-  )
-    page = (
-      <Workspace
-        actor={actor}
-        refreshProfile={auth.refreshProfile}
-        tab={id === 'proposals' || id === 'offers' ? id : 'briefs'}
-      />
-    );
-  else if (group === 'briefs' && id === 'new' && !mode)
-    page = <BriefForm actor={actor} offer={args.get('offer') || undefined} />;
-  else if (group === 'briefs' && id && (!mode || mode === 'edit'))
-    page = <BriefView actor={actor} id={id} edit={mode === 'edit'} />;
-  else if (group === 'offers' && id === 'new' && !mode)
-    page = <OfferForm actor={actor} />;
-  else if (group === 'offers' && id && mode === 'edit')
-    page = <EditOffer actor={actor} id={id} />;
-  else if (group === 'share' && id && !mode)
-    page = (
-      <Share actor={actor} id={id} briefId={args.get('brief') || undefined} />
-    );
-  else if (group === 'proposals' && id && mode === 'work')
-    page = (
-      <Suspense fallback={<Loading />}>
-        <WorkWorkspace id={id} actor={actor} />
-      </Suspense>
-    );
-  else if (group === 'proposals' && id && (!mode || mode === 'quote'))
-    page = <ProposalView actor={actor} id={id} quote={mode === 'quote'} />;
   else
     page = (
-      <Empty
-        title="Page unavailable"
-        action={<GoLink to="/">Browse directory</GoLink>}
-      />
+      <Suspense fallback={<Loading />}>
+        <PrivateWorkspace
+          group={group}
+          id={id}
+          mode={mode}
+          args={args}
+          actor={actor}
+          refreshProfile={auth.refreshProfile}
+        />
+      </Suspense>
     );
   return (
     <>
