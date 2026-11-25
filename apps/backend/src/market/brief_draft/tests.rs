@@ -18,7 +18,7 @@ async fn mock_draft(State(calls): State<Arc<AtomicUsize>>, Json(body): Json<Valu
     );
     let suggested = json!({
         "title":"Review the sample", "description":"Inspect the supplied sample.", "criteria":"List errors.",
-        "estimatedMinutes":60, "budgetQuote":"32.50 CCD", "deadline":"2099-12-20",
+        "estimatedMinutes":60, "minimumMinutes":45,"maximumMinutes":90,"programmeIds":[],"budgetQuote":"32.50 CCD", "deadline":"2099-12-20",
         "questions":["Which columns are required?"]
     });
     Json(
@@ -87,7 +87,7 @@ async fn private_draft_stays_a_suggestion_in_postgres() {
         result["draft"],
         json!({
             "title":"Review the sample", "description":"Inspect the supplied sample.", "criteria":"List errors.",
-            "estimatedMinutes":60, "budgetMicroCcd":32500000, "deadline":"2099-12-20",
+            "estimatedMinutes":60,"effortRange":{"min":45,"max":90},"suggestedProgrammes":[], "budgetMicroCcd":32500000, "deadline":"2099-12-20",
             "questions":["Which columns are required?"]
         })
     );
@@ -126,7 +126,7 @@ fn draft_only_suggests_an_explicit_deadline() {
     let due = (chrono::Utc::now().date_naive() + chrono::Days::new(10)).to_string();
     let suggestion = json!({
         "title":"Inspect CSV", "description":"Inspect rows", "criteria":"Flag duplicates",
-        "estimatedMinutes":null, "budgetQuote":null, "deadline":due, "questions":[]
+        "estimatedMinutes":null,"minimumMinutes":null,"maximumMinutes":null,"programmeIds":[], "budgetQuote":null, "deadline":due, "questions":[]
     });
     for input in [
         "No date set".to_owned(),
@@ -138,4 +138,24 @@ fn draft_only_suggests_an_explicit_deadline() {
         checked_draft(suggestion, &format!("Due {due}.")).unwrap()["deadline"],
         due
     );
+}
+
+#[test]
+fn advisory_programmes_must_exist_and_effort_must_fit_the_range() {
+    let draft = json!({"title":"Administer a cluster","description":"Inspect deployment","criteria":"Document deployment issues",
+        "estimatedMinutes":60,"minimumMinutes":45,"maximumMinutes":75,"programmeIds":["CKA"],"budgetQuote":null,"deadline":null,"questions":[]});
+    let grounded = checked_draft(draft.clone(), "Kubernetes operations").unwrap();
+    assert_eq!(
+        grounded["suggestedProgrammes"][0]["title"],
+        "Certified Kubernetes Administrator"
+    );
+    for (key, value) in [
+        ("programmeIds", json!(["invented"])),
+        ("programmeIds", json!(["CKA", "CKA"])),
+        ("minimumMinutes", json!(100)),
+    ] {
+        let mut invalid = draft.clone();
+        invalid[key] = value;
+        assert!(checked_draft(invalid, "test").is_err());
+    }
 }

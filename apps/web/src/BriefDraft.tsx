@@ -9,6 +9,14 @@ export interface DraftSuggestion {
   description: string;
   criteria: string;
   estimatedMinutes: number | null;
+  effortRange?: { min: number; max: number } | null;
+  suggestedProgrammes?: {
+    programmeId: string;
+    title: string;
+    issuer: string;
+    sourceUrl: string;
+    rationale: string;
+  }[];
   budgetMicroCcd: number | null;
   deadline: string | null;
   questions: string[];
@@ -137,7 +145,12 @@ function DraftPanel({
             {draft.estimatedMinutes != null && (
               <>
                 <dt>Estimated effort</dt>
-                <dd>{draft.estimatedMinutes} minutes</dd>
+                <dd>
+                  {draft.estimatedMinutes} minutes
+                  {draft.effortRange &&
+                    draft.effortRange.min !== draft.effortRange.max &&
+                    ` (estimated range ${draft.effortRange.min}–${draft.effortRange.max} minutes)`}
+                </dd>
               </>
             )}
             {draft.budgetMicroCcd != null && (
@@ -153,6 +166,31 @@ function DraftPanel({
               </>
             )}
           </dl>
+          {!!draft.suggestedProgrammes?.length && (
+            <section>
+              <h4>Qualifications to consider</h4>
+              <p className="muted">
+                These suggestions are optional. You choose any required
+                programme when setting the brief’s requirements.
+              </p>
+              <ul>
+                {draft.suggestedProgrammes.map((p) => (
+                  <li key={p.programmeId}>
+                    <a
+                      className="text-link"
+                      href={p.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {p.title}
+                    </a>{' '}
+                    · {p.issuer}
+                    <p>{p.rationale}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {draft.questions.length > 0 && (
             <div>
               <h4>Details to clarify</h4>
