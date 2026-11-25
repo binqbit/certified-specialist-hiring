@@ -1,4 +1,10 @@
+//! Published issuer policies, specialist profiles and booking-specific credential checks.
+mod credential;
+mod profile;
 use super::*;
+pub use credential::{attestation_message, qualification_message};
+pub(crate) use credential::{check_policy_registry, verify};
+pub use profile::{QualificationClaim, QualificationProfile};
 
 #[receive(
     contract = "marketplace",
@@ -82,7 +88,7 @@ fn publish_qualification(
             && policy.qualification_code.len() <= 31,
         ContractError::InvalidQualification
     );
-    credential::check_policy_registry(host, &policy)?;
+    check_policy_registry(host, &policy)?;
     let registry = policy.registry;
     let state = host.state_mut();
     let index = state.qualification_count;

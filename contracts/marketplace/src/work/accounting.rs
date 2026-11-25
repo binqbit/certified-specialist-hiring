@@ -31,7 +31,7 @@ fn incurred(
     req: &Request,
     key: CaseKey,
 ) -> Result<Vec<(AccountAddress, Amount)>, ContractError> {
-    let activity: CaseActivity = auditors::registry_view(host, "viewCaseActivity", &key)?;
+    let activity: CaseActivity = audit::case_activity(host, &key)?;
     earned_fees(req, activity)
 }
 

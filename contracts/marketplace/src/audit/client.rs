@@ -1,7 +1,9 @@
-use super::*;
-use auditor_interface::{CaseKey, OpenCase};
+use crate::*;
+use auditor_interface::{
+    AuditCase, CaseActivity, CaseCommitment, CaseKey, ConsumerSettlement, GovernedCase, OpenCase,
+};
 
-fn pinned_registry(host: &Host<State>) -> Result<ContractAddress, ContractError> {
+fn pinned_contract(host: &Host<State>) -> Result<ContractAddress, ContractError> {
     let config = &host.state().config;
     let unavailable = ContractError::AuditorRegistryUnavailable;
     let module = host
@@ -30,12 +32,12 @@ fn decode_response<R: Deserial>(
     Ok(value)
 }
 
-pub(super) fn registry_view<T: Serial, R: Deserial>(
+fn view<T: Serial, R: Deserial>(
     host: &Host<State>,
     entrypoint: &'static str,
     input: &T,
 ) -> Result<R, ContractError> {
-    let address = pinned_registry(host)?;
+    let address = pinned_contract(host)?;
     decode_response(
         host.invoke_contract_read_only(
             &address,
@@ -47,20 +49,20 @@ pub(super) fn registry_view<T: Serial, R: Deserial>(
     )
 }
 
-pub(super) fn require_list(host: &Host<State>, list: &ListRef) -> Result<(), ContractError> {
-    let exists: bool = registry_view(host, "hasList", list)?;
+pub(crate) fn require_list(host: &Host<State>, list: &ListRef) -> Result<(), ContractError> {
+    let exists: bool = view(host, "hasList", list)?;
     ensure!(exists, ContractError::InvalidOffer);
     Ok(())
 }
 
-pub(super) fn booking_quote(
+pub(crate) fn booking_quote(
     host: &Host<State>,
     crypto: &CryptoPrimitives,
     buyer: AccountAddress,
     terms: &Terms,
     selection: &PanelSelection,
 ) -> Result<PanelQuote, ContractError> {
-    let quote: PanelQuote = registry_view(host, "quotePanel", selection)?;
+    let quote: PanelQuote = view(host, "quotePanel", selection)?;
     for auditor in quote
         .members
         .iter()
@@ -93,15 +95,15 @@ pub(super) fn booking_quote(
 }
 
 pub(super) fn open_case(host: &mut Host<State>, case: &OpenCase) -> Result<CaseKey, ContractError> {
-    registry_call(host, "openCase", case)
+    update(host, "openCase", case)
 }
 
-pub(super) fn registry_call<T: Serial, R: Deserial>(
+fn update<T: Serial, R: Deserial>(
     host: &mut Host<State>,
     method: &'static str,
     input: &T,
 ) -> Result<R, ContractError> {
-    let address = pinned_registry(host)?;
+    let address = pinned_contract(host)?;
     let result = host
         .invoke_contract(
             &address,
@@ -111,4 +113,36 @@ pub(super) fn registry_call<T: Serial, R: Deserial>(
         )
         .map(|(_, response)| response);
     decode_response(result, ContractError::AuditCaseRejected)
+}
+
+pub(crate) fn case(host: &Host<State>, key: &CaseKey) -> Result<Option<AuditCase>, ContractError> {
+    view(host, "viewCase", key)
+}
+
+pub(crate) fn case_activity(
+    host: &Host<State>,
+    key: &CaseKey,
+) -> Result<CaseActivity, ContractError> {
+    view(host, "viewCaseActivity", key)
+}
+
+pub(crate) fn open_governed_case(
+    host: &mut Host<State>,
+    case: &GovernedCase,
+) -> Result<CaseKey, ContractError> {
+    update(host, "openGovernedCase", case)
+}
+
+pub(crate) fn agree_settlement(
+    host: &mut Host<State>,
+    settlement: &ConsumerSettlement,
+) -> Result<(), ContractError> {
+    update(host, "agreeConsumerSettlement", settlement)
+}
+
+pub(crate) fn settle_conditional(
+    host: &mut Host<State>,
+    commitment: &CaseCommitment,
+) -> Result<(), ContractError> {
+    update(host, "settleConditional", commitment)
 }

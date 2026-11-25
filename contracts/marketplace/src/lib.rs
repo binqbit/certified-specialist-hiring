@@ -1,20 +1,18 @@
 #![cfg_attr(target_arch = "wasm32", no_std)]
 
 use concordium_std::*;
-mod audit_cases;
-mod auditors;
+mod audit;
 mod booking;
 mod capacity;
-mod credential;
-mod profile;
 mod qualifications;
 mod types;
 mod work;
-pub use audit_cases::{audit_case_message, audit_policy_message, OpenBookingAudit};
+pub use audit::{audit_case_message, audit_policy_message, OpenBookingAudit};
 pub use booking::SubmitAuditableRequest;
 pub use capacity::{deadline_in_calendar, BookingCalendarQuery, BookingDay};
-pub use credential::{attestation_message, qualification_message};
-pub use profile::{QualificationClaim, QualificationProfile};
+pub use qualifications::{
+    attestation_message, qualification_message, QualificationClaim, QualificationProfile,
+};
 pub use types::*;
 pub use work::*;
 

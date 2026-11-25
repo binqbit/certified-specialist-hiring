@@ -1,4 +1,4 @@
-use super::*;
+use crate::*;
 
 pub fn qualification_message(policy: &QualificationPolicy) -> Vec<u8> {
     prefixed_message(b"CSH:qualification:v1", policy)
@@ -24,7 +24,7 @@ pub fn attestation_message(
     bytes
 }
 
-pub(super) fn verify(
+pub(crate) fn verify(
     ctx: &ReceiveContext,
     host: &Host<State>,
     crypto: &CryptoPrimitives,
@@ -76,7 +76,7 @@ pub(super) fn verify(
     Ok(())
 }
 
-pub(super) fn check_policy_registry(
+pub(crate) fn check_policy_registry(
     host: &Host<State>,
     policy: &QualificationPolicy,
 ) -> Result<(), ContractError> {

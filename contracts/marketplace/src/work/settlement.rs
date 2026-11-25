@@ -132,8 +132,7 @@ fn open_dispute(
         }
         DisputeGround::Performance => None,
     };
-    let key: CaseKey =
-        auditors::registry_call(host, "openGovernedCase", &GovernedCase { case, resolution })?;
+    let key: CaseKey = audit::open_governed_case(host, &GovernedCase { case, resolution })?;
     let _ = host.state_mut().economic_cases.insert(key.id, input.id);
     ensure!(key == expected, ContractError::AuditCaseRejected);
     work.phase = WorkPhase::Disputed;
@@ -213,7 +212,7 @@ fn accept_delivery(
     // The consumer and audit transition are atomic. A verdict that finalized
     // first rejects this closure and rolls back the allocation, including fees.
     if let Some(statement) = closure {
-        auditors::registry_call::<_, ()>(host, "settleConditional", &statement)?;
+        audit::settle_conditional(host, &statement)?;
     }
     Ok(())
 }
@@ -251,7 +250,7 @@ fn apply_verdict(
     let id: Digest = parameter(ctx.parameter_cursor())?;
     let req = confirmed(host.state(), &id)?;
     let (work, dispute) = disputed(host.state(), &id)?;
-    let case: Option<AuditCase> = auditors::registry_view(host, "viewCase", &dispute.key)?;
+    let case: Option<AuditCase> = audit::case(host, &dispute.key)?;
     let case = case.ok_or(ContractError::InvalidResolution)?;
     let CasePhase::Decided(verdict) = case.phase else {
         return Err(ContractError::InvalidResolution);
@@ -328,7 +327,7 @@ fn apply_settlement(
             &input,
         ))
         .0;
-    let case: Option<AuditCase> = auditors::registry_view(host, "viewCase", &dispute.key)?;
+    let case: Option<AuditCase> = audit::case(host, &dispute.key)?;
     ensure!(
         case.is_some_and(|c| c.subject == work.agreement
             && c.question == dispute.question
@@ -391,9 +390,8 @@ fn agree_work_settlement(
             &input,
         ))
         .0;
-    auditors::registry_call(
+    audit::agree_settlement(
         host,
-        "agreeConsumerSettlement",
         &auditor_interface::ConsumerSettlement {
             commitment: CaseCommitment {
                 key: case.key,

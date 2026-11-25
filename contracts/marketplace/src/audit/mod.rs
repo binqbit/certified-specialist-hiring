@@ -1,5 +1,11 @@
+//! Marketplace commitments for audit cases and the pinned audit contract client.
+mod client;
 use super::*;
 use auditor_interface::{AuditPanel, AuditWindows, CaseKey, OpenCase};
+pub(super) use client::{
+    agree_settlement, booking_quote, case, case_activity, open_governed_case, require_list,
+    settle_conditional,
+};
 
 #[derive(Serialize, SchemaType, Clone, Copy, Debug)]
 pub struct OpenBookingAudit {
@@ -101,7 +107,7 @@ fn open_booking_audit(
             fallback: request.panel.fallback.account,
         },
     };
-    let key = auditors::open_case(host, &case)?;
+    let key = client::open_case(host, &case)?;
     ensure!(
         key.consumer == ctx.self_address() && key.id == case.id,
         ContractError::AuditorRegistryUnavailable

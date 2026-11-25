@@ -1,5 +1,5 @@
 //! Public self-declarations for discovery. Booking qualification is checked separately.
-use super::*;
+use crate::*;
 use iri_string::types::IriStr;
 
 const MAX_CLAIMS: usize = 16;

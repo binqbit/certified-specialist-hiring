@@ -34,7 +34,7 @@ fn set_offer(
         ContractError::InvalidOffer
     );
     if offer.enabled {
-        auditors::require_list(host, &offer.trusted_list)?;
+        audit::require_list(host, &offer.trusted_list)?;
     }
     let _ = host.state_mut().offers.insert(specialist, offer);
     logger.log(&Event::OfferSet {
@@ -84,7 +84,7 @@ fn submit_auditable_request(
     crypto: &CryptoPrimitives,
 ) -> Result<(), ContractError> {
     let input: SubmitAuditableRequest = parameter(ctx.parameter_cursor())?;
-    audit_cases::check_audit_policy(
+    audit::check_audit_policy(
         crypto,
         input.request.terms.policy_hash,
         &input.policy_document,
@@ -170,8 +170,8 @@ pub(super) fn fund_request(
         .get(&terms.qualification)
         .ok_or(ContractError::InvalidQualification)?;
     capacity::plan(host.state(), &terms, now, &[], |_| {})?;
-    credential::check_policy_registry(host, &qualification)?;
-    let panel = auditors::booking_quote(host, crypto, buyer, &terms, &panel)?;
+    qualifications::check_policy_registry(host, &qualification)?;
+    let panel = audit::booking_quote(host, crypto, buyer, &terms, &panel)?;
     let encoded_terms = prefixed_message(b"CSH:terms:v3", &(buyer, &terms));
     let terms_digest = crypto.hash_sha2_256(&encoded_terms).0;
     let reserves = Reserves {
@@ -245,7 +245,7 @@ fn confirm_request(
         amount == request.terms.specialist_deposit,
         ContractError::WrongAmount
     );
-    credential::verify(ctx, host, crypto, &input, request.terms.qualification)?;
+    qualifications::verify(ctx, host, crypto, &input, request.terms.qualification)?;
     let mut allocations = Vec::new();
     capacity::plan(
         host.state(),
