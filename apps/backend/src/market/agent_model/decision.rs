@@ -1,6 +1,7 @@
 //! Project one owner's snapshot into a small provider envelope. Convert the provider's
 //! nonbinding proposal into an existing Rust intent, filling identity and revisions locally.
 use super::super::{agent_intents::Intent, *};
+use crate::market::agent_context::assessment::quote_limit_issue;
 use crate::model::Client;
 use serde::Deserialize;
 
@@ -21,7 +22,7 @@ struct Choice {
     action: Value,
 }
 
-fn fields(source: &Value, names: &[&str]) -> Value {
+pub(super) fn fields(source: &Value, names: &[&str]) -> Value {
     Value::Object(
         names
             .iter()
@@ -29,15 +30,9 @@ fn fields(source: &Value, names: &[&str]) -> Value {
             .collect(),
     )
 }
-fn records(list: &Value) -> impl DoubleEndedIterator<Item = &Value> {
+pub(super) fn records(list: &Value) -> impl DoubleEndedIterator<Item = &Value> {
     list.as_array().into_iter().flatten()
 }
-fn evidence(list: &Value) -> Vec<Value> {
-    records(list)
-        .map(|v| fields(v, &["title", "observedOn"]))
-        .collect()
-}
-
 fn redact(value: &mut Value, owner_handles: &[&str]) {
     match value {
         Value::String(s) => {
@@ -50,67 +45,6 @@ fn redact(value: &mut Value, owner_handles: &[&str]) {
         Value::Object(map) => map.values_mut().for_each(|v| redact(v, owner_handles)),
         _ => (),
     }
-}
-
-// Only compare terms with the authenticated owner's private limits. A review is
-// nonbinding, but its explanation must still describe the actual quoted terms.
-fn quote_limit_issue(quote: &Value, settings: &Value, budget: Option<i64>) -> Option<String> {
-    fn ccd(micro: i64) -> String {
-        let decimal = format!("{}.{:06}", micro / 1_000_000, micro % 1_000_000);
-        format!(
-            "{} CCD",
-            decimal.trim_end_matches('0').trim_end_matches('.')
-        )
-    }
-
-    let price = quote["priceMicroCcd"].as_i64()?;
-    if let Some(limit) = budget.filter(|limit| price > *limit) {
-        return Some(format!(
-            "The quoted price of {} exceeds your remaining budget of {}.",
-            ccd(price),
-            ccd(limit)
-        ));
-    }
-    if let Some(limit) = settings["maxPriceMicroCcd"]
-        .as_i64()
-        .filter(|limit| price > *limit)
-    {
-        return Some(format!(
-            "The quoted price of {} exceeds your maximum of {}.",
-            ccd(price),
-            ccd(limit)
-        ));
-    }
-    if let Some(limit) = settings["minPriceMicroCcd"]
-        .as_i64()
-        .filter(|limit| price < *limit)
-    {
-        return Some(format!(
-            "The quoted price of {} is below your minimum of {}.",
-            ccd(price),
-            ccd(limit)
-        ));
-    }
-    if let (Some(minutes), Some(limit)) =
-        (quote["minutes"].as_i64(), settings["maxMinutes"].as_i64())
-    {
-        if minutes > limit {
-            return Some(format!(
-                "The quoted {minutes} minutes exceed your limit of {limit} minutes."
-            ));
-        }
-    }
-    if let (Some(date), Some(limit)) = (
-        quote["deadline"].as_str(),
-        settings["latestDeadline"].as_str(),
-    ) {
-        if date > limit {
-            return Some(format!(
-                "The quoted deadline of {date} falls after your latest allowed date of {limit}."
-            ));
-        }
-    }
-    None
 }
 
 struct Context<'a> {
@@ -139,16 +73,13 @@ impl<'a> Context<'a> {
         let questions: Vec<_> = records(&shared["clarifications"])
             .filter(|q| q["proposalRevision"] == snapshot["revision"])
             .collect();
-        let mapped: Vec<_> = questions
-            .iter()
-            .enumerate()
-            .map(|(i, q)| {
-                json!({
-                    "ref":format!("Q{}",i+1),"fromOwner":q["askedBy"]==*owner,
-                    "topic":q["topic"],"answer":q["answer"]
-                })
-            })
-            .collect();
+        let mapped = super::dialogue::annotated(snapshot, specialist, owner, &questions);
+        let unresolved = questions.iter().any(|q| {
+            crate::market::agent_dialogue::blocks_model_quote(
+                q["topic"].as_str().unwrap_or_default(),
+                q["answer"].as_str(),
+            )
+        });
         let mut quotes: Vec<_> = records(&shared["quotes"])
             .rev()
             .take(6)
@@ -179,13 +110,14 @@ impl<'a> Context<'a> {
         let mut input = json!({
             "role":snapshot["role"],"nowUtc":Utc::now().to_rfc3339(),"proposalRevision":snapshot["revision"],
             "brief":fields(brief,&["title","description","criteria","deadline"]),
-            "briefEvidence":evidence(&brief["evidence"]),
+            "briefEvidence":super::dialogue::provider_evidence(&brief["evidence"]),
             "offer":fields(offer,&["title","description","specialty","hourlyRateMicroCcd","deadlineRates"]),
-            "offerEvidence":evidence(&offer["evidence"]),
+            "offerEvidence":super::dialogue::provider_evidence(&offer["evidence"]),
             "listedQualifications":records(&shared["qualifications"]["listed"]).map(|q|fields(q,&["issuer","title"])).collect::<Vec<_>>(),
             "requiredQualification":shared["qualifications"].get("required").filter(|q| q.is_object()).map(|q| fields(q,&["issuer","title"])),
             "holderProof":shared["qualifications"]["holderProof"], "eligibility":snapshot["eligibility"],
             "quotes":quotes,"questions":mapped,
+            "ownerAssessment":fields(&snapshot["assessment"],&["recommendation","summary","findings"]),
             "ownerNegotiationLimits":fields(settings,&["minPriceMicroCcd","maxPriceMicroCcd","maxMinutes","latestDeadline","canProposeQuote","canClarify","expiresAt"]),
         });
         if !specialist {
@@ -218,11 +150,27 @@ impl<'a> Context<'a> {
             latest,
             quote_issue,
             specialist,
-            can_quote: settings["canProposeQuote"] == true,
+            can_quote: settings["canProposeQuote"] == true && !unresolved,
             can_clarify: settings["canClarify"] == true,
         }
     }
 
+    fn unasked_topics(&self) -> Vec<&'static str> {
+        if self.questions.iter().any(|q| q["answer"].is_null()) {
+            return vec![];
+        }
+        super::dialogue::TOPICS
+            .into_iter()
+            .filter(|topic| {
+                !self.questions.iter().any(|q| q["topic"] == *topic)
+                    && match *topic {
+                        "portfolioContribution" => !self.specialist,
+                        "projectMaterials" => self.specialist,
+                        _ => true,
+                    }
+            })
+            .collect()
+    }
     fn schema_and_actions(&self) -> (Value, Vec<&'static str>) {
         let choice = |values: &[&str]| json!({"type":"string","enum":values});
         let object = |properties: Value| {
@@ -234,7 +182,9 @@ impl<'a> Context<'a> {
         let mut allow = |kind: &'static str, mut properties: Value| {
             properties["kind"] = choice(&[kind]);
             variants.push(object(properties));
-            allowed.push(kind);
+            if !allowed.contains(&kind) {
+                allowed.push(kind);
+            }
         };
         if self.can_quote && (self.specialist || self.latest.is_some()) {
             let kind = if self.specialist {
@@ -250,21 +200,24 @@ impl<'a> Context<'a> {
             );
         }
         if self.can_clarify {
-            allow(
-                "askClarification",
-                json!({"topic":choice(&["scope","acceptanceCriteria","deadline","effort","qualification"])}),
-            );
-            let refs: Vec<_> = records(&self.input["questions"])
-                .filter(|q| q["fromOwner"] == false && q["answer"].is_null())
-                .map(|q| &q["ref"])
-                .collect();
-            if !refs.is_empty() {
-                allow(
-                    "answerClarification",
-                    json!({
-                        "clarificationId":{"type":"string","enum":refs}, "answer":choice(&["confirmed","needsRevision"])
-                    }),
-                );
+            let topics = self.unasked_topics();
+            if !topics.is_empty() {
+                allow("askClarification", json!({"topic":choice(&topics)}));
+            }
+            // Correlate the answer with the reference. Two independent enums could
+            // let evidence for one topic authorize an answer on a different question.
+            for answer in ["confirmed", "needsRevision"] {
+                let refs: Vec<_> = records(&self.input["questions"])
+                    .filter(|q| q["supportedAnswer"] == answer)
+                    .map(|q| &q["ref"])
+                    .collect();
+                if !refs.is_empty() {
+                    allow(
+                        "answerClarification",
+                        json!({"clarificationId":{"type":"string","enum":refs},
+                    "answer":choice(&[answer])}),
+                    );
+                }
             }
         }
         allow(
@@ -307,14 +260,22 @@ impl<'a> Context<'a> {
             Some("proposeQuote") if self.specialist && self.can_quote => (),
             Some("proposeCounteroffer")
                 if !self.specialist && self.can_quote && self.latest.is_some() => {}
-            Some("askClarification") if self.can_clarify => (),
+            Some("askClarification")
+                if self.can_clarify
+                    && action["topic"]
+                        .as_str()
+                        .is_some_and(|topic| self.unasked_topics().contains(&topic)) => {}
             Some("answerClarification") if self.can_clarify => {
                 let key = action["clarificationId"]
                     .as_str()
                     .ok_or(DecisionError::Invalid)?;
                 let idx = records(&self.input["questions"])
                     .position(|q| {
-                        q["ref"] == key && q["fromOwner"] == false && q["answer"].is_null()
+                        q["ref"] == key
+                            && q["fromOwner"] == false
+                            && q["answer"].is_null()
+                            && q["supportedAnswer"].is_string()
+                            && q["supportedAnswer"] == action["answer"]
                     })
                     .ok_or(DecisionError::Invalid)?;
                 action["clarificationId"] = self.questions[idx]["id"].clone();
@@ -389,6 +350,14 @@ pub(in crate::market) async fn decide(
     let mut ctx = Context::new(snapshot);
     let (schema, allowed_actions) = ctx.schema_and_actions();
     ctx.input["allowedActions"] = json!(allowed_actions);
+    // When the only available response needs the owner's judgment, hand off
+    // directly. A model cannot supply facts that this participant never shared.
+    let incoming =
+        records(&ctx.input["questions"]).any(|q| q["fromOwner"] == false && q["answer"].is_null());
+    if incoming && allowed_actions == ["requestOwnerReview"] {
+        return ctx.parse(json!({"action":{"kind":"requestOwnerReview","reason":"missingEvidence"},
+            "explanation":"A participant asked for a clarification. The shared evidence does not establish an authorized answer. Review the question and reply directly."}), snapshot);
+    }
     let choice = model
         .decide(INSTRUCTIONS, &ctx.input, "negotiation_turn", &schema)
         .await
@@ -445,7 +414,8 @@ mod tests {
             ("client", "proposeCounteroffer"),
             ("specialist", "proposeQuote"),
         ] {
-            let snapshot = snapshot(role);
+            let mut snapshot = snapshot(role);
+            snapshot["shared"]["clarifications"] = json!([]);
             let ctx = Context::new(&snapshot);
             let (schema, allowed) = ctx.schema_and_actions();
             assert!(allowed.contains(&action));
@@ -496,7 +466,8 @@ mod tests {
 
     #[test]
     fn decision_binds_versions_and_question_refs_and_rejects_unauthorized_operations() {
-        let s = snapshot("specialist");
+        let mut s = snapshot("specialist");
+        s["shared"]["quotes"][0]["specialistApproved"] = json!(true);
         let ctx = Context::new(&s);
         let choose = |action| {
             ctx.parse(
@@ -514,6 +485,18 @@ mod tests {
         assert_eq!(answer["expectedMandateRevision"], 2);
         assert_eq!(answer["expectedPolicyRevision"], 3);
         assert!(choose(json!({"kind":"answerClarification","clarificationId":"private-question-id","answer":"confirmed"})).is_err());
+        // Pending questions take precedence over a numeric proposal.
+        assert!(!ctx.schema_and_actions().1.contains(&"proposeQuote"));
+        let mut s = s.clone();
+        s["shared"]["clarifications"][0]["answer"] = json!("confirmed");
+        let ctx = Context::new(&s);
+        let choose = |action| {
+            ctx.parse(
+                json!({"explanation":"Review the terms.","action":action}),
+                &s,
+            )
+            .map(|(i, _)| json!(i))
+        };
         let terms = json!({"kind":"proposeQuote","priceMicroCcd":70,"minutes":10,"deadline":s["shared"]["quotes"][0]["deadline"]});
         assert_eq!(choose(terms.clone()).unwrap()["kind"], "requestOwnerReview");
         for (key, value) in [
@@ -528,5 +511,52 @@ mod tests {
         let mut invalid = terms;
         invalid["kind"] = json!("proposeCounteroffer");
         assert!(choose(invalid).is_err());
+    }
+
+    #[test]
+    fn a_model_cannot_repeat_questions_or_confirm_unseen_portfolio_work() {
+        let mut s = snapshot("specialist");
+        s["shared"]["clarifications"][0]["topic"] = json!("portfolioContribution");
+        s["shared"]["offer"]["evidence"] = json!([{"title":"Migration","url":"https://private.invalid",
+                   "role":"engineer","github":{"repository":"private-repo-name","author":"sample-handle","language":"Rust"}}]);
+        let run = |ctx: &Context, choice| {
+            ctx.parse(
+                json!({"explanation":"Check the source.","action":choice}),
+                &s,
+            )
+            .map(|(i, _)| json!(i))
+        };
+        let ctx = Context::new(&s);
+        assert!(run(
+            &ctx,
+            json!({"kind":"answerClarification","clarificationId":"Q1","answer":"confirmed"})
+        )
+        .is_err());
+        assert!(run(
+            &ctx,
+            json!({"kind":"askClarification","topic":"portfolioContribution"})
+        )
+        .is_err());
+        assert_eq!(run(&ctx,json!({"kind":"answerClarification","clarificationId":"Q1","answer":"needsRevision"})).unwrap()["kind"],"answerClarification");
+        assert_eq!(
+            ctx.input["offerEvidence"][0]["github"],
+            json!({"language":"Rust"})
+        );
+        s["shared"]["offer"]["evidence"][0]["contribution"] = json!("Ported the importer to Rust.");
+        assert_eq!(
+            Context::new(&s).input["questions"][0]["supportedAnswer"],
+            "confirmed"
+        );
+        s["shared"]["clarifications"][0]["questionText"] =
+            json!("Did you also design its original specification?");
+        assert!(Context::new(&s).input["questions"][0]["supportedAnswer"].is_null());
+        s["shared"]["clarifications"][0]["questionText"] = Value::Null;
+        s["shared"]["clarifications"][0]["topic"] = json!("scope");
+        assert!(Context::new(&s).input["questions"][0]["supportedAnswer"].is_null());
+        s["shared"]["clarifications"][0]["answer"] = json!("needsRevision");
+        assert!(!Context::new(&s)
+            .schema_and_actions()
+            .1
+            .contains(&"proposeQuote"));
     }
 }

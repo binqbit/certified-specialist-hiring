@@ -106,14 +106,7 @@ async fn decide_action(
         let client = model.ok_or(JobError::Model(agent_model::DecisionError::Unavailable))?;
         // Network reads run outside the private snapshot. Read the current owner
         // authorization after these potentially slow calls, immediately before inference.
-        let eligibility = if owner.id.starts_with("local:") {
-            json!({"mode":"synthetic","status":"notChecked"})
-        } else {
-            let fit = json!(matching::eligibility(pool, owner, &job.proposal_id).await?);
-            json!({"mode":"testnet","status":fit["status"],"blockers":fit["blockers"],
-                   "unknowns":fit["unknowns"],"checkedAt":fit["checkedAt"]})
-        };
-        let mut ctx = agent_context::read(
+        let ctx = agent_context::assessment::assessed_context(
             pool,
             owner,
             &job.proposal_id,
@@ -123,7 +116,6 @@ async fn decide_action(
         if ctx["revision"] != job.model_revision.ok_or_else(conflict)? {
             return Err(conflict().into());
         }
-        ctx["eligibility"] = eligibility;
         let (intent, summary) = agent_model::decide(model, &ctx)
             .await
             .map_err(JobError::Model)?;

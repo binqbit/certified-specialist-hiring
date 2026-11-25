@@ -49,15 +49,7 @@ pub(super) async fn read(
         .credited
         .checked_sub(claim.withdrawn)
         .ok_or_else(|| unavailable("invalid claim balance"))?;
-    use auditor_interface::BinaryDecision;
-    use marketplace::WorkOutcome;
-    let outcome = r.outcome.map(|value| match value {
-        WorkOutcome::Accepted => "Accepted",
-        WorkOutcome::LateAcceptance => "LateAcceptance",
-        WorkOutcome::Settlement(_) => "Settlement",
-        WorkOutcome::Verdict(BinaryDecision::Yes) => "VerdictYes",
-        WorkOutcome::Verdict(BinaryDecision::No) => "VerdictNo",
-    });
+    let outcome = r.outcome.map(super::outcome_name);
     let receipt = if let Some(delivery) = r.latest_delivery {
         signing::read_receipt(&w.pool, &id, &s.key, work.id, r.agreement, delivery.content).await?
     } else {

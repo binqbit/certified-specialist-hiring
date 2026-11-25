@@ -221,6 +221,14 @@ pub(crate) async fn evaluate(
         )
         .await?;
     }
+    if model_session.is_some()
+        && matches!(
+            input.action,
+            Action::ProposeQuote(_) | Action::ProposeCounteroffer(_)
+        )
+    {
+        agent_dialogue::check_model_quote(&mut change.tx, id, revision).await?;
+    }
     let buyer = participant.id != current.specialist_id;
     let mut result = match input.action {
         Action::RequestOwnerReview { reason, terms } => {
@@ -265,6 +273,7 @@ pub(crate) async fn evaluate(
             numeric(&mut change, id, true, revision, terms, &settings).await?
         }
         Action::AskClarification { topic } => {
+            topic.check_recipient(buyer)?;
             let mut result =
                 Outcome::new("askClarification", "draft", "clarificationMandateRequired");
             if let Some(expiry) = settings.expires_at.filter(|_| settings.can_clarify) {
@@ -274,7 +283,8 @@ pub(crate) async fn evaluate(
                     &participant.id,
                     revision,
                     topic,
-                    expiry,
+                    Some(expiry),
+                    None,
                 )
                 .await?;
                 if result.clarification_id.is_some() {

@@ -8,6 +8,18 @@ mod materials;
 pub(in crate::booking) mod signing;
 mod view;
 
+pub(super) fn outcome_name(value: marketplace::WorkOutcome) -> &'static str {
+    use auditor_interface::BinaryDecision;
+    use marketplace::WorkOutcome;
+    match value {
+        WorkOutcome::Accepted => "Accepted",
+        WorkOutcome::LateAcceptance => "LateAcceptance",
+        WorkOutcome::Settlement(_) => "Settlement",
+        WorkOutcome::Verdict(BinaryDecision::Yes) => "VerdictYes",
+        WorkOutcome::Verdict(BinaryDecision::No) => "VerdictNo",
+    }
+}
+
 pub(super) fn routes() -> Router<Workspace> {
     Router::new()
         .route("/api/proposals/:id/work", get(view::read))

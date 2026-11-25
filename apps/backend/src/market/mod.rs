@@ -13,6 +13,7 @@ mod http_test;
 pub(crate) mod matching;
 mod mutation;
 mod offers;
+pub(crate) mod proposal_research;
 mod proposals;
 mod research;
 
@@ -64,6 +65,10 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
             "/api/briefs/:id/matches/analysis",
             get(matching::analysis::get).post(matching::analysis::request),
         )
+        .route(
+            "/api/proposals/:id/agent/research",
+            get(proposal_research::get).post(proposal_research::request),
+        )
         .route("/api/proposals/:id/eligibility", get(matching::view))
         .route("/api/briefs/:id", get(briefs::get).put(briefs::edit))
         .route(
@@ -77,6 +82,18 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
         )
         .route("/api/proposals/:id/quote", post(proposals::quote))
         .route("/api/proposals/:id/decision", post(proposals::decide))
+        .route(
+            "/api/proposals/:id/agent/clarifications",
+            post(agent_dialogue::question),
+        )
+        .route(
+            "/api/proposals/:id/agent/clarifications/:question/answer",
+            post(agent_dialogue::reply),
+        )
+        .route(
+            "/api/proposals/:id/agent/assessment",
+            get(agent_context::assessment::view),
+        )
         .route(
             "/api/proposals/:id/agent/context",
             get(agent_context::context),

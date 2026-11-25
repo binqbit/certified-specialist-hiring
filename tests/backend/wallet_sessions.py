@@ -24,7 +24,7 @@ def main():
                "PGHOST": tmp, "PGUSER": "postgres", "PGDATABASE": "postgres", "PGPORT": "5432"}
 
         def run(args, **kwargs):
-            return subprocess.run(args, cwd=ROOT, env=env, check=True, **kwargs)
+            return subprocess.run(args, cwd=ROOT, env=env, check=kwargs.pop("check", True), **kwargs)
 
         # Trust applies only to this OS user's private socket directory. TCP is disabled.
         run(["initdb", "-D", data, "-U", "postgres", "--auth-local=trust", "--auth-host=reject",
@@ -46,9 +46,18 @@ def main():
                              "market::accounts::tests::account_aliases_show_only_the_same_public_material_in_postgres",
                              "booking::sync::tests::cursor_preserves_latest_finalized_state_after_delayed_reads",
                              "market::brief_draft::tests::private_draft_stays_a_suggestion_in_postgres",
+                             "market::research::tests::checked_sources_cannot_be_forged_or_borrowed",
                              "market::matching::analysis::tests::private_match_analysis_uses_checked_offers_in_postgres",
-                             "market::agent_jobs::tests::model_negotiates_with_two_owners_and_stops_after_revocation"):
-                run(["cargo", "test", "--locked", "-p", "backend", "--lib", scenario, "--", "--exact", "--ignored"])
+                             "market::agent_jobs::tests::model_negotiates_with_two_owners_and_stops_after_revocation",
+                             "market::agent_context::assessment::tests::private_assessments_and_participant_replies_in_postgres",
+                             "market::proposal_research::tests::private_proposal_research_does_not_authorize_negotiation"):
+                result = run(["cargo", "test", "--locked", "-p", "backend", "--lib", scenario,
+                              "--", "--exact", "--ignored", "--format", "pretty"],
+                             stdout=subprocess.PIPE, text=True, check=False)
+                print(result.stdout, flush=True)
+                result.check_returncode()
+                if f"test {scenario} ... ok" not in result.stdout.splitlines():
+                    raise RuntimeError(f"PostgreSQL scenario did not run: {scenario}")
         finally:
             run(["pg_ctl", "-D", data, "-w", "-m", "fast", "stop"])
 

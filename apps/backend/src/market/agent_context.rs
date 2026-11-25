@@ -1,6 +1,8 @@
 //! Private preparation of one party's negotiation context. Shared participant text and
 //! qualification claims are evidence for analysis. They confer no permission to act.
 
+pub(super) mod assessment;
+
 use super::*;
 use axum::extract::{Path, State};
 use sqlx::PgConnection;
@@ -27,26 +29,27 @@ pub(crate) async fn read(
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
         .await?;
-    let mut result = build(&mut tx, proposal_id, &owner.id).await?;
-    let settings = super::agent_settings::load(&mut tx, proposal_id, &owner.id).await?;
+    let result = snapshot(&mut tx, owner, proposal_id, model_session).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub(in crate::market) async fn snapshot(
+    tx: &mut PgConnection,
+    owner: &Actor,
+    proposal_id: &str,
+    model_session: Option<(&str, Option<&str>)>,
+) -> Result<Value> {
+    let mut result = build(tx, proposal_id, &owner.id).await?;
+    let settings = super::agent_settings::load(tx, proposal_id, &owner.id).await?;
     if let Some((generation, model)) = model_session {
-        agent_model::check(
-            &mut tx,
-            proposal_id,
-            &owner.id,
-            generation,
-            model,
-            &settings,
-        )
-        .await?;
+        agent_model::check(tx, proposal_id, &owner.id, generation, model, &settings).await?;
     } else {
         result["modelNegotiation"] =
-            agent_model::state(&mut tx, proposal_id, &owner.id, &settings).await?;
+            agent_model::state(tx, proposal_id, &owner.id, &settings).await?;
     }
     result["settings"] = json!(settings);
-    result["finalizedBooking"] =
-        json!(crate::booking::sync::for_proposal(&mut tx, proposal_id).await?);
-    tx.commit().await?;
+    result["finalizedBooking"] = json!(crate::booking::sync::for_proposal(tx, proposal_id).await?);
     Ok(result)
 }
 
@@ -68,21 +71,22 @@ async fn build(db: &mut PgConnection, proposal_id: &str, owner_id: &str) -> Resu
                     'id', p.offer_id, 'revision', p.offer_revision, 'specialistId', p.specialist_id,
                     'evidence', coalesce(ot.evidence,'[]'::jsonb), 'deadlineRates',coalesce(ot.deadline_rates,'[]'::jsonb),
                     'specialty',coalesce(ot.specialty,o.specialty), 'hourlyRateMicroCcd',coalesce(ot.hourly_rate_micro_ccd,o.hourly_rate_micro_ccd),
-                    'title', p.offer_title, 'description', o.description, 'specialistName', p.specialist_name),
+                    'title', p.offer_title, 'description', coalesce(p.offer_description,o.description), 'specialistName', p.specialist_name),
                 'qualifications', jsonb_build_object(
                     'source', 'specialistDeclaration', 'holderProof', 'notEvaluated',
                     'listed', p.qualifications, 'required', p.required_qualification),
                 'quotes', p.versions,
                 'clarifications', coalesce((SELECT jsonb_agg(jsonb_build_object(
-                    'id', c.id,'proposalRevision', c.proposal_revision,'askedBy',c.asked_by,'topic',c.topic,
-                    'answer',c.answer,'answeredBy',c.answered_by,'askedAt',c.asked_at) ORDER BY c.asked_at,c.id)
+                    'id', c.id,'proposalRevision', c.proposal_revision,'askedBy',c.asked_by,'topic',c.topic,'humanQuestion',c.human_question,'questionText',c.question_text,
+                    'answer',c.answer,'answeredBy',c.answered_by,'askedAt',c.asked_at,
+                    'answeredAt',c.answered_at,'humanReply',c.human_reply,'note',c.note,'sourceUrl',c.source_url) ORDER BY c.asked_at,c.id)
                     FROM public.agent_clarifications c WHERE c.proposal_id=p.id),'[]'::jsonb)),
             'ownerReviews', coalesce((SELECT jsonb_agg(jsonb_build_object(
                 'id',r.id,'proposalRevision',r.proposal_revision,'reason',r.reason,'terms',r.terms) ORDER BY r.id)
                 FROM public.agent_owner_reviews r WHERE r.proposal_id=p.id AND r.owner_id=$1
                    AND r.resolution IS NULL),'[]'::jsonb),
             'private', CASE WHEN b.id IS NOT NULL THEN jsonb_build_object(
-                'briefRevision', b.revision, 'matching',coalesce(r.requirements,'{}'::jsonb), 'budgetMicroCcd', b.budget_micro_ccd,
+                'briefRevision', b.revision,'deadline',b.deadline, 'matching',coalesce(r.requirements,'{}'::jsonb), 'budgetMicroCcd', b.budget_micro_ccd,
                 'targetBudgetMicroCcd', b.target_budget_micro_ccd,
                 'remainingBudgetMicroCcd', greatest(b.budget_micro_ccd - coalesce(spent.cost, 0), 0)::bigint)
                 END)

@@ -235,6 +235,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
         () = probe(role, &pool, tx, &telemetry, model.as_ref().map(model::Client::name)) => anyhow::bail!("dependency monitor stopped"),
         () = market::agent_jobs::run(&pool,mode,model.as_ref()), if role==Role::Worker => anyhow::bail!("agent queue stopped"),
         () = market::matching::analysis::run(&pool,mode,model.as_ref()), if role==Role::Worker => anyhow::bail!("candidate analysis queue stopped"),
+        () = market::proposal_research::run(&pool,mode,model.as_ref()), if role==Role::Worker => anyhow::bail!("proposal research queue stopped"),
         () = market::brief_draft::run(&pool,mode,model.as_ref()), if role==Role::Worker => anyhow::bail!("brief draft queue stopped"),
         () = booking::sync::run(&pool,mode), if role==Role::Worker => anyhow::bail!("booking reconciliation stopped"),
     }

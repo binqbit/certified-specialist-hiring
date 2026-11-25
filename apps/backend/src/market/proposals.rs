@@ -139,9 +139,9 @@ pub(super) async fn invite(
     }
     let id = sqlx::query_scalar::<_, String>(
         "INSERT INTO public.market_proposals (
-             client_id, specialist_id, offer_id, offer_revision, offer_title, specialist_name,
+             client_id, specialist_id, offer_id, offer_revision, offer_title, specialist_name, offer_description,
              qualifications, required_qualification, brief_id, brief_revision, title, description, criteria, deadline)
-         SELECT b.owner_id, o.owner_id, o.id, o.revision, o.title, o.owner_name, o.qualifications,
+         SELECT b.owner_id, o.owner_id, o.id, o.revision, o.title, o.owner_name, o.description, o.qualifications,
                 $3, b.id, b.revision, b.title, b.description, b.criteria, b.deadline
          FROM public.market_briefs b CROSS JOIN public.market_offers o WHERE b.id=$1 AND o.id=$2
          ON CONFLICT (brief_id,offer_id) WHERE status <> 'declined' DO NOTHING RETURNING id",

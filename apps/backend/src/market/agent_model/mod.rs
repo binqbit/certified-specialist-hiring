@@ -1,5 +1,6 @@
 //! A participant can opt into external model analysis for this proposal and mandate only.
 mod decision;
+mod dialogue;
 
 use super::{agent_settings::Settings, *};
 use axum::extract::{Path, State};

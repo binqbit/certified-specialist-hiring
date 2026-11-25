@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 
-def rehearse(origin):
+def rehearse(origin, check_github=False, check_webpage=False):
     if urlparse(origin).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("This rehearsal expects a disposable loopback workspace")
     buyer, seller = "local:client", "local:specialist"
@@ -48,6 +48,57 @@ def rehearse(origin):
 
     for actor in (buyer, seller):
         call(actor, "POST", "/session/local", {"id": actor})
+    inspected = None
+    project_source = {
+        "title": "Public project reference",
+        "url": "https://github.com/octocat/Hello-World",
+        "observedOn": datetime.now(timezone.utc).date().isoformat(),
+        "role": "Demo reviewer",
+        "contribution": "Prepared the synthetic brief using a public example.",
+    }
+    if check_github:
+        inspected = call(buyer, "POST", "/evidence/github", {"url": project_source["url"]})
+        assert (
+            inspected["repository"].lower() == "octocat/hello-world"
+            and inspected["kind"] == "repository"
+        )
+        project_source["github"] = inspected
+        print("GitHub returned the explicitly selected public project record.", flush=True)
+    project_sources = [project_source]
+    checked_page = None
+    if check_webpage:
+        reference = "https://www.rfc-editor.org/rfc/rfc4180.html"
+        checked_page = call(buyer, "POST", "/evidence/webpage", {"url": reference})
+        assert checked_page["title"] and checked_page["excerpt"] and checked_page["observedAt"]
+        project_sources.append({
+            "title": "Public CSV format reference",
+            "url": reference,
+            "observedOn": datetime.now(timezone.utc).date().isoformat(),
+            "webpage": checked_page,
+        })
+        print("The backend read the selected RFC page and recorded its title and excerpt.", flush=True)
+    example = {
+        "title": "Row validation case study",
+        "url": "https://example.org/portfolio/csv",
+        "observedOn": datetime.now(timezone.utc).date().isoformat(),
+        "role": "Data quality reviewer",
+        "excerpt": "The report lists the row number and issue category for each duplicate or missing identifier.",
+        "contribution": "Identified duplicate full rows and missing identifiers and delivered a row-level validation report.",
+    }
+    offer = call(
+        seller,
+        "POST",
+        "/offers",
+        {
+            "title": "CSV validation review",
+            "description": "Review a table and deliver the findings.",
+            "specialty": "Data quality",
+            "hourlyRateMicroCcd": 60_000_000,
+            "qualifications": [],
+            "published": True,
+            "evidence": [example],
+        },
+    )
     capability = until(
         "worker heartbeat",
         lambda: call(buyer, "GET", "/agent/brief-draft"),
@@ -82,7 +133,11 @@ def rehearse(origin):
             "criteria": draft["criteria"],
             "budgetMicroCcd": 65_000_000,
             "deadline": due,
-            "requirements": {"specialty": "Data quality", "estimatedMinutes": 60},
+            "requirements": {
+                "specialty": "Data quality",
+                "estimatedMinutes": 60,
+                "sharedEvidence": project_sources,
+            },
         },
     )
     print("The owner session saved the suggested scope as a brief.", flush=True)
@@ -98,7 +153,13 @@ def rehearse(origin):
         lambda: call(buyer, "GET", analysis),
         lambda r: r["status"] == "completed",
     )
-    assert any(r["offerId"] == "sample-data-quality" for r in ranked["items"])
+    candidate = next(r for r in ranked["items"] if r["offerId"] == offer["id"])
+    assert candidate["recommendation"] and isinstance(candidate["unknowns"], list)
+    assert any(
+        source.get("contribution") == example["contribution"]
+        for source in candidate["experienceEvidence"]
+    )
+
     print(f"Model analysed {len(ranked['items'])} published offer(s).", flush=True)
     p = call(
         buyer,
@@ -107,12 +168,51 @@ def rehearse(origin):
         {
             "briefId": brief["id"],
             "briefRevision": brief["revision"],
-            "offerId": "sample-data-quality",
-            "offerRevision": 1,
+            "offerId": offer["id"],
+            "offerRevision": offer["revision"],
         },
     )
     path = "/proposals/" + p["id"]
     agent = path + "/agent"
+    for actor, role in [(buyer, "client"), (seller, "specialist")]:
+        assessment = call(actor, "GET", agent + "/assessment")
+        assert assessment["role"] == role and assessment["proposalRevision"] == p["revision"]
+        assert assessment["findings"] and assessment["recommendation"]
+        assert any(source.get("url") == example["url"] for source in assessment["sources"])
+        if inspected:
+            assert any(
+                source.get("github", {}).get("id") == inspected["id"]
+                for source in assessment["sources"]
+            )
+        if checked_page:
+            assert any(source.get("webpage") == checked_page for source in assessment["sources"])
+        print(f"{role.capitalize()} private assessment: {assessment['recommendation']}", flush=True)
+    for actor, role in [(buyer, "client"), (seller, "specialist")]:
+        research = agent + "/research"
+        state = call(actor, "GET", research)
+        assert state["status"] == "idle" and state["availableModel"] == model
+        call(
+            actor,
+            "POST",
+            research,
+            {"expectedModel": model, "expectedProposalRevision": p["revision"]},
+        )
+        result = until(
+            role + " evidence comparison",
+            lambda: call(actor, "GET", research),
+            lambda r: r["status"] == "completed",
+        )
+        report = result["report"]
+        assert (
+            report["role"] == role
+            and report["recommendation"]
+            and isinstance(report["alignments"], list)
+        )
+        assert call(actor, "GET", agent + "/context")["modelNegotiation"]["enabled"] is False
+        print(
+            f"{role.capitalize()} AI research returned {len(report['alignments'])} supported connections and {len(report['unansweredBriefPoints'])} open points.",
+            flush=True,
+        )
     for actor in (buyer, seller):
         versions = {"expectedProposalRevision": 1, "expectedPolicyRevision": 0}
         call(
@@ -215,4 +315,14 @@ def rehearse(origin):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True)
-    rehearse(parser.parse_args().url.rstrip("/"))
+    parser.add_argument(
+        "--check-github",
+        action="store_true",
+        help="Also check a public sample repository with GitHub",
+    )
+    parser.add_argument(
+        "--check-webpage", action="store_true",
+        help="Also read the published CSV reference as a project source",
+    )
+    args = parser.parse_args()
+    rehearse(args.url.rstrip("/"), check_github=args.check_github, check_webpage=args.check_webpage)

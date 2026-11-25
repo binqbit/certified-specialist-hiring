@@ -1,4 +1,4 @@
-SELECT p.id, p.client_id, p.specialist_id, p.offer_id, p.offer_revision, p.offer_title,
+SELECT p.id, p.client_id, p.specialist_id, p.offer_id, p.offer_revision, p.offer_title, p.offer_description,
            p.specialist_name, p.qualifications, p.required_qualification, p.brief_id, p.brief_revision,
            p.title, p.description, p.criteria, to_char(p.deadline, 'YYYY-MM-DD') AS deadline,
            p.status, p.revision, COALESCE((
