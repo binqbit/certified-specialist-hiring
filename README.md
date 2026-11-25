@@ -50,7 +50,7 @@ The audit module and schema are in the same directory as `audit.wasm.v1` and `au
 - [Concept](docs/concept.md): the problem, the people involved, and the role of Concordium.
 - [How It Works](docs/how-it-works.md): from the first request to delivery, payment, and dispute resolution.
 - [Architecture](docs/architecture.md): how the agents, smart contract, and private services work together.
-- [Internal negotiation API](docs/agent-integration.md) covers private candidate matching, scoped permissions, typed actions and restartable worker turns.
+- [Internal negotiation API](docs/agent-integration.md) covers evidence-based shortlisting, private recommendations for each party, shared questions and replies, and scoped negotiation.
 - [Booking contract](contracts/marketplace/README.md) covers the Concordium ABI and local integration tests.
 - [Audit contract](contracts/audit/README.md) covers registration, panels, signed reviewer reports, repeat review and final verdicts for consuming contracts.
 - [Web3 ID verifier](services/web3id-verifier/README.md) explains the proof, wallet flow and local cryptographic tests.

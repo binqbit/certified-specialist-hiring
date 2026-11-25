@@ -63,6 +63,7 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | --- | --- |
 | `/session`, `/session/local`, `/session/challenge`, `/session/verify` | Read or end a session, select a synthetic local account or prove control of a wallet account. |
 | `/accounts/{address}` | Read a public Testnet account by its full address or any Concordium alias. Returns the canonical address, public photo URL and published offers. Available when local personas are disabled. |
+| `/evidence/github`, `/evidence/webpage` | POST the selected `url` to preview its dated GitHub record or the public page’s title and text. The owner chooses which checked material to attach. |
 | `/profile/avatar` | Replace the signed-in account’s photo with `PUT` and a raw image body with the matching `Content-Type`. Remove it with `DELETE`. Both return `avatarUrl`, which is null after removal. |
 | `/avatars/{actor_id}/{digest}` | Read the current public thumbnail. Follow the URL supplied by the session or offer response. |
 | `/offers`, `/offers/mine`, `/offers/{id}` | Browse published services, inspect private drafts as the owner, create and revise listings. |
@@ -73,7 +74,8 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 | `/briefs/{id}/matches` | Check up to eight published offers per page against the owner’s remaining budget, specialty, accepted and preferred policies, effort and deadline. Pass the returned `next` as `after` for the next page. The requested date, alternatives and registry evidence share a finalized block. Missing evidence is reported explicitly. |
 | `/proposals/{id}/eligibility` | Check the selected qualification, current booking settings and calendar for the latest shared terms. Only the two participants can read this result. The specialist proves possession when confirming. |
 | `/proposals`, `/proposals/{id}`, `/proposals/{id}/quote`, `/proposals/{id}/decision` | Invite a specialist, view a shared snapshot and quote revisions, agree or decline. |
-| `/proposals/{id}/agent/{context,policy,mandate,intents,model}` | Read the participant’s negotiation context, manage owner permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#endpoints) |
+| `/proposals/{id}/agent/clarifications`, `/proposals/{id}/agent/clarifications/{questionId}/answer` | Participants ask a question or reply with a note and evidence for the current revision. |
+| `/proposals/{id}/agent/{context,assessment,research,policy,mandate,intents,model}` | Read the participant’s negotiation context, manage owner permissions and evaluate or inspect private actions. [Methods and payloads](agent-integration.md#http-interface) |
 | `/proposals/{id}/agent/jobs`, `/proposals/{id}/agent/reviews/{review}/resolve` | Queue an owner-scoped action, inspect its outcome or resolve a pending private review. |
 | `/specialist/setup`, `/specialist/setup/offer`, `/specialist/setup/availability` | Read the signed-in specialist’s setup and prepare their own wallet updates. |
 | `/proposals/{id}/booking`, `/proposals/{id}/booking/prepare` | Read the current booking or prepare the buyer’s reviewed funding call. |
