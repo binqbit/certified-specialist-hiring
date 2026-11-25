@@ -1,21 +1,16 @@
+//! Marketplace records, authenticated mutations and deterministic matching.
 mod accounts;
-pub(crate) mod agent_context;
-mod agent_dialogue;
-pub(crate) mod agent_intents;
-pub(crate) mod agent_jobs;
-mod agent_model;
-mod agent_settings;
+pub(crate) mod agents;
 mod avatar;
-pub(crate) mod brief_draft;
 mod briefs;
+mod evidence;
 #[cfg(test)]
 mod http_test;
 pub(crate) mod matching;
 mod mutation;
 mod offers;
-pub(crate) mod proposal_research;
+mod privacy;
 mod proposals;
-mod research;
 
 use axum::{
     extract::DefaultBodyLimit,
@@ -44,31 +39,19 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
     Router::new()
         .route("/api/accounts/:address", get(accounts::view))
         .route(
-            "/api/agent/brief-draft",
-            get(brief_draft::view).post(brief_draft::request),
-        )
-        .route(
             "/api/profile/avatar",
             put(avatar::replace)
                 .delete(avatar::remove)
                 .layer(DefaultBodyLimit::max(avatar::MAX_UPLOAD_BYTES)),
         )
         .route("/api/avatars/:actor/:digest", get(avatar::get))
-        .route("/api/evidence/github", post(research::check))
-        .route("/api/evidence/webpage", post(research::check_webpage))
+        .route("/api/evidence/github", post(evidence::check))
+        .route("/api/evidence/webpage", post(evidence::check_webpage))
         .route("/api/offers", get(offers::list).post(offers::create))
         .route("/api/offers/mine", get(offers::mine))
         .route("/api/offers/:id", get(offers::get).put(offers::edit))
         .route("/api/briefs", get(briefs::list).post(briefs::create))
         .route("/api/briefs/:id/matches", get(matching::matches))
-        .route(
-            "/api/briefs/:id/matches/analysis",
-            get(matching::analysis::get).post(matching::analysis::request),
-        )
-        .route(
-            "/api/proposals/:id/agent/research",
-            get(proposal_research::get).post(proposal_research::request),
-        )
         .route("/api/proposals/:id/eligibility", get(matching::view))
         .route("/api/briefs/:id", get(briefs::get).put(briefs::edit))
         .route(
@@ -76,48 +59,9 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
             get(proposals::list).post(proposals::invite),
         )
         .route("/api/proposals/:id", get(proposals::get))
-        .route(
-            "/api/proposals/:id/agent/reviews/:review/resolve",
-            post(agent_dialogue::resolve),
-        )
         .route("/api/proposals/:id/quote", post(proposals::quote))
         .route("/api/proposals/:id/decision", post(proposals::decide))
-        .route(
-            "/api/proposals/:id/agent/clarifications",
-            post(agent_dialogue::question),
-        )
-        .route(
-            "/api/proposals/:id/agent/clarifications/:question/answer",
-            post(agent_dialogue::reply),
-        )
-        .route(
-            "/api/proposals/:id/agent/assessment",
-            get(agent_context::assessment::view),
-        )
-        .route(
-            "/api/proposals/:id/agent/context",
-            get(agent_context::context),
-        )
-        .route(
-            "/api/proposals/:id/agent/model",
-            post(agent_model::authorize),
-        )
-        .route(
-            "/api/proposals/:id/agent/jobs",
-            get(agent_jobs::history).post(agent_jobs::enqueue),
-        )
-        .route(
-            "/api/proposals/:id/agent/policy",
-            put(agent_settings::set_policy),
-        )
-        .route(
-            "/api/proposals/:id/agent/mandate",
-            put(agent_settings::set_mandate),
-        )
-        .route(
-            "/api/proposals/:id/agent/intents",
-            get(agent_settings::history).post(agent_intents::submit),
-        )
+        .merge(agents::routes())
         .with_state(Market {
             pool,
             mode,

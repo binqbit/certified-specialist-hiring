@@ -5,7 +5,7 @@ use serde::Serialize;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct OptionAtDate {
+pub(in crate::market) struct OptionAtDate {
     pub deadline: NaiveDate,
     pub price_micro_ccd: Option<i64>,
     pub multiplier_bps: Option<u32>,
@@ -23,7 +23,7 @@ pub(super) struct Demand<'a> {
 }
 #[derive(Default, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Fit {
+pub(in crate::market) struct Fit {
     pub blockers: Vec<&'static str>,
     pub unknowns: Vec<&'static str>,
     pub option: Option<OptionAtDate>,

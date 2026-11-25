@@ -44,13 +44,13 @@ def main():
             env["CSH_TEST_DATABASE_URL"] = "postgresql://csh_app@localhost/postgres?" + urlencode({"host": tmp})
             for scenario in ("identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
                              "market::accounts::tests::account_aliases_show_only_the_same_public_material_in_postgres",
-                             "booking::sync::tests::cursor_preserves_latest_finalized_state_after_delayed_reads",
-                             "market::brief_draft::tests::private_draft_stays_a_suggestion_in_postgres",
-                             "market::research::tests::checked_sources_cannot_be_forged_or_borrowed",
-                             "market::matching::analysis::tests::private_match_analysis_uses_checked_offers_in_postgres",
-                             "market::agent_jobs::tests::model_negotiates_with_two_owners_and_stops_after_revocation",
-                             "market::agent_context::assessment::tests::private_assessments_and_participant_replies_in_postgres",
-                             "market::proposal_research::tests::private_proposal_research_does_not_authorize_negotiation"):
+                             "booking::index::tests::cursor_preserves_latest_finalized_state_after_delayed_reads",
+                             "market::agents::brief_draft::tests::private_draft_stays_a_suggestion_in_postgres",
+                             "market::evidence::tests::checked_sources_cannot_be_forged_or_borrowed",
+                             "market::agents::candidate_analysis::tests::private_match_analysis_uses_checked_offers_in_postgres",
+                             "market::agents::negotiation::jobs::tests::model_negotiates_with_two_owners_and_stops_after_revocation",
+                             "market::agents::context::assessment::tests::private_assessments_and_participant_replies_in_postgres",
+                             "market::agents::proposal_research::tests::private_proposal_research_does_not_authorize_negotiation"):
                 result = run(["cargo", "test", "--locked", "-p", "backend", "--lib", scenario,
                               "--", "--exact", "--ignored", "--format", "pretty"],
                              stdout=subprocess.PIPE, text=True, check=False)

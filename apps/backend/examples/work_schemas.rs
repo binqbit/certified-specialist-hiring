@@ -1,5 +1,5 @@
 //! Refresh the browser fixture after an intentional work-contract ABI change.
-#[path = "../src/work_schemas.rs"]
+#[path = "../src/booking/work/schemas.rs"]
 mod work_schemas;
 fn main() {
     println!(

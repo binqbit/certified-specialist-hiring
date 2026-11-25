@@ -1,5 +1,7 @@
 use super::*;
+use crate::booking::index;
 use auditor_interface::{ReviewKey, ReviewRecord};
+use concordium_rust_sdk::constants::TESTNET_GENESIS_BLOCK_HASH;
 
 pub(super) async fn read(
     State(w): State<Workspace>,
@@ -51,7 +53,7 @@ pub(super) async fn read(
         .ok_or_else(|| unavailable("invalid claim balance"))?;
     let outcome = r.outcome.map(super::outcome_name);
     let receipt = if let Some(delivery) = r.latest_delivery {
-        signing::read_receipt(&w.pool, &id, &s.key, work.id, r.agreement, delivery.content).await?
+        read_receipt(&w.pool, &id, &s.key, work.id, r.agreement, delivery.content).await?
     } else {
         None
     };
@@ -70,12 +72,46 @@ pub(super) async fn read(
         "reviewMs":r.policy.review_ms.to_string(),"outcome":outcome,"claimable":amount(claimable),"claimBalance":{"credited":amount(claim.credited),"withdrawn":amount(claim.withdrawn)},"case":case_view,
         "reserves":{"work":amount(work.request.reserves.work),"buyer":amount(work.request.reserves.buyer),"specialist":amount(work.request.reserves.specialist)},
         "latestDelivery":r.latest_delivery.map(|d|json!({"content":hex::encode(d.content),"submittedAt":terms::timestamp(d.submitted_at),"grantedAt":d.granted_at.map(terms::timestamp),"reviewEnds":d.review_ends.map(terms::timestamp)})),
-        "accessReceipt":receipt,"schemas":crate::work_schemas::parameters()});
+        "accessReceipt":receipt,"schemas":schemas::parameters()});
     if let (Value::Object(fields), Value::Object(details)) = (&mut result, execution) {
         fields.extend(details);
     }
     result["materials"]=json!(files.iter().map(|f|json!({"digest":f.digest,"kind":f.kind,"bytes":f.bytes,"agreement":f.agreement,"uploader":f.uploader,"createdAt":f.created_at})).collect::<Vec<_>>());
     Ok(Json(result))
+}
+
+async fn read_receipt(
+    pool: &PgPool,
+    proposal: &str,
+    deployment: &str,
+    id: Digest,
+    agreement: Digest,
+    content: Digest,
+) -> ApiResult<Option<Value>> {
+    let row: Option<(i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT granted_at,signature FROM public.delivery_receipts
+        WHERE proposal_id=$1 AND deployment=$2 AND agreement=$3 AND digest=$4",
+    )
+    .bind(proposal)
+    .bind(deployment)
+    .bind(hex::encode(agreement))
+    .bind(hex::encode(content))
+    .fetch_optional(pool)
+    .await
+    .map_err(unavailable)?;
+    row.map(|(at, sig)| {
+        raw(&marketplace::AccessReceipt {
+            id,
+            agreement,
+            content,
+            granted_at: concordium_std::Timestamp::from_timestamp_millis(at as u64),
+            signature: concordium_std::SignatureEd25519(
+                sig.try_into()
+                    .map_err(|_| unavailable("invalid stored receipt"))?,
+            ),
+        })
+    })
+    .transpose()
 }
 
 async fn case_view(work: &mut Work) -> ApiResult<Value> {
@@ -102,7 +138,7 @@ async fn case_view(work: &mut Work) -> ApiResult<Value> {
             case_view["decision"] = json!(format!("{:?}", v.decision));
         }
         if work.role == "panel" {
-            let mut audit = work.snapshot.audit().await?;
+            let mut audit = work.snapshot.audit().await.map_err(unavailable)?;
             for (round, name) in [
                 (ReviewRound::First, "ownFirstReport"),
                 (ReviewRound::Repeat, "ownRepeatReport"),
@@ -138,8 +174,9 @@ pub(super) async fn assignments(State(w): State<Workspace>, headers: HeaderMap) 
     };
     let key = d.key();
     let account = terms::account(&actor.id)?;
-    let ids:Vec<String>=sqlx::query_scalar("SELECT proposal_id FROM public.booking_sync WHERE deployment=$1 AND (snapshot->'reviewers') ? $2 ORDER BY proposal_id")
-        .bind(key).bind(account.to_string()).fetch_all(&w.pool).await.map_err(unavailable)?;
+    let ids = index::reviewer_assignments(&w.pool, &key, &account)
+        .await
+        .map_err(unavailable)?;
     let mut rows = Vec::new();
     for id in ids {
         match resolve(&w, &actor, &id).await {

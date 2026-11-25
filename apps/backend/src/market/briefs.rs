@@ -164,7 +164,7 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, input: BriefIn
         (None, None) => Requirements::default(),
     };
     requirements.validate(&input.deadline)?;
-    super::research::pin(&mut change.tx, &owner.id, &mut requirements.shared_evidence).await?;
+    super::evidence::pin(&mut change.tx, &owner.id, &mut requirements.shared_evidence).await?;
     let statement = if id.is_some() {
         "UPDATE public.market_briefs SET title=$1, description=$2, criteria=$3, budget_micro_ccd=$4,
                 deadline=$5::text::date, target_budget_micro_ccd=$6, revision=revision+1 WHERE id=$7 RETURNING id"

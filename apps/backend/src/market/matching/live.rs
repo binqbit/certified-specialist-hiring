@@ -6,8 +6,8 @@ use concordium_rust_sdk::{
 };
 use concordium_std::{AccountAddress, Timestamp};
 use marketplace::{BookingCalendarQuery, BookingDay, DayCapacity, DayKey, SetOffer};
-use serde::Serialize;
 use marketplace_chain::{chain::Chain, discovery::RegistryEvidence};
+use serde::Serialize;
 
 pub(super) struct Finalized {
     market: ContractClient<()>,
@@ -19,7 +19,7 @@ pub(super) struct Finalized {
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Programme {
+pub(in crate::market) struct Programme {
     pub policy_id: String,
     pub issuer_key: String,
     pub registry: String,

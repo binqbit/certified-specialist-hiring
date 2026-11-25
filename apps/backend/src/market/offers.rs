@@ -1,4 +1,5 @@
-use super::matching::policy::{validate_evidence, validate_rates, DeadlineRate, Evidence};
+use super::evidence::{validate_evidence, Evidence};
+use super::matching::policy::{validate_rates, DeadlineRate};
 use super::mutation::Mutation;
 use super::*;
 use axum::extract::{Path, State};
@@ -193,7 +194,7 @@ async fn write(m: Market, headers: HeaderMap, id: Option<String>, mut input: Off
     }
     input.validate()?;
     if let Some(items) = &mut input.evidence {
-        super::research::pin(&mut change.tx, &owner.id, items).await?;
+        super::evidence::pin(&mut change.tx, &owner.id, items).await?;
     }
     let base = if let Some(id) = &id {
         let revision = sqlx::query_scalar::<_, i32>(

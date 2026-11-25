@@ -1,10 +1,12 @@
 use super::*;
+use concordium_rust_sdk::{constants::TESTNET_GENESIS_BLOCK_HASH, contract_client::ViewError};
+use serde::Deserialize;
 
-use auditor_interface::{ListKey, ListRef};
+use auditor_interface::{AuditorList, ListKey, ListRef};
 use axum::extract::Query;
 use chrono::NaiveDate;
 use concordium_std::{AccountAddress, Serial, Timestamp};
-use marketplace::{DayAvailability, DayCapacity, DayKey};
+use marketplace::{DayAvailability, DayCapacity, DayKey, SetOffer};
 
 pub(super) fn routes() -> Router<Workspace> {
     Router::new()
@@ -81,7 +83,7 @@ async fn read(
     }
     let owner = terms::account(&actor.id)?;
     let day = day_key(&input.day)?;
-    let mut s = w.snapshot().await?;
+    let mut s = Snapshot::finalized().await.map_err(unavailable)?;
     let offer = offer_at(&mut s, owner).await?;
     let capacity = day_at(&mut s, owner, day).await?;
     Ok(Json(
@@ -126,7 +128,7 @@ async fn prepare_offer(
         id: unsigned(&input.list_id)?,
     };
     let expected = unsigned(&input.expected_revision)?;
-    let mut s = w.snapshot().await?;
+    let mut s = Snapshot::finalized().await.map_err(unavailable)?;
     let current = offer_at(&mut s, owner).await?;
     if current.map_or(0, |o| o.revision) != expected {
         return Err(Error(
@@ -134,7 +136,7 @@ async fn prepare_offer(
             "The on-chain offer changed. Refresh and review its new revision.".into(),
         ));
     }
-    let mut audit = s.audit().await?;
+    let mut audit = s.audit().await.map_err(unavailable)?;
     let revision = match input.list_revision {
         Some(v) => unsigned(&v)?,
         None => audit
@@ -221,7 +223,7 @@ async fn prepare_day(
 ) -> ApiResult<Json<Value>> {
     let owner = owner(&w, &headers).await?;
     let day = day_key(&input.day)?;
-    let mut s = w.snapshot().await?;
+    let mut s = Snapshot::finalized().await.map_err(unavailable)?;
     let current = day_at(&mut s, owner, day).await?;
     let change = availability(&input, day, current, s.now)?;
     Ok(prepared(

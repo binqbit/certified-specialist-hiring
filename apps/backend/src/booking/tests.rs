@@ -1,6 +1,9 @@
+use super::funding::{prepare_response, prepare_work_response};
 use super::*;
 use crate::booking::wasm_fixture::{Fixture, AUDITOR, BUYER, FALLBACK, FIRST_DAY, SPECIALIST};
-use marketplace::RequestStatus;
+use auditor_interface::{AuditorQuote, PanelQuote};
+use concordium_rust_sdk::constants::TESTNET_GENESIS_BLOCK_HASH;
+use marketplace::{RequestStatus, SetOffer, SubmitAuditableRequest};
 
 #[test]
 #[ignore = "requires built marketplace and audit Wasm modules"]

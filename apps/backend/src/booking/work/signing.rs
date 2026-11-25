@@ -1,43 +1,10 @@
+//! Privileged delivery worker. Only the delivery process loads the receipt signing key.
 use super::*;
 use anyhow::{ensure, Context};
 use concordium_std::{SignatureEd25519, Timestamp};
 use ed25519_dalek::{Signer, SigningKey};
 use marketplace::{AccessReceipt, DeliveryRef, WorkPhase};
 use std::time::Duration;
-
-pub(super) async fn read_receipt(
-    pool: &PgPool,
-    proposal: &str,
-    deployment: &str,
-    id: Digest,
-    agreement: Digest,
-    content: Digest,
-) -> ApiResult<Option<Value>> {
-    let row: Option<(i64, Vec<u8>)> = sqlx::query_as(
-        "SELECT granted_at,signature FROM public.delivery_receipts
-        WHERE proposal_id=$1 AND deployment=$2 AND agreement=$3 AND digest=$4",
-    )
-    .bind(proposal)
-    .bind(deployment)
-    .bind(hex::encode(agreement))
-    .bind(hex::encode(content))
-    .fetch_optional(pool)
-    .await
-    .map_err(unavailable)?;
-    row.map(|(at, sig)| {
-        raw(&AccessReceipt {
-            id,
-            agreement,
-            content,
-            granted_at: Timestamp::from_timestamp_millis(at as u64),
-            signature: SignatureEd25519(
-                sig.try_into()
-                    .map_err(|_| unavailable("invalid stored receipt"))?,
-            ),
-        })
-    })
-    .transpose()
-}
 
 #[derive(sqlx::FromRow)]
 struct Check {

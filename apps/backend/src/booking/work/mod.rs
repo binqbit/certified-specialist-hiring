@@ -1,11 +1,15 @@
 use super::*;
 use auditor_interface::{AuditCase, CasePhase, ReplacementState, ReviewRound};
 use axum::{extract::DefaultBodyLimit, routing::put};
+use concordium_rust_sdk::contract_client::ViewError;
 use concordium_std::{AccountAddress, Cursor, Serial};
-use marketplace::{Digest, WorkRecord};
+use marketplace::{Digest, Request, WorkRecord};
+use marketplace_chain::chain::Chain;
 
 mod materials;
+mod schemas;
 pub(in crate::booking) mod signing;
+mod storage;
 mod view;
 
 pub(super) fn outcome_name(value: marketplace::WorkOutcome) -> &'static str {
@@ -105,8 +109,8 @@ async fn resolve(w: &Workspace, actor: &Actor, proposal: &str) -> ApiResult<Opti
     let participant = account == buyer || account == specialist;
     let absent = || if participant { Ok(None) } else { Err(hidden()) };
     let Some(salt) = salt else { return absent() };
-    let mut s = w.snapshot().await?;
-    if !s.supports_work().await? {
+    let mut s = Snapshot::finalized().await.map_err(unavailable)?;
+    if !s.supports_work().await.map_err(unavailable)? {
         return absent();
     }
     let id = terms::request_id(
@@ -142,20 +146,7 @@ async fn resolve(w: &Workspace, actor: &Actor, proposal: &str) -> ApiResult<Opti
         return absent();
     };
     let case = if let Some(dispute) = record.dispute {
-        let mut audit = s.audit().await?;
-        if dispute.key.consumer != s.market.address {
-            return Err(unavailable("case consumer mismatch"));
-        }
-        let case = audit
-            .view::<_, Option<AuditCase>, ViewError>("viewCase", &dispute.key, s.block)
-            .await
-            .map_err(unavailable)?
-            .ok_or_else(|| unavailable("missing governed audit case"))?;
-        let replacement = audit
-            .view::<_, ReplacementState, ViewError>("viewReplacement", &dispute.key, s.block)
-            .await
-            .map_err(unavailable)?;
-        Some((case, replacement))
+        Some(s.audit_case(&dispute.key).await.map_err(unavailable)?)
     } else {
         None
     };
