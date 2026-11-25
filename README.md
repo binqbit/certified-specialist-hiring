@@ -2,9 +2,11 @@
 
 Certified Specialist Hiring is a marketplace for hiring qualified specialists through agents. A client can draft a brief, compare specialists and negotiate with the specialist’s agent. Each owner controls their negotiation limits and approves the final version. Concordium Web3 ID verifies the required qualification when booking.
 
+The [architecture map](docs/architecture.md#repository-map) identifies the owner of each contract, API operation, agent workflow and finalized booking observation.
+
 ## Run the marketplace workspace
 
-To enable OpenAI assistance, copy `.env.example` to `.env` and set `OPENAI_API_KEY`. The worker uses `OPENAI_MODEL=gpt-6-luna` by default. For an existing stack, `./infra/backend/manage update` applies the configuration with the database migrations. Manual matching and negotiation also work without a key. [Using the internal agents](docs/agent-integration.md)
+To enable OpenAI assistance, copy `.env.example` to `.env` and set `OPENAI_API_KEY`. The worker uses `OPENAI_MODEL=gpt-6-luna` by default. Manual matching and negotiation also work without a key. [Using the internal agents](docs/agent-integration.md)
 
 From the repository root, initialize local credentials once and start the services. You need Docker with the Compose plugin and Python 3 on Linux, macOS or WSL.
 

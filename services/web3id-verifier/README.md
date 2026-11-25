@@ -2,6 +2,8 @@
 
 The specialist proves an issuer-backed professional qualification for one pending booking. The Rust service verifies an original Web3 ID presentation using Concordium Rust SDK 10.0.0. Its Ed25519 signing key authorizes only the marketplace confirmation format. The specialist separately approves the payable transaction with the account named in the booking. [Contract ABI](../../contracts/marketplace/README.md#credential-verification) · [Concordium proof protocol](https://docs.concordium.com/en/mainnet/how-to/web3-id/create-proofs.html)
 
+The backend and verifier share the finalized Concordium reader and qualification catalogue. The verifier service owns the challenge lifecycle, proof verification and signing key. [Chain reader](../../crates/marketplace-chain/src/chain) · [Proof verification](src/proof.rs)
+
 ## Local verification
 
 The [Docker Compose test environment](../../README.md#run-the-local-contract-environment) runs the full suite from a clean checkout, including JavaScript-to-Rust proof verification.
