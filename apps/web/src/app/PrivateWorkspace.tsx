@@ -51,7 +51,7 @@ export default function PrivateWorkspace({
   if (group === 'briefs' && id === 'new' && !mode)
     return <BriefForm actor={actor} offer={args.get('offer') || undefined} />;
   if (group === 'briefs' && id && (!mode || mode === 'edit'))
-    return <BriefView actor={actor} id={id} edit={mode === 'edit'} />;
+    return <BriefView actor={actor} id={id} edit={mode === 'edit'} offer={args.get('offer') || undefined} />;
   if (group === 'offers' && id === 'new' && !mode)
     return <OfferForm actor={actor} />;
   if (group === 'offers' && id && mode === 'edit')

@@ -16,7 +16,7 @@ import type { Brief, Offer, Proposal } from './model';
 import { ChoiceField } from '../shared/ChoiceField';
 import { ProjectSources } from '../evidence/EvidenceList';
 import { Back, Empty, ErrorBox, GoLink, Loading } from '../shared/ui';
-import { ccd, dateLabel } from '../shared/format';
+import { ccd, dateLabel, today } from '../shared/format';
 
 export function Share({
   actor,
@@ -49,10 +49,17 @@ export function Share({
   const create = '/briefs/new?offer=' + encodeURIComponent(id);
   const selectedPolicy = o.qualifications[Number(qualification) - 1]?.policyId;
   const accepted = b?.requirements?.acceptedPolicyIds ?? [];
-  const policyAllowed =
-    !accepted.length || (selectedPolicy && accepted.includes(selectedPolicy));
+  const eligible = o.qualifications.map((claim, index) => ({ claim, value: String(index + 1) }))
+    .filter(({ claim }) => !accepted.length || (claim.policyId && accepted.includes(claim.policyId)));
+  const missingPolicy = accepted.length > 0 && eligible.length === 0;
+  const policyAllowed = !accepted.length || eligible.some((option) => option.value === qualification);
+  const expired = !!b && b.deadline < today();
+  const params = new URLSearchParams(location.search);
+  if (selected) params.set('brief', selected);
+  else params.delete('brief');
+  const back = '/offers/' + encodeURIComponent(id) + (params.size ? '?' + params.toString() : '');
   async function share() {
-    if (!b) return;
+    if (!b || expired || !policyAllowed) return;
     const proposal = await change.write<Proposal>('/proposals', {
       briefId: b.id,
       briefRevision: b.revision,
@@ -66,7 +73,7 @@ export function Share({
   }
   return (
     <>
-      <Back to={'/offers/' + id}>Offer details</Back>
+      <Back to={back}>Offer details</Back>
       <div className="page-title">
         <h1>Share a brief</h1>
         <p>
@@ -90,7 +97,10 @@ export function Share({
           <ChoiceField
             label="Private brief"
             value={b?.id ?? ''}
-            onChange={select}
+            onChange={(value) => {
+              select(value);
+              setQualification('');
+            }}
             options={[
               { value: '', label: 'Select a brief', icon: FolderOpen },
               ...briefs.data.map((item) => ({
@@ -116,35 +126,47 @@ export function Share({
                 <p className="prose">{b.criteria}</p>
                 <p>Due {dateLabel(b.deadline)} (UTC)</p>
                 <ProjectSources sources={b.requirements?.sharedEvidence} />
-                <ChoiceField
-                  label="Required qualification"
-                  help="A selected claim still needs independent verification."
-                  value={qualification}
-                  onChange={setQualification}
-                  options={[
-                    {
-                      value: '',
-                      label: 'No specified qualification',
-                      icon: CircleMinus,
-                    },
-                    ...o.qualifications.map((q, i) => ({
-                      value: String(i + 1),
-                      label: q.title + ' · ' + q.issuer,
-                      icon: q.policyId ? Fingerprint : Award,
-                    })),
-                  ]}
-                />
+                {eligible.length > 0 && (
+                  <ChoiceField
+                    label="Required qualification"
+                    help={accepted.length
+                      ? 'Choose an accepted programme for this invitation. The specialist proves it when confirming the booking.'
+                      : 'You can request a listed qualification. The issuer and holder still need verification.'}
+                    value={qualification}
+                    onChange={setQualification}
+                    options={[
+                      {
+                        value: '',
+                        label: accepted.length ? 'Choose an accepted programme' : 'No specified qualification',
+                        icon: accepted.length ? Fingerprint : CircleMinus,
+                      },
+                      ...eligible.map(({ claim, value }) => ({
+                        value,
+                        label: claim.title + ' · ' + claim.issuer,
+                        icon: claim.policyId ? Fingerprint : Award,
+                      })),
+                    ]}
+                  />
+                )}
               </div>
-              {!policyAllowed && (
-                <p>
-                  Select an acceptable Web3 ID policy from your brief, or choose
-                  a different specialist.
+              {expired && (
+                <p className="invitation-guidance">
+                  This brief’s deadline has passed.{' '}
+                  <a className="text-link" href={'/briefs/' + encodeURIComponent(b.id) + '/edit?offer=' + encodeURIComponent(id)}>
+                    Update the deadline
+                  </a>
                 </p>
               )}
-              {!selectedPolicy && (
+              {missingPolicy ? (
+                <p className="invitation-guidance">
+                  This offer lists none of the Web3 ID programmes accepted by your brief.{' '}
+                  <a className="text-link" href={'/?brief=' + encodeURIComponent(b.id)}>
+                    Find another specialist
+                  </a>
+                </p>
+              ) : !selectedPolicy && !accepted.length && (
                 <p className="muted">
-                  Funding a wallet booking requires a published Web3 ID policy.
-                  An external award can be reviewed independently.
+                  You can request a quote now. Funding a wallet booking requires a published Web3 ID policy.
                 </p>
               )}
               <div className="info-note">
@@ -173,7 +195,7 @@ export function Share({
               <div className="form-actions">
                 <button
                   className="button primary"
-                  disabled={change.busy || !policyAllowed}
+                  disabled={change.busy || expired || !policyAllowed}
                   onClick={share}
                 >
                   {change.busy ? 'Sharing…' : 'Share brief'}

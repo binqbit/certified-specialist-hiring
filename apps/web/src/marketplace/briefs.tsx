@@ -102,6 +102,7 @@ export function BriefForm({
   const change = useWrite(actor);
   const form = useRef<HTMLFormElement>(null);
   const [inputError, setInputError] = useState('');
+  const [deadline, setDeadline] = useState(saved?.deadline ?? '');
   const [requirements, setRequirements] = useState({
     ...emptyRequirements,
     ...saved?.requirements,
@@ -114,17 +115,18 @@ export function BriefForm({
   const back =
     returnProposal ||
     (offer
-      ? '/share/' + offer
+      ? '/share/' + encodeURIComponent(offer) + (saved ? '?brief=' + encodeURIComponent(saved.id) : '')
       : saved
         ? '/briefs/' + saved.id
         : '/workspace/briefs');
   function applyDraft(draft: DraftSuggestion) {
+    const suggestedDeadline = draft.deadline;
+    if (suggestedDeadline) setDeadline((current) => current || suggestedDeadline);
     const fields = {
       title: draft.title,
       description: draft.description,
       criteria: draft.criteria,
       budget: draft.budgetMicroCcd == null ? null : units(draft.budgetMicroCcd),
-      deadline: draft.deadline,
     };
     for (const [name, suggestion] of Object.entries(fields)) {
       const field = form.current?.elements.namedItem(name);
@@ -168,7 +170,7 @@ export function BriefForm({
         go(
           returnProposal ||
             (offer
-              ? '/share/' + offer + '?brief=' + encodeURIComponent(brief.id)
+              ? '/share/' + encodeURIComponent(offer) + '?brief=' + encodeURIComponent(brief.id)
               : '/briefs/' + brief.id),
         );
     } catch (error) {
@@ -243,11 +245,12 @@ export function BriefForm({
                 name="deadline"
                 min={today()}
                 required
-                defaultValue={saved?.deadline}
+                value={deadline}
+                onChange={(event) => setDeadline(event.target.value)}
               />
             </Field>
           </div>
-          <BriefMatchingFields actor={actor} value={requirements} change={setRequirements} />
+          <BriefMatchingFields actor={actor} deadline={deadline} value={requirements} change={setRequirements} />
         </Fields>
         {(inputError || change.error) && (
           <ErrorBox

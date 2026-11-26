@@ -1,12 +1,15 @@
 import { accountPath, walletAddress } from '../accounts/account-links';
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import './service-detail.css';
+import './discovery.css';
 import {
   ArrowDownAZ,
   ArrowDownNarrowWide,
   ArrowRight,
   Check,
   FilePlus2,
+  CalendarDays,
+  LockKeyhole,
   Search,
   LayoutGrid,
   X,
@@ -20,7 +23,7 @@ import { EvidenceList } from '../evidence/EvidenceList';
 import { PortfolioPanel } from '../qualifications/portfolio';
 import { Avatar } from '../accounts/Avatar';
 import { Back, Empty, ErrorBox, GoLink, Loading } from '../shared/ui';
-import { ccd } from '../shared/format';
+import { ccd, dateLabel } from '../shared/format';
 import { Qualifications } from '../qualifications/Qualifications';
 import { Specialty, specialtyIcon } from './labels';
 
@@ -43,7 +46,7 @@ function OfferCard({
     <article className="offer-card">
       <Specialty value={offer.specialty} />
       <h3>
-        <a href={offerPath}>{offer.title}</a>
+        <a id={'offer-title-' + offer.id} href={offerPath}>{offer.title}</a>
       </h3>
       <p className="card-description">{offer.description}</p>
       <div className="card-owner">
@@ -80,17 +83,29 @@ export function Directory({
   actor,
   params,
   accountLookup,
+  returnToOffer,
 }: {
-  requireSignIn: (path: string) => void;
+  requireSignIn?: (path: string) => void;
   actor: Actor | null;
   params: URLSearchParams;
   accountLookup: boolean;
+  returnToOffer?: string;
 }) {
   const search = params.get('q') || '';
   const term = search.trim();
   // The API checks the checksum and resolves account aliases for both public views.
   const byAddress = accountLookup && /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(term);
   const all = useQuery<Offer[] | AccountProfile>(byAddress ? accountPath(term) : '/offers');
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !returnToOffer || !all.data) return;
+    restored.current = true;
+    const link = document.getElementById('offer-title-' + returnToOffer);
+    if (link && document.activeElement?.id === 'content') {
+      link.focus({ preventScroll: true });
+      link.scrollIntoView({ block: 'center' });
+    }
+  }, [returnToOffer, all.data]);
   const profile = Array.isArray(all.data) ? undefined : all.data;
   const profilePath = profile && accountPath(profile.address);
   const specialty = params.get('specialty') || '';
@@ -128,88 +143,87 @@ export function Directory({
           a.title.localeCompare(b.title)
         : a.title.localeCompare(b.title),
     );
+  const toolbar = (
+    <div role="search" aria-label="Filter services" className="toolbar">
+      <label className="search">
+        <Search size={18} />
+        <span className="sr-only">
+          Search by service, specialist, issuer or qualification
+          {accountLookup && ', or enter a Concordium account address'}
+        </span>
+        <input
+          type="search"
+          placeholder={accountLookup ? 'Search services or wallet address' : 'Search the directory'}
+          value={search}
+          onChange={(e) => filter(e.target.value, specialty, sort)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && byAddress && !all.error)
+              go(profilePath ?? accountPath(term));
+          }}
+        />
+      </label>
+      <ChoiceField
+        compact
+        className="specialty-filter"
+        label="Specialty"
+        value={specialty}
+        onChange={(selected) => filter(search, selected, sort)}
+        options={[
+          { value: '', label: 'All specialties', icon: LayoutGrid },
+          ...[...specialties].sort().map((label) => ({
+            value: label,
+            label,
+            icon: specialtyIcon(label),
+          })),
+        ]}
+      />
+      <ChoiceField
+        compact
+        className="sort-filter"
+        label="Sort services"
+        value={sort}
+        onChange={(selected) => filter(search, specialty, selected)}
+        options={[
+          { value: 'name', label: 'Title A–Z', icon: ArrowDownAZ },
+          { value: 'rate', label: 'Lowest rate', icon: ArrowDownNarrowWide },
+        ]}
+      />
+    </div>
+  );
   return (
     <>
-      <section className="hero">
-        <div className="hero-copy">
-          <h1>Specialist directory</h1>
-          <p>
-            Find a service and check who issued the specialist’s qualifications.
-          </p>
-          {actor ? (
-            <GoLink to="/briefs/new">Create a brief</GoLink>
-          ) : (
-            <button
-              className="button primary"
-              onClick={() => requireSignIn('/briefs/new')}
-            >
-              Create a brief
-              <ArrowRight size={16} />
-            </button>
-          )}
-        </div>
-        <div className="hero-image">
-          <img
-            src="/credential-calendar.webp"
-            width="816"
-            height="620"
-            alt=""
-            fetchPriority="high"
-          />
-        </div>
-        <div role="search" aria-label="Filter services" className="toolbar">
-          <label className="search">
-            <Search size={18} />
-            <span className="sr-only">
-              Search by service, specialist, issuer or qualification
-              {accountLookup && ', or enter a Concordium account address'}
-            </span>
-            <input
-              type="search"
-              placeholder={accountLookup ? 'Search services or wallet address' : 'Search the directory'}
-              value={search}
-              onChange={(e) => filter(e.target.value, specialty, sort)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && byAddress && !all.error)
-                  go(profilePath ?? accountPath(term));
-              }}
+      {brief && actor ? (
+        <SelectedBrief key={brief} id={brief} actor={actor} />
+      ) : (
+        <section className="hero">
+          <div className="hero-copy">
+            <h1>Specialist directory</h1>
+            <p>
+              Find a service and check who issued the specialist’s qualifications.
+            </p>
+            {actor ? (
+              <GoLink to="/briefs/new">Create a brief</GoLink>
+            ) : requireSignIn ? (
+              <button
+                className="button primary"
+                onClick={() => requireSignIn('/briefs/new')}
+              >
+                Create a brief
+                <ArrowRight size={16} />
+              </button>
+            ) : null}
+          </div>
+          <div className="hero-image">
+            <img
+              src="/credential-calendar.webp"
+              width="816"
+              height="620"
+              alt=""
+              fetchPriority="high"
             />
-          </label>
-          <ChoiceField
-            compact
-            className="specialty-filter"
-            label="Specialty"
-            value={specialty}
-            onChange={(selected) => filter(search, selected, sort)}
-            options={[
-              { value: '', label: 'All specialties', icon: LayoutGrid },
-              ...[...specialties].sort().map((label) => ({
-                value: label,
-                label,
-                icon: specialtyIcon(label),
-              })),
-            ]}
-          />
-          <ChoiceField
-            compact
-            className="sort-filter"
-            label="Sort services"
-            value={sort}
-            onChange={(selected) => filter(search, specialty, selected)}
-            options={[
-              { value: 'name', label: 'Title A–Z', icon: ArrowDownAZ },
-              { value: 'rate', label: 'Lowest rate', icon: ArrowDownNarrowWide },
-            ]}
-          />
-        </div>
-      </section>
-      {brief && actor && (
-        <>
-          <SelectedBrief id={brief} actor={actor} />
-          <Suspense fallback={<Loading />}>
-            <BriefMatches key={brief} id={brief} actor={actor} />
-          </Suspense>
-        </>
+          </div>
+          {toolbar}
+        </section>
       )}
       <section className="directory listing">
         <div className="section-head">
@@ -217,11 +231,11 @@ export function Directory({
             Available services{' '}
             {all.data && <span className="count">{filtered.length}</span>}
           </h2>
-          {actor ? (
+          {!brief && (actor ? (
             <GoLink kind="text" to="/offers/new">
               Offer a service
             </GoLink>
-          ) : (
+          ) : requireSignIn ? (
             <button
               className="button text"
               onClick={() => requireSignIn('/offers/new')}
@@ -229,8 +243,9 @@ export function Directory({
               Offer a service
               <ArrowRight size={16} />
             </button>
-          )}
+          ) : null)}
         </div>
+        {brief && <div className="brief-directory-filters">{toolbar}</div>}
         {(search || specialty) && (
           <div className="filter-summary" role="status">
             {profilePath && (
@@ -296,17 +311,28 @@ export function Directory({
 }
 function SelectedBrief({ id, actor }: { id: string; actor: Actor }) {
   const q = useQuery<Brief>('/briefs/' + encodeURIComponent(id), actor.id);
-  if (!q.data) return null;
   return (
-    <div className="brief-context">
-      <FilePlus2 size={17} />
-      <span>
-        Choosing a specialist for <strong>{q.data.title}</strong>
-      </span>
-      <a href={'/briefs/' + q.data.id} className="text-link">
-        View brief
-      </a>
-    </div>
+    <section className="brief-discovery" aria-labelledby="brief-discovery-title">
+      <h1 id="brief-discovery-title">Find a specialist</h1>
+      {q.error ? (
+        <ErrorBox retry={q.reload}>{q.error}</ErrorBox>
+      ) : q.data ? (
+        <>
+          <a className="brief-discovery-title" href={'/briefs/' + encodeURIComponent(q.data.id)}>
+            <FilePlus2 size={18} aria-hidden="true" />
+            {q.data.title}
+            <ArrowRight size={15} aria-hidden="true" />
+          </a>
+          <div className="brief-discovery-terms">
+            <span><CalendarDays size={15} />Due {dateLabel(q.data.deadline)} UTC</span>
+            <span><LockKeyhole size={15} />{ccd(q.data.remainingBudgetMicroCcd)} CCD available for work</span>
+          </div>
+          <Suspense fallback={<Loading />}>
+            <BriefMatches id={id} actor={actor} />
+          </Suspense>
+        </>
+      ) : <Loading />}
+    </section>
   );
 }
 export function OfferDetail({
@@ -317,15 +343,14 @@ export function OfferDetail({
 }: {
   id: string;
   actor: Actor | null;
-  requireSignIn: (path: string) => void;
+  requireSignIn?: (path: string) => void;
   params: URLSearchParams;
 }) {
   const directoryParams = new URLSearchParams(params);
   if (!actor) directoryParams.delete('brief');
   const directoryPath =
     '/' + (directoryParams.size ? '?' + directoryParams.toString() : '');
-  const brief = directoryParams.get('brief');
-  const query = brief ? '?brief=' + encodeURIComponent(brief) : '';
+  const query = directoryParams.size ? '?' + directoryParams.toString() : '';
   const q = useQuery<Offer>('/offers/' + id, actor?.id);
   if (q.error)
     return (
@@ -383,7 +408,7 @@ export function OfferDetail({
             <div className="service-action">
               {own ? (
                 <GoLink to={'/offers/' + id + '/edit'}>Edit offer</GoLink>
-              ) : o.published ? (
+              ) : o.published && requireSignIn ? (
                 <button
                   className="button primary"
                   onClick={() => requireSignIn('/share/' + id + query)}
@@ -392,7 +417,7 @@ export function OfferDetail({
                   Share a brief
                 </button>
               ) : (
-                <p>Unpublished</p>
+                <p>{o.published ? 'This workspace is open for browsing only.' : 'Unpublished'}</p>
               )}
               {own && o.published && (
                 <span className="quiet">

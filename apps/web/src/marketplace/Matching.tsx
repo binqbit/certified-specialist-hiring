@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChevronDown, ListChecks, Sparkles } from 'lucide-react';
 import type { Actor } from '../accounts/model';
 import { useQuery } from '../shared/api';
 import { ccd, dateLabel } from '../shared/format';
@@ -151,17 +152,28 @@ export function BriefMatches({ id, actor }: { id: string; actor: Actor }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-    <details className="record-reading record-history catalogue-search" onToggle={(e) => setShowAI(e.currentTarget.open)}>
-      <summary>Find specialists with AI</summary>
-      {showAI && <CandidateAnalysis id={id} actor={actor} reasons={labels} />}
-    </details>
-    <details
-      className="record-reading record-history"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-    >
-      <summary>Check offers against this brief</summary>
-      {open && <MatchPage id={id} actor={actor} />}
-    </details>
+      <details
+        className="record-reading record-history"
+        onToggle={(e) => setShowAI(e.currentTarget.open)}
+      >
+        <summary>
+          <Sparkles size={18} aria-hidden="true" />
+          Find specialists with AI
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        {showAI && <CandidateAnalysis id={id} actor={actor} reasons={labels} />}
+      </details>
+      <details
+        className="record-reading record-history"
+        onToggle={(e) => setOpen(e.currentTarget.open)}
+      >
+        <summary>
+          <ListChecks size={18} aria-hidden="true" />
+          Check offers against this brief
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        {open && <MatchPage id={id} actor={actor} />}
+      </details>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { Fragment, lazy, StrictMode, Suspense, useEffect, useRef, useState } from 'react';
+import { Fragment, lazy, StrictMode, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
@@ -15,31 +15,52 @@ import type { Session } from './accounts/model';
 
 const PrivateWorkspace = lazy(() => import('./app/PrivateWorkspace'));
 const environmentSlot = document.getElementById('workspace-environment');
-const pageTitles = new Map([
-  ['accounts', 'Concordium account'],
+const workspaceTitles = new Map([
   ['briefs', 'Private briefs'],
   ['proposals', 'Shared proposals'],
   ['registry', 'Public registries'],
+  ['audits', 'Assigned audit cases'],
   ['offers', 'My service offers'],
 ]);
+
+function pageTitle(group: string, id?: string, mode?: string) {
+  switch (group) {
+    case '': return 'Specialist directory';
+    case 'guide': return 'Qualification guide';
+    case 'accounts': return 'Concordium account';
+    case 'workspace': return workspaceTitles.get(id || '') || 'My workspace';
+    case 'share': return 'Share a brief';
+    case 'offers':
+      if (id === 'new') return 'Create an offer';
+      return mode === 'edit' ? 'Edit offer' : 'Service details';
+    case 'briefs':
+      if (id === 'new') return 'Create a brief';
+      return mode === 'edit' ? 'Edit brief' : 'Private brief';
+    case 'proposals':
+      if (mode === 'work') return 'Work and review';
+      return mode === 'quote' ? 'Prepare a quote' : 'Proposal details';
+    default: return 'Page unavailable';
+  }
+}
 migrateLegacyLink();
 
 function App() {
   const [route, setRoute] = useState(currentRoute);
+  const [returnToOffer, setReturnToOffer] = useState<string>();
   const [modal, setModal] = useState(false);
   const [target, setTarget] = useState('');
   const contentRef = useRef<HTMLElement>(null);
+  const activePath = useRef(location.pathname);
   const auth = useSession();
   const actor = auth.session?.actor || null;
+  const readOnly = !!auth.session && !actor && !auth.session.walletNetwork &&
+    auth.session.localPersonas.length === 0;
   useEffect(() => {
-    let lastPath = location.pathname;
-    const changed = () => {
+    const changed = (event: Event) => {
       migrateLegacyLink();
+      const previousOffer = /^\/offers\/([A-Za-z0-9_-]+)$/.exec(activePath.current);
+      setReturnToOffer(event.isTrusted && location.pathname === '/' ? previousOffer?.[1] : undefined);
       setRoute(currentRoute());
-      if (lastPath === location.pathname) return;
-      lastPath = location.pathname;
-      contentRef.current?.focus({ preventScroll: true });
-      window.scrollTo({ top: 0 });
     };
     document.addEventListener('click', followWorkspaceLink);
     window.addEventListener('popstate', changed);
@@ -51,6 +72,12 @@ function App() {
     };
   }, []);
   const { pathname: path, searchParams: args } = new URL(route, location.origin);
+  useLayoutEffect(() => {
+    if (activePath.current === path) return;
+    activePath.current = path;
+    contentRef.current?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [path]);
   const [group, id, mode, extra] = path.split('/').slice(1);
   const directory =
     path === '/' ||
@@ -70,13 +97,7 @@ function App() {
     : auth.session?.walletNetwork
       ? 'Concordium Testnet'
       : null;
-  const title = directory
-    ? 'Specialist directory'
-    : group === 'guide'
-      ? 'Qualification guide'
-      : group === 'share'
-        ? 'Share a brief'
-        : pageTitles.get(group === 'workspace' ? id : group) || 'My workspace';
+  const title = pageTitle(group, id, mode);
   useEffect(() => {
     document.title = title + ' · Certified';
   }, [title]);
@@ -106,9 +127,10 @@ function App() {
   if (path === '/')
     page = (
       <Directory
-        requireSignIn={requireSignIn}
+        requireSignIn={readOnly ? undefined : requireSignIn}
         actor={actor}
         params={args}
+        returnToOffer={args.has('brief') ? undefined : returnToOffer}
         accountLookup={!!auth.session && auth.session.localPersonas.length === 0}
       />
     );
@@ -131,7 +153,7 @@ function App() {
       </>
     );
   else if (partsValid && group === 'offers' && id && id !== 'new' && !mode)
-    page = <OfferDetail id={id} actor={actor} requireSignIn={requireSignIn} params={args} />;
+    page = <OfferDetail id={id} actor={actor} requireSignIn={readOnly ? undefined : requireSignIn} params={args} />;
   else if (!partsValid || !workspace)
     page = (
       <Empty
@@ -142,6 +164,14 @@ function App() {
   else if (auth.error)
     page = <ErrorBox retry={auth.refresh}>{auth.error}</ErrorBox>;
   else if (!auth.session) page = <Loading />;
+  else if (readOnly)
+    page = (
+      <div className="locked">
+        <h1>This workspace is browse-only</h1>
+        <p>Public offers and qualification sources are available here. Private briefs and bookings require a workspace with sign-in enabled.</p>
+        <GoLink to="/">Browse directory</GoLink>
+      </div>
+    );
   else if (!actor)
     page = (
       <div className="locked">
@@ -149,7 +179,13 @@ function App() {
           <LockKeyhole size={26} />
         </span>
         <h1>{title}</h1>
-        <p>Sign in to open your private workspace.</p>
+        <p>{mode === 'work'
+          ? 'Sign in with the account participating in this booking or assigned to its audit.'
+          : group === 'proposals'
+            ? 'Sign in with the client or specialist account on this proposal.'
+            : group === 'workspace' && id === 'audits'
+              ? 'Sign in with your assigned Concordium Testnet account to review your cases.'
+              : 'Sign in to open your private workspace.'}</p>
         <button className="button primary" onClick={() => requireSignIn(route)}>
           Open workspace
           <ArrowRight size={16} />
@@ -186,7 +222,7 @@ function App() {
           actor={actor}
           section={section}
           path={path}
-          openAccount={() => {
+          openAccount={readOnly ? undefined : () => {
             setTarget('');
             setModal(true);
           }}

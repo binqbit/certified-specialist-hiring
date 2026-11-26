@@ -1,0 +1,99 @@
+.brief-discovery {
+  padding: clamp(18px, 3vw, 36px);
+  background: linear-gradient(120deg, var(--raised), var(--paper));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow-wrap: anywhere;
+}
+.brief-discovery h1 {
+  font-size: clamp(31px, 4vw, 48px);
+}
+.brief-discovery-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--accent);
+  margin: 10px 0 4px;
+  font-weight: 600;
+}
+.brief-discovery-title:hover {
+  text-decoration: underline;
+}
+.brief-discovery-title svg,
+.brief-discovery-terms svg {
+  flex-shrink: 0;
+}
+.brief-discovery-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-bottom: 18px;
+}
+.brief-discovery-terms span {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.brief-discovery > details {
+  padding: 0;
+  margin: 0;
+}
+.brief-discovery > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  list-style: none;
+  padding: 12px 0;
+  cursor: pointer;
+  font-size: 15px;
+  font-weight: 590;
+}
+.brief-discovery > details > summary::-webkit-details-marker {
+  display: none;
+}
+.brief-discovery > details > summary svg {
+  flex: none;
+  color: var(--accent);
+}
+.brief-discovery > details > summary svg:last-child {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.brief-discovery > details[open] > summary svg:last-child {
+  transform: rotate(180deg);
+}
+.brief-discovery > details[open] > :last-child {
+  margin-bottom: 16px;
+}
+.brief-directory-filters .toolbar {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+
+.matching-preferences {
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+}
+.matching-preferences > summary {
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+}
+.matching-preferences > summary small {
+  display: block;
+  margin: 3px 0 0 1.1rem;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 450;
+}
+.matching-preferences[open] > div {
+  margin-top: 16px;
+}
+.invitation-guidance {
+  margin-block: 12px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--accent);
+}

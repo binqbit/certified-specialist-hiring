@@ -19,7 +19,7 @@ export function Header({
   actor: Actor | null;
   section?: 'directory' | 'guide' | 'workspace';
   path: string;
-  openAccount: () => void;
+  openAccount?: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -133,7 +133,7 @@ export function Header({
               My workspace
             </a>
           )}
-          <button
+          {openAccount && <button
             type="button"
             className={'account-button' + (actor ? ' signed-in' : '')}
             aria-haspopup="dialog"
@@ -149,7 +149,7 @@ export function Header({
               <UserCircle2 size={18} />
             )}
             <span className="account-label">{actor?.name || 'Sign in'}</span>
-          </button>
+          </button>}
         </div>
       </div>
     </header>

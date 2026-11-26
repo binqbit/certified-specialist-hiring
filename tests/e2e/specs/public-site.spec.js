@@ -81,6 +81,24 @@ test('footer connects the directory, public policy, qualifications and private w
   await expect(page.getByRole('button', { name: 'Open workspace' })).toBeVisible();
 });
 
+test('a browse-only deployment keeps public services usable and explains private links', async ({ page }) => {
+  await page.route('**/api/session', route => route.fulfill({
+    json: { actor: null, localPersonas: [], walletNetwork: null },
+  }));
+  await page.goto('/');
+  const service = page.getByRole('link', { name: 'CSV data quality review', exact: true });
+  await expect(service).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Create a brief' })).toHaveCount(0);
+  await service.click();
+  await expect(page.getByText('This workspace is open for browsing only.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Share a brief' })).toHaveCount(0);
+  await page.getByRole('contentinfo').getByRole('link', { name: 'My workspace' }).click();
+  await expect(page.getByRole('heading', { name: 'This workspace is browse-only' })).toBeVisible();
+  await page.getByRole('link', { name: 'Browse directory' }).click();
+  await expect(service).toBeVisible();
+});
+
 test('bookmarks from the hash router open the clean page and preserve its search', async ({ page }) => {
   await page.goto('/terms/');
   await page.goto('/#/directory?q=CSV');

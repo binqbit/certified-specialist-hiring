@@ -155,6 +155,19 @@ test('directory search, issuer sources and qualification guide are usable on a n
   await noHorizontalScroll(page);
 });
 
+test('returning from a service restores the mobile reader to that result', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 680 });
+  await page.goto('/');
+  const result = page.locator('.offer-card h3 a').last();
+  const offer = await result.getAttribute('href');
+  await result.press('Enter');
+  await expect(page).toHaveURL(offer);
+  await expect(page.locator('.service-sheet h1')).toBeVisible();
+  await page.goBack();
+  await expect(result).toBeFocused();
+  await expect(result).toBeInViewport();
+});
+
 test('offering a service from the mobile directory resumes after sign-in', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto('/');
@@ -166,6 +179,8 @@ test('offering a service from the mobile directory resumes after sign-in', async
   await offer.press('Enter');
   await chooseAccount(page, 'Olena Kovalenko');
   await expect(page.getByRole('heading', { name: 'Create an offer' })).toBeVisible();
+  await expect(page.getByRole('main')).toBeFocused();
+  await expect(page).toHaveTitle('Create an offer · Certified');
   await page.getByRole('banner').getByRole('link', { name: 'My workspace', exact: true }).click();
   await page.getByRole('link', { name: 'My offers', exact: true }).click();
   await expect(page.getByRole('link', { name: /CSV data quality review/ })).toBeVisible();
@@ -262,6 +277,7 @@ test('specialist and client agree to the same quote and a third account cannot s
     await client.getByLabel('Acceptance criteria').fill('Deliver the invalid row numbers.');
     await client.getByLabel(/Private target budget/).fill('195');
     await client.getByLabel(/Private budget limit/).fill('997.567');
+    await client.locator('summary').filter({ hasText: 'Specialist matching preferences' }).click();
     await client.getByLabel(/Estimated effort/).fill('100');
     await client.getByLabel(/Acceptable Web3 ID policies/).fill(policy);
     await client.getByLabel(/Deadline \(UTC\)/).fill(nextMonth);
