@@ -1,76 +1,62 @@
 //! Live marketplace and audit reads pinned to one finalized block and deployment.
-use super::{bad, chain, terms, unavailable, ApiResult};
-use concordium_rust_sdk::{
-    base::hashes::BlockHash,
-    contract_client::{ContractClient, ViewError},
-};
+use super::{bad, chain, unavailable, ApiResult};
+use concordium_rust_sdk::contract_client::{ContractClient, ViewError};
+use concordium_std::AccountAddress;
 use marketplace::SetOffer;
-use serde_json::Value;
+use marketplace_chain::chain::FinalizedMarket;
 
 pub(super) struct Snapshot {
-    pub(super) market: ContractClient<()>,
-    pub(super) block: BlockHash,
-    pub(super) now: u64,
-    pub(super) config: marketplace::Config,
+    pub(super) head: FinalizedMarket,
     pub(super) key: String,
     pub(super) module: concordium_std::ModuleReference,
 }
 impl Snapshot {
     pub(super) async fn finalized() -> anyhow::Result<Self> {
         let (deployment, chain) = chain::configured().await?;
-        let (market, block, now, config) = chain.finalized_market().await?;
-        let key = deployment.key();
-        Ok(Snapshot {
-            market,
-            block,
-            now,
-            config,
-            key,
+        Ok(Self {
+            head: chain.finalized_market().await?,
+            key: deployment.key(),
             module: deployment.module,
         })
     }
-    pub(super) async fn supports_work(&mut self) -> anyhow::Result<bool> {
-        let info = self
-            .market
-            .client
-            .get_instance_info(self.market.address, self.block)
-            .await?
-            .response;
-        Ok(info.entrypoints().iter().any(|entry| {
-            entry.as_receive_name().get_chain_name() == "marketplace.submitWorkRequest"
-        }))
-    }
     pub(super) async fn confirmed_work(&mut self, id: [u8; 32]) -> anyhow::Result<bool> {
-        if !self.supports_work().await? {
+        if !self.head.supports_work {
             return Ok(false);
         }
         let record = self
+            .head
             .market
-            .view::<_, Option<marketplace::WorkRecord>, ViewError>("viewWork", &id, self.block)
+            .view::<_, Option<marketplace::WorkRecord>, ViewError>("viewWork", &id, self.head.block)
             .await?;
         Ok(record.is_some())
     }
     pub(super) async fn audit(&self) -> anyhow::Result<ContractClient<()>> {
-        let mut client = self.market.client.clone();
+        let mut client = self.head.market.client.clone();
         let info = client
-            .get_instance_info(self.config.auditor_registry, self.block)
+            .get_instance_info(self.head.config.auditor_registry, self.head.block)
             .await?
             .response;
-        if info.source_module() != self.config.auditor_registry_module
+        if info.source_module() != self.head.config.auditor_registry_module
             || info.name().as_contract_name().contract_name() != "auditor_registry"
         {
             anyhow::bail!("unexpected audit module");
         }
         Ok(ContractClient::new(
             client,
-            self.config.auditor_registry,
+            self.head.config.auditor_registry,
             info.name().clone(),
         ))
     }
-    pub(super) async fn offer(&mut self, p: &Value) -> ApiResult<SetOffer> {
-        let specialist = terms::account(p["specialistId"].as_str().unwrap_or_default())?;
-        self.market.view::<_,Option<SetOffer>,ViewError>("viewOffer",&specialist,self.block).await.map_err(unavailable)?
-            .filter(|o|o.enabled).ok_or_else(||bad("The specialist must enable their on-chain offer and trusted auditor list before booking."))
+    pub(super) async fn enabled_offer(
+        &mut self,
+        specialist: AccountAddress,
+    ) -> ApiResult<SetOffer> {
+        self.head.market
+            .view::<_, Option<SetOffer>, ViewError>("viewOffer", &specialist, self.head.block)
+            .await
+            .map_err(unavailable)?
+            .filter(|offer| offer.enabled)
+            .ok_or_else(|| bad("The specialist must enable their on-chain offer and trusted auditor list before booking."))
     }
     pub(super) async fn audit_case(
         &self,
@@ -81,19 +67,23 @@ impl Snapshot {
     )> {
         use anyhow::Context;
         anyhow::ensure!(
-            key.consumer == self.market.address,
+            key.consumer == self.head.market.address,
             "case consumer mismatch"
         );
         let mut audit = self.audit().await?;
         let case = audit
-            .view::<_, Option<auditor_interface::AuditCase>, ViewError>("viewCase", key, self.block)
+            .view::<_, Option<auditor_interface::AuditCase>, ViewError>(
+                "viewCase",
+                key,
+                self.head.block,
+            )
             .await?
             .context("missing governed audit case")?;
         let replacement = audit
             .view::<_, auditor_interface::ReplacementState, ViewError>(
                 "viewReplacement",
                 key,
-                self.block,
+                self.head.block,
             )
             .await?;
         Ok((case, replacement))
@@ -101,7 +91,7 @@ impl Snapshot {
 }
 
 pub(crate) async fn check_deployment() -> anyhow::Result<(bool, [u8; 32])> {
-    let mut snapshot = Snapshot::finalized().await?;
+    let snapshot = Snapshot::finalized().await?;
     snapshot.audit().await?;
-    Ok((snapshot.supports_work().await?, snapshot.config.verifier.0))
+    Ok((snapshot.head.supports_work, snapshot.head.config.verifier.0))
 }

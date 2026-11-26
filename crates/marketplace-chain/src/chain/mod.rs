@@ -23,6 +23,17 @@ pub struct Chain {
     marketplace_module: ModuleReference,
 }
 
+/// Deployment metadata observed together at the verified finalized block.
+pub struct FinalizedMarket {
+    pub market: ContractClient<()>,
+    pub block: BlockHash,
+    pub height: u64,
+    pub time_ms: u64,
+    pub config: Config,
+    pub supports_work: bool,
+    pub bulk_calendar: bool,
+}
+
 /// Interactive actions require a recent finalized observation. Allow modest clock skew.
 pub fn check_finalized_time(time_ms: u64, now_ms: u64) -> Result<()> {
     ensure!(
@@ -59,7 +70,7 @@ impl Chain {
         })
     }
 
-    pub async fn finalized_market(&self) -> Result<(ContractClient<()>, BlockHash, u64, Config)> {
+    pub async fn finalized_market(&self) -> Result<FinalizedMarket> {
         let mut client = self.client.clone();
         let consensus = client.get_consensus_info().await?;
         ensure!(
@@ -98,7 +109,21 @@ impl Chain {
             config.network == self.network,
             "marketplace network mismatch"
         );
-        Ok((market, block, time_ms, config))
+        let has_entrypoint = |name: &str| {
+            market_info
+                .entrypoints()
+                .iter()
+                .any(|entry| entry.as_receive_name().get_chain_name() == name)
+        };
+        Ok(FinalizedMarket {
+            market,
+            block,
+            height: info.block_height.height,
+            time_ms,
+            config,
+            supports_work: has_entrypoint("marketplace.submitWorkRequest"),
+            bulk_calendar: has_entrypoint("marketplace.viewBookingCalendar"),
+        })
     }
 }
 

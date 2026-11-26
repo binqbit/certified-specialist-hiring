@@ -1,6 +1,6 @@
 use super::{
     qualifications::{check_registry, check_schema},
-    Chain,
+    Chain, FinalizedMarket,
 };
 use anyhow::{ensure, Context, Result};
 use concordium_rust_sdk::{
@@ -101,7 +101,13 @@ impl Chain {
     }
 
     pub async fn booking(&self, id: [u8; 32]) -> Result<Booking> {
-        let (mut market, block, time_ms, config) = self.finalized_market().await?;
+        let FinalizedMarket {
+            mut market,
+            block,
+            time_ms,
+            config,
+            ..
+        } = self.finalized_market().await?;
         let mut client = self.client.clone();
         let request = market
             .view::<_, Request, ViewError>("viewRequest", &id, block)

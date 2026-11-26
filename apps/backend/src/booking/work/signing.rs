@@ -104,7 +104,13 @@ async fn check(pool: &PgPool, deployment: &str, key: &SigningKey) -> anyhow::Res
         .bind(deployment).fetch_optional(pool).await?;
     let Some(item) = item else { return Ok(false) };
     let (_, chain) = chain::configured().await?;
-    let (mut market, block, now, config) = chain.finalized_market().await?;
+    let marketplace_chain::chain::FinalizedMarket {
+        mut market,
+        block,
+        time_ms: now,
+        config,
+        ..
+    } = chain.finalized_market().await?;
     let buyer =
         terms::account(&item.client_id).map_err(|_| anyhow::anyhow!("invalid recipient"))?;
     let specialist =
@@ -202,7 +208,7 @@ pub(crate) async fn run(pool: &PgPool) -> anyhow::Result<()> {
                 let snapshot = Snapshot::finalized().await?;
                 ensure!(
                     snapshot.key == deployment
-                        && snapshot.config.verifier.0 != key.verifying_key().to_bytes(),
+                        && snapshot.head.config.verifier.0 != key.verifying_key().to_bytes(),
                     "delivery signer deployment or key mismatch"
                 );
                 storage::configured().await?.check_access(false).await?;

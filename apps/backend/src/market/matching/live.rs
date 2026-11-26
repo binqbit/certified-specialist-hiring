@@ -4,9 +4,12 @@ use concordium_rust_sdk::{
     base::hashes::BlockHash,
     contract_client::{ContractClient, ViewError},
 };
-use concordium_std::{AccountAddress, Timestamp};
+use concordium_std::AccountAddress;
 use marketplace::{BookingCalendarQuery, BookingDay, DayCapacity, DayKey, SetOffer};
-use marketplace_chain::{chain::Chain, discovery::RegistryEvidence};
+use marketplace_chain::{
+    chain::{Chain, FinalizedMarket},
+    discovery::RegistryEvidence,
+};
 use serde::Serialize;
 
 pub(super) struct Finalized {
@@ -29,27 +32,18 @@ pub(in crate::market) struct Programme {
 impl Finalized {
     pub async fn load() -> Result<Self> {
         let (_, chain) = crate::chain::configured().await?;
-        let (market, block, now, _) = chain.finalized_market().await?;
-        Self::at(market, block, now).await
+        Self::at(&chain.finalized_market().await?)
     }
-    pub async fn at(mut market: ContractClient<()>, block: BlockHash, now: u64) -> Result<Self> {
-        let instance = market
-            .client
-            .get_instance_info(market.address, block)
-            .await?
-            .response;
-        let bulk_calendar = instance.entrypoints().iter().any(|name| {
-            name.as_receive_name().get_chain_name() == "marketplace.viewBookingCalendar"
-        });
-        let today = DateTime::from_timestamp_millis(i64::try_from(now)?)
+    pub fn at(head: &FinalizedMarket) -> Result<Self> {
+        let today = DateTime::from_timestamp_millis(i64::try_from(head.time_ms)?)
             .ok_or_else(|| anyhow::anyhow!("invalid block time"))?
             .date_naive();
         Ok(Self {
-            market,
-            block,
-            now,
+            market: head.market.clone(),
+            block: head.block,
+            now: head.time_ms,
             today,
-            bulk_calendar,
+            bulk_calendar: head.bulk_calendar,
             legacy_reads: std::sync::Arc::new(tokio::sync::Semaphore::new(12)),
         })
     }
@@ -122,7 +116,7 @@ impl Finalized {
         use std::collections::BTreeMap;
         let mut published = BTreeMap::new();
         let mut queries = tokio::task::JoinSet::new();
-        for day in first.saturating_sub(2)..=last.saturating_add(2) {
+        for day in first..=last.saturating_add(1) {
             let mut market = self.market.clone();
             let block = self.block;
             let slots = self.legacy_reads.clone();
@@ -155,23 +149,8 @@ impl Finalized {
         }
         Ok((first..=last)
             .map(|day| {
-                let previous =
-                    (1..=2).find_map(|n| published.get(&day.checked_sub(n)?).map(|c| c.ends_at));
-                let next =
-                    (1..=2).find_map(|n| published.get(&day.checked_add(n)?).map(|c| c.starts_at));
-                let deadline =
-                    Timestamp::from_timestamp_millis((u64::from(day) + 1) * 86_400_000 - 1);
-                let capacity = published.get(&day).copied();
-                BookingDay {
-                    capacity,
-                    utc_deadline_valid: marketplace::deadline_in_calendar(
-                        day,
-                        deadline,
-                        capacity.as_ref(),
-                        previous,
-                        next,
-                    ),
-                }
+                let next = day.checked_add(1).and_then(|next| published.get(&next));
+                marketplace::utc_booking_day(day, published.get(&day).copied(), next)
             })
             .collect())
     }

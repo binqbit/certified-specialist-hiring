@@ -28,13 +28,8 @@ async fn poll(pool: &PgPool, deployment: &str) -> anyhow::Result<bool> {
     };
     let mut snapshot = Snapshot::finalized().await?;
     anyhow::ensure!(snapshot.key == deployment, "booking deployment mismatch");
-    let block = snapshot.block;
-    let info = snapshot.market.client.get_block_info(block).await?.response;
-    anyhow::ensure!(
-        info.finalized && info.block_hash == block,
-        "booking cursor block is not finalized"
-    );
-    let height = i64::try_from(info.block_height.height)?;
+    let block = snapshot.head.block;
+    let height = i64::try_from(snapshot.head.height)?;
     let buyer = terms::account(&client_id).map_err(|_| anyhow::anyhow!("invalid booking buyer"))?;
     let specialist = terms::account(&specialist_id)
         .map_err(|_| anyhow::anyhow!("invalid booking specialist"))?;
@@ -43,7 +38,7 @@ async fn poll(pool: &PgPool, deployment: &str) -> anyhow::Result<bool> {
         salt.try_into()
             .map_err(|_| anyhow::anyhow!("invalid stored salt"))?,
     );
-    let current = Chain::request_at(&mut snapshot.market, block, request_id).await?;
+    let current = Chain::request_at(&mut snapshot.head.market, block, request_id).await?;
     let request = match current {
         Some(request) => {
             anyhow::ensure!(

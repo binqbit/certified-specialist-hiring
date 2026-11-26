@@ -22,11 +22,12 @@ pub(super) async fn read(
     let s = &mut work.snapshot;
     let r = &work.record;
     let invoice = if r.pending_invoice.is_some() {
-        s.market
+        s.head
+            .market
             .view::<_, Option<marketplace::ChangeInvoice>, ViewError>(
                 "viewChange",
                 &work.id,
-                s.block,
+                s.head.block,
             )
             .await
             .map_err(unavailable)?
@@ -36,6 +37,7 @@ pub(super) async fn read(
         None
     };
     let claim = s
+        .head
         .market
         .view::<_, marketplace::ClaimBalance, ViewError>(
             "viewClaimBalance",
@@ -43,7 +45,7 @@ pub(super) async fn read(
                 id: work.id,
                 account: work.account,
             },
-            s.block,
+            s.head.block,
         )
         .await
         .map_err(unavailable)?;
@@ -57,10 +59,10 @@ pub(super) async fn read(
     } else {
         None
     };
-    let mut result = json!({"supported":true,"mode":"testnet","role":work.role,"block":s.block.to_string(),
+    let mut result = json!({"supported":true,"mode":"testnet","role":work.role,"block":s.head.block.to_string(),
         "genesisHash":hex::encode(TESTNET_GENESIS_BLOCK_HASH),"requestId":hex::encode(work.id),
-        "marketplace":{"index":s.market.address.index.to_string(),"subindex":s.market.address.subindex.to_string()},"marketplaceModule":s.module.to_string(),
-        "audit":{"index":s.config.auditor_registry.index.to_string(),"subindex":s.config.auditor_registry.subindex.to_string(),"module":s.config.auditor_registry_module.to_string()},
+        "marketplace":{"index":s.head.market.address.index.to_string(),"subindex":s.head.market.address.subindex.to_string()},"marketplaceModule":s.module.to_string(),
+        "audit":{"index":s.head.config.auditor_registry.index.to_string(),"subindex":s.head.config.auditor_registry.subindex.to_string(),"module":s.head.config.auditor_registry_module.to_string()},
         "buyer":work.request.buyer.to_string(),"specialist":work.request.terms.specialist.to_string(),"bookingStatus":format!("{:?}",work.request.status),
         "agreement":hex::encode(r.agreement),"phase":format!("{:?}",r.phase),"version":r.version,"minutes":r.minutes,
         "firstDay":r.first_day,"lastDay":r.last_day,"deadline":terms::timestamp(r.deadline),"price":amount(r.price),"completedMinutes":r.completed_minutes});
@@ -153,7 +155,7 @@ async fn case_view(work: &mut Work) -> ApiResult<Value> {
                             round,
                             auditor: work.account,
                         },
-                        work.snapshot.block,
+                        work.snapshot.head.block,
                     )
                     .await
                     .map_err(unavailable)?;

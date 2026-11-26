@@ -165,7 +165,7 @@ async fn create(
     }
     let parameter = &input.parameter;
     let target = target(&input.receive_name)?;
-    let (mut snapshot, prefix) = if target == Target::Booking {
+    let (snapshot, prefix) = if target == Target::Booking {
         let agreed = market::agreed(&w.pool, &proposal, &actor)
             .await
             .map_err(AccessError::Market)?;
@@ -191,11 +191,11 @@ async fn create(
     };
     let (address, module) = if target == Target::Audit {
         (
-            snapshot.config.auditor_registry,
-            snapshot.config.auditor_registry_module,
+            snapshot.head.config.auditor_registry,
+            snapshot.head.config.auditor_registry_module,
         )
     } else {
-        (snapshot.market.address, snapshot.module)
+        (snapshot.head.market.address, snapshot.module)
     };
     if !parameter.starts_with(&prefix)
         || input.target_index != address.index.to_string()
@@ -215,16 +215,7 @@ async fn create(
     } else {
         None
     };
-    let height = snapshot
-        .market
-        .client
-        .get_block_info(snapshot.block)
-        .await
-        .map_err(unavailable)?
-        .response
-        .block_height
-        .height;
-    let height = i64::try_from(height).map_err(unavailable)?;
+    let height = i64::try_from(snapshot.head.height).map_err(unavailable)?;
     reserve(
         &w.pool,
         &proposal,

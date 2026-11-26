@@ -114,7 +114,7 @@ async fn resolve(w: &Workspace, actor: &Actor, proposal: &str) -> ApiResult<Opti
     let absent = || if participant { Ok(None) } else { Err(hidden()) };
     let Some(salt) = salt else { return absent() };
     let mut s = Snapshot::finalized().await.map_err(unavailable)?;
-    if !s.supports_work().await.map_err(unavailable)? {
+    if !s.head.supports_work {
         return absent();
     }
     let id = terms::request_id(
@@ -122,7 +122,7 @@ async fn resolve(w: &Workspace, actor: &Actor, proposal: &str) -> ApiResult<Opti
         salt.try_into()
             .map_err(|_| unavailable("invalid booking salt"))?,
     );
-    let Some(request) = Chain::request_at(&mut s.market, s.block, id)
+    let Some(request) = Chain::request_at(&mut s.head.market, s.head.block, id)
         .await
         .map_err(unavailable)?
     else {
@@ -142,8 +142,9 @@ async fn resolve(w: &Workspace, actor: &Actor, proposal: &str) -> ApiResult<Opti
         return absent();
     }
     let Some(record) = s
+        .head
         .market
-        .view::<_, Option<WorkRecord>, ViewError>("viewWork", &id, s.block)
+        .view::<_, Option<WorkRecord>, ViewError>("viewWork", &id, s.head.block)
         .await
         .map_err(unavailable)?
     else {

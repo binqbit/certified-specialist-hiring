@@ -42,8 +42,10 @@ impl BookingReader for Chain {
     async fn deployment(
         &self,
     ) -> anyhow::Result<(marketplace::Config, concordium_std::ModuleReference)> {
-        let (_, _, _, config) = self.finalized_market().await?;
-        Ok((config, self.module_reference()))
+        Ok((
+            self.finalized_market().await?.config,
+            self.module_reference(),
+        ))
     }
 
     async fn profile(

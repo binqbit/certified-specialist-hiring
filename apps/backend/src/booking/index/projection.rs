@@ -9,12 +9,13 @@ pub(super) async fn work_projection(
     id: marketplace::Digest,
     request: &Request,
 ) -> anyhow::Result<(Value, Vec<String>)> {
-    if request.status != marketplace::RequestStatus::Confirmed || !snapshot.supports_work().await? {
+    if request.status != marketplace::RequestStatus::Confirmed || !snapshot.head.supports_work {
         return Ok((Value::Null, Vec::new()));
     }
     let Some(work) = snapshot
+        .head
         .market
-        .view::<_, Option<marketplace::WorkRecord>, ViewError>("viewWork", &id, snapshot.block)
+        .view::<_, Option<marketplace::WorkRecord>, ViewError>("viewWork", &id, snapshot.head.block)
         .await?
     else {
         return Ok((Value::Null, Vec::new()));

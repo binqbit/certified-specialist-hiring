@@ -1,4 +1,4 @@
-use super::Chain;
+use super::{Chain, FinalizedMarket};
 use crate::discovery::RegistryEvidence;
 use anyhow::{ensure, Context, Result};
 use concordium_rust_sdk::{
@@ -82,7 +82,12 @@ impl Chain {
     ) -> Result<crate::discovery::Portfolio> {
         use crate::discovery::{Listing, Portfolio};
         use marketplace::{QualificationClaim, QualificationProfile};
-        let (mut market, block, _, config) = self.finalized_market().await?;
+        let FinalizedMarket {
+            mut market,
+            block,
+            config,
+            ..
+        } = self.finalized_market().await?;
         let profile = market
             .view::<_, Option<QualificationProfile>, ViewError>(
                 "viewQualifications",

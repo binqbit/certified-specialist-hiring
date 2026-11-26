@@ -45,8 +45,9 @@ fn day_key(day: &str) -> ApiResult<u32> {
 }
 
 async fn offer_at(s: &mut Snapshot, specialist: AccountAddress) -> ApiResult<Option<SetOffer>> {
-    s.market
-        .view::<_, Option<SetOffer>, ViewError>("viewOffer", &specialist, s.block)
+    s.head
+        .market
+        .view::<_, Option<SetOffer>, ViewError>("viewOffer", &specialist, s.head.block)
         .await
         .map_err(unavailable)
 }
@@ -56,8 +57,13 @@ async fn day_at(
     specialist: AccountAddress,
     day: u32,
 ) -> ApiResult<Option<DayCapacity>> {
-    s.market
-        .view::<_, Option<DayCapacity>, ViewError>("viewDay", &DayKey { specialist, day }, s.block)
+    s.head
+        .market
+        .view::<_, Option<DayCapacity>, ViewError>(
+            "viewDay",
+            &DayKey { specialist, day },
+            s.head.block,
+        )
         .await
         .map_err(unavailable)
 }
@@ -87,8 +93,8 @@ async fn read(
     let offer = offer_at(&mut s, owner).await?;
     let capacity = day_at(&mut s, owner, day).await?;
     Ok(Json(
-        json!({"mode":"testnet","block":s.block.to_string(),"genesisHash":hex::encode(TESTNET_GENESIS_BLOCK_HASH),
-        "marketplace":{"index":s.market.address.index.to_string(),"subindex":s.market.address.subindex.to_string()},
+        json!({"mode":"testnet","block":s.head.block.to_string(),"genesisHash":hex::encode(TESTNET_GENESIS_BLOCK_HASH),
+        "marketplace":{"index":s.head.market.address.index.to_string(),"subindex":s.head.market.address.subindex.to_string()},
         "marketplaceModule":s.module.to_string(),"offer":offer.map(offer_view),"day":input.day,"capacity":capacity.map(day_view)}),
     ))
 }
@@ -140,14 +146,14 @@ async fn prepare_offer(
     let revision = match input.list_revision {
         Some(v) => unsigned(&v)?,
         None => audit
-            .view::<_, Option<u64>, ViewError>("viewListRevision", &key, s.block)
+            .view::<_, Option<u64>, ViewError>("viewListRevision", &key, s.head.block)
             .await
             .map_err(unavailable)?
             .ok_or_else(|| bad("No list exists for this publisher and list ID."))?,
     };
     let reference = ListRef { key, revision };
     let list = audit
-        .view::<_, Option<AuditorList>, ViewError>("viewList", &reference, s.block)
+        .view::<_, Option<AuditorList>, ViewError>("viewList", &reference, s.head.block)
         .await
         .map_err(unavailable)?
         .ok_or_else(|| bad("This list revision has not been published."))?;
@@ -225,7 +231,7 @@ async fn prepare_day(
     let day = day_key(&input.day)?;
     let mut s = Snapshot::finalized().await.map_err(unavailable)?;
     let current = day_at(&mut s, owner, day).await?;
-    let change = availability(&input, day, current, s.now)?;
+    let change = availability(&input, day, current, s.head.time_ms)?;
     Ok(prepared(
         &change,
         json!({"day":input.day,"startsAt":input.starts_at,"endsAt":input.ends_at,

@@ -53,8 +53,8 @@ async fn prepare_live(
     let buyer = terms::account(p["clientId"].as_str().unwrap_or_default())?;
     let specialist = terms::account(p["specialistId"].as_str().unwrap_or_default())?;
     let mut s = Snapshot::finalized().await.map_err(unavailable)?;
-    let work_policy = sel.work_policy(s.supports_work().await.map_err(unavailable)?, &s.config)?;
-    let offer = s.offer(p).await?;
+    let work_policy = sel.work_policy(s.head.supports_work, &s.head.config)?;
+    let offer = s.enabled_offer(specialist).await?;
     let selected = sel.panel(offer)?;
     if selected
         .members
@@ -64,20 +64,20 @@ async fn prepare_live(
     {
         return Err(bad("The two parties cannot review their own work."));
     }
-    let quote=s.audit().await.map_err(unavailable)?.view::<_,PanelQuote,ViewError>("quotePanel",&selected,s.block).await.map_err(|e|match e {
+    let quote=s.audit().await.map_err(unavailable)?.view::<_,PanelQuote,ViewError>("quotePanel",&selected,s.head.block).await.map_err(|e|match e {
         ViewError::QueryFailed(_)=>bad("The panel, majority threshold, active reviewers or fallback do not meet the trusted list rules."),
         _=>unavailable(e)})?;
     let pricing = terms::Pricing {
         offer,
         panel: selected,
         quote,
-        config: s.config,
-        now: s.now,
+        config: s.head.config,
+        now: s.head.time_ms,
     };
     let mut salt = [0u8; 32];
     OsRng.try_fill_bytes(&mut salt).map_err(unavailable)?;
     let mut input = terms::build(p, &sel, &pricing, salt)?;
-    if !market::matching::funding_feasible(s.market.clone(), s.block, s.now, &input.request.terms)
+    if !market::matching::funding_feasible(&s.head, &input.request.terms)
         .await
         .map_err(unavailable)?
     {

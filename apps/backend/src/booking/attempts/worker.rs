@@ -84,7 +84,7 @@ fn rejection(reason: &RejectReason) -> String {
 async fn observe(a: &Pending, deployment: &str) -> anyhow::Result<Observation> {
     let mut s = Snapshot::finalized().await?;
     ensure!(s.key == deployment, "unexpected booking deployment");
-    let client = &mut s.market.client;
+    let client = &mut s.head.market.client;
     let hash: TransactionHash = a.tx_hash.parse()?;
     let status = match client.get_block_item_status(&hash).await {
         Err(QueryError::NotFound) => return Ok(Observation::Pending),

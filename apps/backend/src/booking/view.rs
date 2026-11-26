@@ -77,15 +77,15 @@ async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResu
     .fetch_optional(&w.pool)
     .await
     .map_err(unavailable)?;
-    let mut result = json!({"mode":"testnet","block":s.block.to_string(),"genesisHash":hex::encode(TESTNET_GENESIS_BLOCK_HASH),"confirmSchema":schema::<ConfirmRequest>(),"digestSchema":schema::<[u8;32]>(),
-        "marketplace":{"index":s.market.address.index.to_string(),"subindex":s.market.address.subindex.to_string()},"marketplaceModule":s.module.to_string(),"request":null});
+    let mut result = json!({"mode":"testnet","block":s.head.block.to_string(),"genesisHash":hex::encode(TESTNET_GENESIS_BLOCK_HASH),"confirmSchema":schema::<ConfirmRequest>(),"digestSchema":schema::<[u8;32]>(),
+        "marketplace":{"index":s.head.market.address.index.to_string(),"subindex":s.head.market.address.subindex.to_string()},"marketplaceModule":s.module.to_string(),"request":null});
     if let Some(salt) = salt {
         let salt = salt
             .try_into()
             .map_err(|_| unavailable("invalid stored salt"))?;
         let request_id = terms::request_id(buyer, salt);
         result["requestId"] = json!(hex::encode(request_id));
-        if let Some(r) = Chain::request_at(&mut s.market, s.block, request_id)
+        if let Some(r) = Chain::request_at(&mut s.head.market, s.head.block, request_id)
             .await
             .map_err(unavailable)?
         {
@@ -98,16 +98,14 @@ async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResu
             result["request"] = request_summary(&r);
             if r.status == marketplace::RequestStatus::Pending && p["specialistId"] == actor.id {
                 let calendar = market::matching::calendar_at(
-                    s.market.clone(),
-                    s.block,
-                    s.now,
+                    &s.head,
                     specialist,
                     r.terms.first_day,
                     r.terms.last_day,
                 )
                 .await
                 .map_err(unavailable)?;
-                result["capacity"] = pending_capacity(&r.terms, s.now, &calendar);
+                result["capacity"] = pending_capacity(&r.terms, s.head.time_ms, &calendar);
             }
             result["review"]=sqlx::query_scalar::<_,Value>("SELECT review FROM public.booking_reviews WHERE proposal_id=$1 AND deployment=$2 AND terms_digest=$3")
                 .bind(id).bind(&s.key).bind(r.terms_digest.as_slice()).fetch_optional(&w.pool).await.map_err(unavailable)?.unwrap_or(Value::Null);
@@ -126,27 +124,28 @@ async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResu
             "Configure the Web3 ID verifier before funding a new request.",
         ));
     }
-    if s.supports_work().await.map_err(unavailable)? {
+    if s.head.supports_work {
         result["workFunding"] =
-            json!({"deliveryKey":terms::delivery_key(&s.config)?.map(|k|hex::encode(k.0))});
+            json!({"deliveryKey":terms::delivery_key(&s.head.config)?.map(|k|hex::encode(k.0))});
     }
     let qualification = terms::qualification(p)?;
     let policy = s
+        .head
         .market
         .view::<_, Option<QualificationPolicy>, ViewError>(
             "viewQualification",
             &qualification,
-            s.block,
+            s.head.block,
         )
         .await
         .map_err(unavailable)?
         .ok_or_else(|| bad("The selected Web3 ID policy is absent from this marketplace."))?;
-    let offer = s.offer(p).await?;
+    let offer = s.enabled_offer(specialist).await?;
     let list = s
         .audit()
         .await
         .map_err(unavailable)?
-        .view::<_, Option<AuditorList>, ViewError>("viewList", &offer.trusted_list, s.block)
+        .view::<_, Option<AuditorList>, ViewError>("viewList", &offer.trusted_list, s.head.block)
         .await
         .map_err(unavailable)?
         .ok_or_else(|| bad("The specialist’s trusted auditor list is unavailable."))?;

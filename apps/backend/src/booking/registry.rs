@@ -24,13 +24,18 @@ async fn account(State(w): State<Workspace>, headers: HeaderMap) -> ApiResult<Js
     let mut snapshot = Snapshot::finalized().await.map_err(unavailable)?;
     let mut audit = snapshot.audit().await.map_err(unavailable)?;
     let (auditor, profile) = tokio::try_join!(
-        audit.view::<_, Option<AuditorTerms>, ViewError>("viewAuditor", &owner, snapshot.block),
+        audit.view::<_, Option<AuditorTerms>, ViewError>(
+            "viewAuditor",
+            &owner,
+            snapshot.head.block
+        ),
         snapshot
+            .head
             .market
             .view::<_, Option<QualificationProfile>, ViewError>(
                 "viewQualifications",
                 &owner,
-                snapshot.block
+                snapshot.head.block
             )
     )
     .map_err(unavailable)?;
@@ -60,10 +65,10 @@ async fn account(State(w): State<Workspace>, headers: HeaderMap) -> ApiResult<Js
     });
     Ok(Json(json!({
         "genesisHash":hex::encode(TESTNET_GENESIS_BLOCK_HASH),
-        "marketplace":{"index":snapshot.market.address.index.to_string(),"subindex":snapshot.market.address.subindex.to_string()},
+        "marketplace":{"index":snapshot.head.market.address.index.to_string(),"subindex":snapshot.head.market.address.subindex.to_string()},
         "marketplaceModule":snapshot.module.to_string(),
-        "audit":{"index":audit.address.index.to_string(),"subindex":audit.address.subindex.to_string(),"module":snapshot.config.auditor_registry_module.to_string()},
-        "block":snapshot.block.to_string(),"auditor":auditor,"profile":profile
+        "audit":{"index":audit.address.index.to_string(),"subindex":audit.address.subindex.to_string(),"module":snapshot.head.config.auditor_registry_module.to_string()},
+        "block":snapshot.head.block.to_string(),"auditor":auditor,"profile":profile
     })))
 }
 
@@ -94,14 +99,18 @@ async fn inspect_list(
     let s = Snapshot::finalized().await.map_err(unavailable)?;
     let mut audit = s.audit().await.map_err(unavailable)?;
     let revision = audit
-        .view::<_, Option<u64>, ViewError>("viewListRevision", &key, s.block)
+        .view::<_, Option<u64>, ViewError>("viewListRevision", &key, s.head.block)
         .await
         .map_err(unavailable)?;
     let Some(revision) = revision else {
         return Ok(Json(Value::Null));
     };
     let list = audit
-        .view::<_, Option<AuditorList>, ViewError>("viewList", &ListRef { key, revision }, s.block)
+        .view::<_, Option<AuditorList>, ViewError>(
+            "viewList",
+            &ListRef { key, revision },
+            s.head.block,
+        )
         .await
         .map_err(unavailable)?
         .ok_or_else(|| unavailable("missing audit list revision"))?;
