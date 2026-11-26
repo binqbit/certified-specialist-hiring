@@ -35,21 +35,20 @@ async fn analyze(
     job: &Job,
     client: &provider::Client,
 ) -> Result<Outcome> {
-    let mut connection = pool.acquire().await?;
-    if snapshot(&mut connection, &job.brief_id, &job.owner_id).await? != job.snapshot {
-        return Ok(Outcome::status("stale"));
-    }
-    drop(connection);
-    let Some((brief, items)) = checked_offers(pool, owner, &job.brief_id, &job.snapshot).await?
-    else {
+    let Some(scan) = checked_offers(pool, owner, &job.brief_id, &job.snapshot, None).await? else {
         return Ok(Outcome::status("stale"));
     };
-    let gate_hash = Some(gate_hash(&items));
+    let gate_hash = Some(gate_hash(&scan.items));
     let checked_at = Utc::now();
-    let result = if items.is_empty() {
+    let result = if scan.items.is_empty() {
         json!([])
     } else {
-        let report = report::Report::new(&brief, items);
+        let mut db = pool.acquire().await?;
+        if snapshot(&mut db, &job.brief_id, &job.owner_id).await? != job.snapshot {
+            return Ok(Outcome::status("stale"));
+        }
+        drop(db);
+        let report = report::Report::new(&scan.brief, scan.items);
         let answer = match client
             .decide(
                 report::INSTRUCTIONS,
@@ -75,7 +74,7 @@ async fn analyze(
     Ok(Outcome {
         status: "completed",
         checked_at: Some(checked_at),
-        result: Some(result),
+        result: Some(json!({"items":result,"examinedCount":scan.examined})),
         gate_hash,
     })
 }

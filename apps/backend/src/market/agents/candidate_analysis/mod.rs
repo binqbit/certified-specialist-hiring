@@ -1,16 +1,17 @@
 //! Private, opt-in analysis of the most relevant offers across the published catalogue.
 mod report;
+mod shortlist;
 mod worker;
 
 use crate::market::agents::provider;
 use crate::market::agents::worker::available_model;
-use crate::market::matching::{assessed_page, BriefTerms, Candidate, Eligibility};
+use crate::market::matching::{BriefTerms, Candidate, Eligibility, PAGE_SIZE};
 use crate::market::mutation::Mutation;
 use crate::market::*;
 use axum::extract::{Path, State};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::PgConnection;
+use shortlist::{checked_offers, snapshot};
 pub(super) use worker::next;
 
 #[derive(Deserialize, Serialize)]
@@ -20,38 +21,7 @@ pub(super) struct Request {
     expected_model: String,
 }
 
-async fn snapshot(db: &mut PgConnection, brief: &str, owner: &str) -> Result<Value> {
-    sqlx::query_scalar(include_str!("snapshot.sql"))
-        .bind(brief)
-        .bind(owner)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(missing)
-}
-
 type CheckedOffers = Vec<(Candidate, Eligibility)>;
-
-async fn checked_offers(
-    pool: &PgPool,
-    owner: &Actor,
-    brief_id: &str,
-    snapshot: &Value,
-) -> Result<Option<(BriefTerms, CheckedOffers)>> {
-    let selected: Vec<(String, i32)> = serde_json::from_value(snapshot["offers"].clone())
-        .map_err(|_| invalid("Invalid saved shortlist."))?;
-    let ids: Vec<_> = selected.iter().map(|(id, _)| id.clone()).collect();
-    let (brief, _, items) = assessed_page(pool, owner, brief_id, None, Some(&ids)).await?;
-    if snapshot["briefRevision"] != brief.revision
-        || snapshot["remaining"] != brief.remaining
-        || !items
-            .iter()
-            .map(|(o, _)| (&o.id, o.revision))
-            .eq(selected.iter().map(|(id, rev)| (id, *rev)))
-    {
-        return Ok(None);
-    }
-    Ok(Some((brief, items)))
-}
 
 fn gate_hash(items: &CheckedOffers) -> Vec<u8> {
     let material: Vec<_> = items
@@ -178,7 +148,7 @@ pub(super) async fn get(
     .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
-    let mut result = json!({"candidateCount":current["candidateCount"],"emptyReason":current["emptyReason"],"assessedCount":current["offers"].as_array().map(Vec::len),"briefRevision":current["briefRevision"],"status":"idle","jobId":null,"availableModel":available});
+    let mut result = json!({"candidateCount":current["candidateCount"],"emptyReason":current["emptyReason"],"assessedCount":current["candidateCount"].as_u64().map(|n| n.min(PAGE_SIZE as u64)),"briefRevision":current["briefRevision"],"status":"idle","jobId":null,"availableModel":available});
     if let Some(saved) = saved {
         result["jobId"] = json!(saved.id);
         result["model"] = json!(saved.model);
@@ -193,9 +163,15 @@ pub(super) async fn get(
             && !owner.id.starts_with("local:")
             && current["candidateCount"].as_u64().is_some_and(|n| n > 0)
         {
-            let checks = checked_offers(&m.pool, &owner, &id, &current).await?;
-            stale = checks
-                .is_none_or(|(_, items)| saved.gate_hash.as_ref() != Some(&gate_hash(&items)));
+            let prefix = saved
+                .result
+                .as_ref()
+                .and_then(|report| report["examinedCount"].as_u64());
+            let checks = checked_offers(&m.pool, &owner, &id, &current, prefix).await?;
+            stale = match checks {
+                Some(scan) => scan.changed_since(prefix, saved.gate_hash.as_deref())?,
+                None => true,
+            };
             if !stale {
                 let mut db = m.pool.acquire().await?;
                 stale = snapshot(&mut db, &id, &owner.id).await? != current;
@@ -210,8 +186,9 @@ pub(super) async fn get(
         } else {
             result["status"] = json!(saved.status);
             result["checkedAt"] = json!(saved.checked_at);
-            if let Some(items) = saved.result {
-                result["items"] = items;
+            if let Some(report) = saved.result {
+                result["items"] = report["items"].clone();
+                result["examinedCount"] = report["examinedCount"].clone();
             }
         }
     }

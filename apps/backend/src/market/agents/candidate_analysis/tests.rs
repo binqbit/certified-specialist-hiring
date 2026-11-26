@@ -307,6 +307,53 @@ async fn private_match_analysis_uses_checked_offers_in_postgres() {
     assert_eq!(source["provenance"], "specialistSource");
     assert_eq!(fit["experienceEvidence"][0], *source);
     assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+    // The local catalogue cannot certify a wallet's capacity. It can distinguish
+    // these blocked offers from the later candidate whose live checks are unknown.
+    // Force equal text relevance so the latter sorts after a whole 64-ID window.
+    let field = format!("Controls {tag}");
+    let late = format!("{tag}-z-qualified");
+    sqlx::query("UPDATE public.market_briefs SET revision=5,title='Quasar',description='Obsidian',criteria='Amethyst',deadline=$2 WHERE id=$1")
+        .bind(&brief).bind(due).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO public.market_brief_requirements VALUES($1,5,$2)")
+        .bind(&brief)
+        .bind(json!({"specialty":field,"estimatedMinutes":60}))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO public.market_offers(id,owner_id,owner_name,title,specialty,description,hourly_rate_micro_ccd,qualifications,published)
+        SELECT $1||n,'local:specialist','Specialist','Calibration',$2,'Mechanical setup',1000000,'[]'::jsonb,true
+        FROM generate_series(1,64) n UNION ALL
+        SELECT $3,'local:specialist','Specialist','Calibration',$2,'Mechanical setup',1000000,$4::jsonb,true")
+        .bind(format!("{tag}-blocked")).bind(&field).bind(&late).bind(&qualification).execute(&pool).await.unwrap();
+    let request = json!({"expectedBriefRevision":5,"expectedModel":"gpt-6-luna"});
+    assert_eq!(
+        api(&path, &me, Some((&format!("{first}f"), &request)))
+            .await
+            .0,
+        HttpStatus::OK
+    );
+    assert!(worker::next(&pool, Mode::Local, Some(&model))
+        .await
+        .unwrap());
+    let report = api(&path, &me, None).await.1;
+    assert_eq!(report["candidateCount"], 65);
+    assert_eq!(report["examinedCount"], 65);
+    assert_eq!(report["items"].as_array().unwrap().len(), 8);
+    assert_eq!(report["items"][0]["offerId"], late);
+    assert_eq!(report["items"][0]["status"], "unknown");
+    assert!(report["items"].as_array().unwrap()[1..]
+        .iter()
+        .all(|row| row["status"] == "infeasible"));
+    assert_eq!(calls.load(Ordering::SeqCst), 4);
+    // The 65th catalogue revision participates in invalidation even when the
+    // brief, result count and first 64 IDs have not changed.
+    sqlx::query("UPDATE public.market_offers SET revision=revision+1 WHERE id=$1")
+        .bind(&late)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(api(&path, &me, None).await.1["status"], "stale");
 }
 
 #[test]

@@ -37,7 +37,7 @@ WITH brief AS (
     ) q ON true
     WHERE o.published AND o.owner_id<>$2 AND (o.owner_id LIKE 'local:%')=($2 LIKE 'local:%')
 ), ranked AS (
-    SELECT o.id, o.revision, count(*) OVER () AS total, o.preferred,
+    SELECT o.id, o.revision, o.preferred,
       (o.has_programme AND coalesce(rate_fit.affordable,true)) AS potentially_bookable,
       coalesce(ts_rank_cd(o.match_search || o.experience_search,d.search),0) AS relevance,
       coalesce(rate_fit.affordable,true) AS potentially_affordable
@@ -58,19 +58,27 @@ WITH brief AS (
           AND d.first_day <= last_day AND d.last_day > previous_day
     ) rate_fit ON true
     WHERE o.specialty_matches AND o.policy_matches
+), pool AS (
+    -- Pin all matching revisions, including later pages. Only compact metadata
+    -- and one slice of ranked identifiers leave PostgreSQL.
+    SELECT count(*) AS total,
+           encode(sha256(convert_to(coalesce(string_agg(jsonb_build_array(id, revision)::text,
+               E'\n' ORDER BY id), ''), 'UTF8')), 'hex') AS digest
+    FROM catalogue WHERE specialty_matches AND policy_matches
 ), shortlist AS (
     -- A relevant potentially bookable offer beats a relevant blocked one. If
     -- no bookable source addresses the work, keep relevant external credentials
     -- discoverable and return their explicit booking blockers.
     SELECT * FROM ranked
-    ORDER BY potentially_affordable DESC,(potentially_bookable AND relevance>0) DESC,relevance DESC,preferred DESC,id LIMIT 8
+    ORDER BY potentially_affordable DESC,(potentially_bookable AND relevance>0) DESC,relevance DESC,preferred DESC,id LIMIT $3 OFFSET $4
 )
 SELECT jsonb_build_object('briefRevision',d.revision,'remaining',d.remaining,
-    'candidateCount',coalesce((SELECT max(total) FROM shortlist),0),
-    'emptyReason',CASE WHEN EXISTS (SELECT FROM shortlist) THEN NULL
+    'pricingDate',(now() AT TIME ZONE 'UTC')::date,
+    'candidateCount',p.total,'catalogueDigest',p.digest,
+    'emptyReason',CASE WHEN p.total > 0 THEN NULL
             WHEN NOT EXISTS (SELECT FROM catalogue) THEN 'noPublishedOffers'
             WHEN NOT EXISTS (SELECT FROM catalogue WHERE specialty_matches) THEN 'noSpecialtyMatch'
-            ELSE 'noAcceptedQualification' END,
-    'offers',coalesce((SELECT jsonb_agg(jsonb_build_array(id,revision)
-        ORDER BY potentially_affordable DESC,(potentially_bookable AND relevance>0) DESC,relevance DESC,preferred DESC,id) FROM shortlist),'[]'))
-FROM demand d
+            ELSE 'noAcceptedQualification' END),
+    coalesce((SELECT jsonb_agg(jsonb_build_array(id,revision,relevance>0)
+        ORDER BY potentially_affordable DESC,(potentially_bookable AND relevance>0) DESC,relevance DESC,preferred DESC,id) FROM shortlist),'[]')
+FROM demand d CROSS JOIN pool p

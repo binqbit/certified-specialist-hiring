@@ -6,7 +6,9 @@ mod live;
 pub(super) mod policy;
 mod proposals;
 
-pub(super) use candidates::{assessed_page, matches, BriefTerms, Candidate};
+pub(super) use candidates::{
+    candidate_page, matches, BriefTerms, Candidate, CandidateChecks, PAGE_SIZE,
+};
 pub(crate) use funding::{calendar_at, funding_feasible};
 pub(super) use proposals::{
     check_client_terms, check_invitation, client_terms_allowed, eligibility_with_revision,

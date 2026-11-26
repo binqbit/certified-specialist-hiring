@@ -3,7 +3,7 @@ use super::{
     assess, finalized,
     fit::Demand,
     policy::{DeadlineRate, Requirements},
-    Eligibility, READ_BUDGET,
+    Eligibility, Finalized, READ_BUDGET,
 };
 use crate::market::{
     actor, error, evidence::Evidence, missing, offers::Qualification, Actor, Market, Reply, Result,
@@ -17,7 +17,10 @@ use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{types::Json as DbJson, PgPool};
+use std::sync::Arc;
 use tokio::time::Instant;
+
+pub(in crate::market) const PAGE_SIZE: usize = 8;
 
 #[derive(sqlx::FromRow)]
 pub(in crate::market) struct Candidate {
@@ -61,7 +64,15 @@ pub(in crate::market) async fn matches(
 /// Scope all private filters to the authenticated brief owner. Keep the database
 /// snapshot short while gathering the independent finalized chain evidence.
 async fn candidates(pool: &PgPool, owner: &Actor, id: &str, after: Option<&str>) -> Result<Value> {
-    let (brief, next, candidates) = assessed_page(pool, owner, id, after, None).await?;
+    let (brief, next, rows) = candidate_page(pool, owner, id, after, None).await?;
+    let candidates = if rows.is_empty() {
+        Vec::new()
+    } else {
+        CandidateChecks::start(owner)
+            .await
+            .assess(&brief, rows)
+            .await?
+    };
     let items: Vec<_> = candidates
         .into_iter()
         .map(|(row, result)| {
@@ -76,13 +87,13 @@ async fn candidates(pool: &PgPool, owner: &Actor, id: &str, after: Option<&str>)
 }
 
 // Used by the ordinary search and the explicitly requested private analysis.
-pub(in crate::market) async fn assessed_page(
+pub(in crate::market) async fn candidate_page(
     pool: &PgPool,
     owner: &Actor,
     id: &str,
     after: Option<&str>,
     selected: Option<&[String]>,
-) -> Result<(BriefTerms, Option<String>, Vec<(Candidate, Eligibility)>)> {
+) -> Result<(BriefTerms, Option<String>, Vec<Candidate>)> {
     let mut tx = pool.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -99,66 +110,91 @@ pub(in crate::market) async fn assessed_page(
         FROM public.market_offers o LEFT JOIN public.market_offer_terms t ON (t.offer_id,t.revision)=(o.id,o.revision)
         WHERE o.published AND o.owner_id<>$1 AND (o.owner_id LIKE 'local:%')=$2 AND ($3::text IS NULL OR o.id>$3)
           AND ($4::text[] IS NULL OR o.id=ANY($4))
-        ORDER BY o.id LIMIT 9").bind(&owner.id).bind(local).bind(after).bind(selected).fetch_all(&mut *tx).await?;
+        ORDER BY o.id LIMIT $5").bind(&owner.id).bind(local).bind(after).bind(selected).bind(PAGE_SIZE as i64 + 1).fetch_all(&mut *tx).await?;
     tx.commit().await?;
     if let Some(ids) = selected {
         rows.sort_by_key(|row| ids.iter().position(|id| id == &row.id));
     }
-    let more = rows.len() > 8;
-    rows.truncate(8);
+    let more = rows.len() > PAGE_SIZE;
+    rows.truncate(PAGE_SIZE);
     let next = more.then(|| rows.last().expect("full page").id.clone());
-    if rows.is_empty() {
-        return Ok((brief, next, Vec::new()));
+    Ok((brief, next, rows))
+}
+
+pub(in crate::market) struct CandidateChecks {
+    chain: Option<Arc<Finalized>>,
+    until: Instant,
+}
+
+impl CandidateChecks {
+    pub(in crate::market) async fn start(owner: &Actor) -> Self {
+        let until = Instant::now() + READ_BUDGET;
+        let chain = finalized(owner.id.starts_with("local:"), until)
+            .await
+            .map(Arc::new);
+        Self { chain, until }
     }
-    let until = Instant::now() + READ_BUDGET;
-    let chain = finalized(local, until).await.map(std::sync::Arc::new);
-    let mut reads = tokio::task::JoinSet::new();
-    for (index, row) in rows.into_iter().enumerate() {
-        let r = brief.requirements.0.clone();
-        let (due, remaining) = (brief.deadline, brief.remaining);
-        let chain = chain.clone();
-        reads.spawn(async move {
-            let demand = Demand {
-                due,
-                latest: r.latest_deadline.unwrap_or(due),
-                minutes: r.estimated_minutes,
-                budget: Some(remaining),
-                quoted_price: None,
-                hourly_rate: Some(row.hourly_rate_micro_ccd),
-                rates: &row.deadline_rates,
-            };
-            let mut result = assess(
-                &row.specialist_id,
-                &row.qualifications,
-                &demand,
-                &r,
-                chain.as_deref(),
-                true,
-                until,
-            )
-            .await;
-            if r.specialty
-                .as_ref()
-                .is_some_and(|s| !s.eq_ignore_ascii_case(&row.specialty))
-            {
-                result.result.blockers.push("specialtyMismatch");
-                result.status = "infeasible";
-                result.result.option = None;
-                result.result.alternative = None;
-            }
-            (index, (row, result))
-        });
+
+    pub(in crate::market) fn expired(&self) -> bool {
+        Instant::now() >= self.until
     }
-    let mut ordered = Vec::new();
-    while let Some(read) = reads.join_next().await {
-        ordered.push(read.map_err(|_| {
-            error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "The offer checks could not be completed.",
-            )
-        })?);
+
+    /// Every batch in one search observes the same finalized block and shares
+    /// the same RPC deadline, including slower legacy calendar reads.
+    pub(in crate::market) async fn assess(
+        &self,
+        brief: &BriefTerms,
+        rows: Vec<Candidate>,
+    ) -> Result<Vec<(Candidate, Eligibility)>> {
+        let until = self.until;
+        let mut reads = tokio::task::JoinSet::new();
+        for (index, row) in rows.into_iter().enumerate() {
+            let r = brief.requirements.0.clone();
+            let (due, remaining) = (brief.deadline, brief.remaining);
+            let chain = self.chain.clone();
+            reads.spawn(async move {
+                let demand = Demand {
+                    due,
+                    latest: r.latest_deadline.unwrap_or(due),
+                    minutes: r.estimated_minutes,
+                    budget: Some(remaining),
+                    quoted_price: None,
+                    hourly_rate: Some(row.hourly_rate_micro_ccd),
+                    rates: &row.deadline_rates,
+                };
+                let mut result = assess(
+                    &row.specialist_id,
+                    &row.qualifications,
+                    &demand,
+                    &r,
+                    chain.as_deref(),
+                    true,
+                    until,
+                )
+                .await;
+                if r.specialty
+                    .as_ref()
+                    .is_some_and(|s| !s.eq_ignore_ascii_case(&row.specialty))
+                {
+                    result.result.blockers.push("specialtyMismatch");
+                    result.status = "infeasible";
+                    result.result.option = None;
+                    result.result.alternative = None;
+                }
+                (index, (row, result))
+            });
+        }
+        let mut ordered = Vec::new();
+        while let Some(read) = reads.join_next().await {
+            ordered.push(read.map_err(|_| {
+                error(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "The offer checks could not be completed.",
+                )
+            })?);
+        }
+        ordered.sort_by_key(|(index, _)| *index);
+        let items = ordered.into_iter().map(|(_, row)| row).collect();
+        Ok(items)
     }
-    ordered.sort_by_key(|(index, _)| *index);
-    let items = ordered.into_iter().map(|(_, row)| row).collect();
-    Ok((brief, next, items))
 }

@@ -197,6 +197,7 @@ test('the client can search the catalogue beyond the visible page and inspect in
         briefRevision: 3,
         candidateCount,
         assessedCount: Math.min(8, candidateCount),
+        examinedCount: status === 'completed' ? 10 : undefined,
         status,
         items: status === 'completed' ? [item] : undefined,
       },
@@ -220,6 +221,7 @@ test('the client can search the catalogue beyond the visible page and inspect in
   await expect(panel.getByText('Checks incomplete')).toBeVisible({
     timeout: 8000,
   });
+  await expect(panel.getByText(/Checked 10 of 13 matching offers/)).toContainText('Additional offers may fit');
   await expect(panel.getByRole('link', { name: title })).toHaveAttribute(
     'href',
     '/offers/csv-review?brief=private-csv',

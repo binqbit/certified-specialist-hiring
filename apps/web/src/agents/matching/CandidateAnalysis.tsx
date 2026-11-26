@@ -22,6 +22,7 @@ interface Analysis {
   briefRevision: number;
   candidateCount: number;
   assessedCount: number;
+  examinedCount?: number;
   emptyReason?:
     | 'noPublishedOffers'
     | 'noSpecialtyMatch'
@@ -123,6 +124,14 @@ export function CandidateAnalysis({
                     {new Date(report.checkedAt).toLocaleString()}
                   </time>
                   {report.model && ' · ' + report.model}
+                </p>
+              )}
+              {report.examinedCount !== undefined && report.candidateCount > 0 && (
+                <p className="muted">
+                  Checked {report.examinedCount} of {report.candidateCount} matching{' '}
+                  {report.candidateCount === 1 ? 'offer' : 'offers'}.
+                  {report.examinedCount < report.candidateCount &&
+                    ' Additional offers may fit this brief.'}
                 </p>
               )}
               <ol className="research-results">
