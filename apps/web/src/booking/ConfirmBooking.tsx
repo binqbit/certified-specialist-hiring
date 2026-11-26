@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import type { Overtime } from 'qualified-booking-wallet/src/booking.ts';
+import {
+  formatCCD,
+  type Overtime,
+} from 'qualified-booking-wallet/src/booking.ts';
 import type { Booking } from './model';
 import { CalendarDays } from 'lucide-react';
 import { ChoiceField } from '../shared/ChoiceField';
@@ -29,6 +32,7 @@ export function ConfirmBooking({
     minutes: Number(e.minutes),
   }));
   const total = overtime.reduce((sum, e) => sum + e.minutes, 0);
+  const minutesLeft = (capacity?.shortfall ?? 0) - total;
   const valid =
     capacity?.deadlineValid &&
     total === capacity.shortfall &&
@@ -79,11 +83,20 @@ export function ConfirmBooking({
                   label: 'Choose a published day',
                   icon: CalendarDays,
                 },
-                ...(capacity?.eligibleDays ?? []).map((day) => ({
-                  value: dayLabel(day),
-                  label: dayLabel(day),
-                  icon: CalendarDays,
-                })),
+                ...(capacity?.eligibleDays ?? [])
+                  .filter(
+                    (day) =>
+                      !entries.some(
+                        (other) =>
+                          other.key !== entry.key &&
+                          other.date === dayLabel(day),
+                      ),
+                  )
+                  .map((day) => ({
+                    value: dayLabel(day),
+                    label: dayLabel(day),
+                    icon: CalendarDays,
+                  })),
               ]}
               onChange={(value) => change(entry.key, 'date', value)}
             />
@@ -131,13 +144,24 @@ export function ConfirmBooking({
         <p role="status">
           {valid
             ? total + ' extra minutes for this request.'
-            : 'Choose distinct dates and enter whole minutes that total the current shortfall.'}
+            : minutesLeft < 0
+              ? `Remove ${-minutesLeft} extra minutes to match the shortfall.`
+              : minutesLeft > 0
+                ? `${minutesLeft} extra minutes still to allocate.`
+                : 'Choose a published date and enter whole minutes for each entry.'}
         </p>
       )}
-      {!hasProof && (
+      {hasProof ? (
+        <p role="status">
+          Proof ready. Signing confirms {booking.review!.minutes} minutes of
+          work and attaches your {formatCCD(booking.review!.specialistDeposit)}{' '}
+          dispute deposit. Wallet shows the network fee separately.
+        </p>
+      ) : (
         <p>
-          Wallet will ask you to disclose the qualification code and its account
-          binding to the verifier.
+          First, disclose your qualification code and account binding to the
+          verifier. After verification, you can confirm the booking and deposit
+          in Wallet.
         </p>
       )}
       <button className="button primary" disabled={busy || !valid}>

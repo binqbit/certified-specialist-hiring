@@ -39,9 +39,6 @@ function ReviewTerms({ r }: { r: Review }) {
             Review within {r.delivery.reviewHours} hours after access is
             recorded. Agreed correction limit: {r.delivery.maxCorrections}.
           </p>
-          <p className="break">
-            Delivery signing key · {r.delivery.deliveryKey}
-          </p>
         </section>
       )}
       <dl className="funding-amounts">
@@ -53,6 +50,11 @@ function ReviewTerms({ r }: { r: Review }) {
       <p>
         Network fees are shown separately in Wallet. Confirmation reserves{' '}
         {r.minutes} minutes and the specialist deposit.
+      </p>
+      <p>
+        Booking confirmation deadline · {new Date(r.expiresAt).toUTCString()}
+        <br />
+        Delivery deadline · {new Date(r.deadline).toUTCString()}
       </p>
       <details>
         <summary>Panel, fees and dispute policy</summary>
@@ -80,9 +82,11 @@ function ReviewTerms({ r }: { r: Review }) {
         <p>Request · {r.requestId}</p>
         <p>Policy ID · {r.policyId}</p>
         <p>Agreement · {r.agreementHash}</p>
-        <p>
-          Expires {r.expiresAt}. Delivery by {r.deadline}.
-        </p>
+        {r.delivery && (
+          <p className="break">
+            Delivery signing key · {r.delivery.deliveryKey}
+          </p>
+        )}
       </details>
     </div>
   );
@@ -99,7 +103,9 @@ function FundingForm({
 }) {
   const [error, setError] = useState('');
   const [fallback, setFallback] = useState('');
+  const [members, setMembers] = useState<string[]>([]);
   const list = s.list!;
+  const minimumVotes = Math.floor(members.length / 2) + 1;
   if (s.workFunding && !s.workFunding.deliveryKey)
     return (
       <p>
@@ -118,6 +124,13 @@ function FundingForm({
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setError('');
+    if (!members.length) {
+      setError('Select at least one panel member before reviewing funding.');
+      e.currentTarget
+        .querySelector<HTMLInputElement>('[name="member"]:enabled')
+        ?.focus();
+      return;
+    }
     const amount = (name: string) => {
       const raw = String(f.get(name)).trim();
       if (!/^\d+(\.\d{1,6})?$/.test(raw))
@@ -186,24 +199,59 @@ function FundingForm({
               required
             />
           </Field>
-          <small>Delivery signing key · {s.workFunding.deliveryKey}</small>
+          <details>
+            <summary>Delivery signing key</summary>
+            <p className="break">{s.workFunding.deliveryKey}</p>
+          </details>
         </fieldset>
       )}
       <fieldset>
         <legend>
           Auditors from {list.name} · revision {list.revision}
         </legend>
+        <p>
+          Select the panel members. Keep one separate auditor for fallback
+          review.
+        </p>
         {list.members.map((a) => (
           <label key={a}>
-            <input type="checkbox" name="member" value={a} /> {a}
+            <input
+              type="checkbox"
+              name="member"
+              value={a}
+              checked={members.includes(a)}
+              disabled={
+                a === fallback ||
+                (!members.includes(a) &&
+                  members.length >= Math.min(32, list.members.length - 1))
+              }
+              onChange={(event) =>
+                setMembers(
+                  event.target.checked
+                    ? [...members, a]
+                    : members.filter((member) => member !== a),
+                )
+              }
+            />{' '}
+            {a}
           </label>
         ))}
       </fieldset>
       <Field
         label="Votes required"
-        help="Choose a strict majority of the selected members."
+        help={
+          members.length
+            ? `${members.length} selected. A decision requires ${minimumVotes === members.length ? minimumVotes : minimumVotes + ' to ' + members.length} votes.`
+            : 'Select the panel members to see the voting threshold.'
+        }
       >
-        <input required type="number" name="threshold" min="1" max="32" />
+        <input
+          required
+          type="number"
+          name="threshold"
+          min={minimumVotes}
+          max={members.length || 1}
+        />
       </Field>
       <ChoiceField
         name="fallback"
@@ -213,11 +261,13 @@ function FundingForm({
         onChange={setFallback}
         options={[
           { value: '', label: 'Choose a separate reviewer', icon: UsersRound },
-          ...list.members.map((account) => ({
-            value: account,
-            label: account,
-            icon: UserRound,
-          })),
+          ...list.members
+            .filter((account) => !members.includes(account))
+            .map((account) => ({
+              value: account,
+              label: account,
+              icon: UserRound,
+            })),
         ]}
       />
       <Field

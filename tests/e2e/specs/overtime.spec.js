@@ -309,7 +309,11 @@ test('specialist reviews dated overtime before disclosure, then the wallet recei
   await page.getByLabel('Extra minutes 1').fill('10');
   await expect(submit).toBeDisabled();
   await page.getByRole('button', { name: 'Add overtime date' }).click();
-  await choose(2, bookedDay + 1);
+  const secondDay = page.getByRole('combobox', { name: 'Overtime date 2' });
+  await secondDay.click();
+  await expect(page.getByRole('option', {name: date(bookedDay + 1), exact: true})).toHaveCount(0);
+  await secondDay.press('Escape');
+  await expect(page.getByText('15 extra minutes still to allocate.')).toBeVisible();
   await page.getByLabel('Extra minutes 2').fill('15');
   await expect(submit).toBeDisabled();
   await choose(2, bookedDay);
@@ -320,6 +324,7 @@ test('specialist reviews dated overtime before disclosure, then the wallet recei
     name: 'Confirm booking and deposit in Wallet',
   });
   await expect(confirm).toBeEnabled();
+  await expect(page.getByText(/Proof ready.*attaches your .* dispute deposit/)).toBeVisible();
   expect(await page.evaluate(() => window.walletUpdates)).toEqual([]);
   await expect(page.getByLabel('Extra minutes 1')).toHaveValue('10');
   await confirm.click();
