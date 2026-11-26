@@ -1022,22 +1022,44 @@ fn booking_calendar_preserves_sparse_and_committed_capacity_and_bounds_the_view(
     f.set_day(FIRST_DAY, 120);
     let request = f.submit(BUYER, 1, f.terms(FIRST_DAY, 45));
     f.confirm(&f.confirm_params(request, 1));
-    let calendar = |last_day| {
+    // The day after a query still bounds the deadline on an unpublished date.
+    let day = FIRST_DAY + 3;
+    let offset = Duration::from_hours(2);
+    f.call(
+        SPECIALIST,
+        "setDayAvailability",
+        Amount::zero(),
+        &DayAvailability {
+            day,
+            starts_at: start_of(day).checked_sub(offset).unwrap(),
+            ends_at: start_of(day + 1).checked_sub(offset).unwrap(),
+            free_minutes: 60,
+        },
+    )
+    .unwrap();
+    let calendar = |first_day, last_day| {
         f.view::<Vec<BookingDay>>(
             "viewBookingCalendar",
             &BookingCalendarQuery {
                 specialist: SPECIALIST,
-                first_day: FIRST_DAY,
+                first_day,
                 last_day,
             },
         )
     };
-    let days = calendar(FIRST_DAY + 365).unwrap();
+    let days = calendar(FIRST_DAY, FIRST_DAY + 365).unwrap();
     assert_eq!(days.len(), 366);
     assert_eq!(days[0].capacity, Some(f.day(FIRST_DAY)));
     assert_eq!(days[0].capacity.unwrap().free_minutes, 75);
     assert!(days[0].utc_deadline_valid);
     assert!(days[1].capacity.is_none() && days[1].utc_deadline_valid);
-    assert!(calendar(FIRST_DAY + 366).is_err());
-    assert!(calendar(FIRST_DAY - 1).is_err());
+    assert!(days[2].capacity.is_none() && !days[2].utc_deadline_valid);
+    assert!(!calendar(day - 1, day - 1).unwrap()[0].utc_deadline_valid);
+    // At the limits there is no neighbour on one side of the ordinal.
+    for edge in [0, u32::MAX] {
+        let days = calendar(edge, edge).unwrap();
+        assert!(days[0].capacity.is_none() && days[0].utc_deadline_valid);
+    }
+    assert!(calendar(FIRST_DAY, FIRST_DAY + 366).is_err());
+    assert!(calendar(FIRST_DAY, FIRST_DAY - 1).is_err());
 }

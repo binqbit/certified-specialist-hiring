@@ -9,7 +9,7 @@ mod types;
 mod work;
 pub use audit::{audit_case_message, audit_policy_message, OpenBookingAudit};
 pub use booking::SubmitAuditableRequest;
-pub use capacity::{deadline_in_calendar, BookingCalendarQuery, BookingDay};
+pub use capacity::{deadline_in_calendar, utc_booking_day, BookingCalendarQuery, BookingDay};
 pub use qualifications::{
     attestation_message, qualification_message, QualificationClaim, QualificationProfile,
 };

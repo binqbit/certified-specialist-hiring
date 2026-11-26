@@ -204,10 +204,11 @@ fn approve_change(
             .ok_or(ContractError::ArithmeticOverflow)?,
         ..request.terms
     };
-    let mut next = Vec::new();
-    capacity::plan(state, &terms, now, &invoice.overtime, |a| next.push(a))?;
-    capacity::reserve(state, specialist, &next)?;
-    allocations.extend(next);
+    let elapsed_days = allocations.len();
+    capacity::plan(state, &terms, now, &invoice.overtime, |allocation| {
+        allocations.push(allocation)
+    })?;
+    capacity::reserve(state, specialist, &allocations[elapsed_days..])?;
     request.allocations = allocations;
     request.reserves.work = request
         .reserves

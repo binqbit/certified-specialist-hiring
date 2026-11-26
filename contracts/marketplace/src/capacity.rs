@@ -248,6 +248,28 @@ pub struct BookingDay {
     pub utc_deadline_valid: bool,
 }
 
+/// For an end-of-UTC-day deadline, the ±14-hour publication bound puts every
+/// earlier date's end before the deadline and day + 2's start after it. Only
+/// the following date can narrow an unpublished day's window.
+pub fn utc_booking_day(
+    day: u32,
+    capacity: Option<DayCapacity>,
+    next_day: Option<&DayCapacity>,
+) -> BookingDay {
+    const { assert!(MAX_UTC_OFFSET_MS < DAY_MS - 1) };
+    let deadline = Timestamp::from_timestamp_millis((u64::from(day) + 1) * DAY_MS - 1);
+    BookingDay {
+        utc_deadline_valid: deadline_in_calendar(
+            day,
+            deadline,
+            capacity.as_ref(),
+            None,
+            next_day.map(|next| next.starts_at),
+        ),
+        capacity,
+    }
+}
+
 /// One bounded snapshot for the workspace's end-of-UTC-day deadlines. Missing
 /// dates contribute zero hours. Their deadline bounds still depend on neighbours.
 #[receive(
@@ -270,24 +292,24 @@ fn view_booking_calendar(
         ContractError::InvalidCalendar
     );
     let specialist = canonical(query.specialist);
-    let days = &host.state().days;
-    Ok((query.first_day..=query.last_day)
-        .map(|day| {
-            let capacity = days.get(&DayKey { specialist, day }).map(|entry| *entry);
-            let deadline = Timestamp::from_timestamp_millis((u64::from(day) + 1) * DAY_MS - 1);
-            BookingDay {
-                utc_deadline_valid: check_deadline(
-                    days,
-                    specialist,
-                    day,
-                    deadline,
-                    capacity.as_ref(),
-                )
-                .is_ok(),
-                capacity,
-            }
-        })
-        .collect())
+    let read_day = |day| {
+        host.state()
+            .days
+            .get(&DayKey { specialist, day })
+            .map(|entry| *entry)
+    };
+    let mut calendar = Vec::with_capacity((query.last_day - query.first_day + 1) as usize);
+    let mut capacity = read_day(query.first_day);
+    for day in query.first_day..=query.last_day {
+        let next = if day < query.last_day || capacity.is_none() {
+            day.checked_add(1).and_then(read_day)
+        } else {
+            None
+        };
+        calendar.push(utc_booking_day(day, capacity, next.as_ref()));
+        capacity = next;
+    }
+    Ok(calendar)
 }
 
 /// Reserve an ordinary allocation after planning has checked every affected day.
