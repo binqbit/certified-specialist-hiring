@@ -12,6 +12,10 @@ pub(in crate::booking) mod signing;
 mod storage;
 mod view;
 
+pub(crate) async fn check_storage() -> anyhow::Result<()> {
+    storage::configured().await?.check_access(true).await
+}
+
 pub(super) fn outcome_name(value: marketplace::WorkOutcome) -> &'static str {
     use auditor_interface::BinaryDecision;
     use marketplace::WorkOutcome;

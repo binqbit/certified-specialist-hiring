@@ -35,6 +35,7 @@ if [[ $mode == --grant ]]; then
     psql -Xqw --username=postgres --set=ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 GRANT SELECT ON public.delivery_recipients,public.delivery_receipts,public.delivery_checks TO csh_delivery;
+GRANT SELECT, INSERT(deployment, public_key), UPDATE(last_seen_at) ON public.delivery_signer_health TO csh_delivery;
 GRANT UPDATE(next_read) ON public.delivery_checks TO csh_delivery;
 GRANT INSERT ON public.delivery_receipts TO csh_delivery;
 COMMIT;

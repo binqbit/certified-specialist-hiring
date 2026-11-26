@@ -6,3 +6,8 @@ groups:
         for: 1m
         annotations:
           summary: "{{ $labels.job }} has been unreachable or unready for one minute"
+      - alert: BackendDependencyUnavailable
+        expr: csh_backend_dependency_ready == 0
+        for: 1m
+        annotations:
+          summary: "{{ $labels.job }} cannot use {{ $labels.dependency }}"

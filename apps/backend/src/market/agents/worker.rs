@@ -4,7 +4,7 @@ use sqlx::{PgConnection, PgPool};
 
 // A stale heartbeat also disables new opt-ins when the worker has gone offline.
 pub(super) async fn available_model(db: &mut PgConnection) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT openai_model FROM public.worker_heartbeat WHERE id=1 AND last_seen_at > clock_timestamp()-interval '15 seconds'")
+    sqlx::query_scalar("SELECT openai_model FROM public.worker_heartbeat WHERE id=1 AND last_seen_at BETWEEN greatest(pg_postmaster_start_time(), clock_timestamp()-interval '15 seconds') AND clock_timestamp()")
         .fetch_optional(db).await.map(Option::flatten)
 }
 

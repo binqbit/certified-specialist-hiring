@@ -43,21 +43,51 @@ struct Gateway {
 }
 
 pub(crate) fn router() -> anyhow::Result<Router> {
-    let deployment = deployment()?;
-    let origin = env::var_os("CSH_VERIFIER_URL")
-        .map(|value| verifier_origin(value.to_str().context("invalid verifier URL encoding")?))
-        .transpose()?;
+    Ok(routes(Gateway::load()?))
+}
+
+impl Gateway {
+    fn load() -> anyhow::Result<Self> {
+        let deployment = deployment()?;
+        let origin = env::var_os("CSH_VERIFIER_URL")
+            .map(|value| verifier_origin(value.to_str().context("invalid verifier URL encoding")?))
+            .transpose()?;
+        ensure!(
+            origin.is_none() || deployment.is_some(),
+            "CSH_VERIFIER_URL requires a pinned marketplace deployment"
+        );
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(60))
+            .build()?;
+        Ok(Self {
+            deployment,
+            origin,
+            client,
+        })
+    }
+}
+
+pub(crate) async fn check_readiness() -> anyhow::Result<()> {
+    static GATEWAY: tokio::sync::OnceCell<Gateway> = tokio::sync::OnceCell::const_new();
+    let gateway = GATEWAY
+        .get_or_try_init(|| async { Gateway::load() })
+        .await?;
+    let (pins, report) = gateway
+        .read("/v1/ready", None)
+        .await
+        .map_err(|_| anyhow::anyhow!("qualification verifier unavailable"))?;
     ensure!(
-        origin.is_none() || deployment.is_some(),
-        "CSH_VERIFIER_URL requires a pinned marketplace deployment"
+        pins.matches(&report),
+        "qualification verifier deployment mismatch"
     );
-    let client = Client::builder()
-        .no_proxy()
-        .redirect(Policy::none())
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(60))
-        .build()?;
-    Ok(Router::new()
+    Ok(())
+}
+
+fn routes(gateway: Gateway) -> Router {
+    Router::new()
         .route(
             "/api/qualifications/recommendations",
             get(|| async {
@@ -75,11 +105,7 @@ pub(crate) fn router() -> anyhow::Result<Router> {
             get(portfolio),
         )
         .layer(DefaultBodyLimit::max(RESPONSE_LIMIT))
-        .with_state(Gateway {
-            deployment,
-            origin,
-            client,
-        }))
+        .with_state(gateway)
 }
 
 const RESPONSE_LIMIT: usize = 128 * 1024;

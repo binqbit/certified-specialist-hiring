@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -18,16 +19,16 @@ use tokio::{
     time::{self, MissedTickBehavior},
 };
 
+use super::dependencies::Dependencies;
 use super::metrics::Metrics;
-use crate::{database, Role};
 
 const PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_CHECK_AGE: Duration = Duration::from_secs(15);
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Check {
     at: Instant,
-    passed: bool,
+    dependencies: BTreeMap<&'static str, bool>,
 }
 
 #[derive(Clone)]
@@ -46,11 +47,11 @@ enum Status {
     Unavailable,
 }
 
-fn status(last_check: Option<Check>) -> Status {
+fn status(last_check: Option<&Check>) -> Status {
     match last_check {
         None => Status::Starting,
         Some(check) if check.at.elapsed() >= MAX_CHECK_AGE => Status::Stale,
-        Some(check) if check.passed => Status::Ready,
+        Some(check) if check.dependencies.values().all(|passed| *passed) => Status::Ready,
         Some(_) => Status::Unavailable,
     }
 }
@@ -61,17 +62,48 @@ struct Health {
 }
 
 async fn ready(State(state): State<HttpState>) -> impl IntoResponse {
-    let status = status(*state.last_check.borrow());
+    let guard = state.last_check.borrow();
+    let check = guard.as_ref();
+    let status = status(check);
     let code = if status == Status::Ready {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    (code, Json(Health { status }))
+    let mut body = serde_json::json!({ "status": status });
+    if let Some(check) = check.filter(|c| c.dependencies.len() > 1) {
+        body["dependencies"] = serde_json::Value::Object(
+            check
+                .dependencies
+                .iter()
+                .map(|(name, ok)| {
+                    let state = match (&status, ok) {
+                        (Status::Stale, _) => "stale",
+                        (_, true) => "ready",
+                        (_, false) => "unavailable",
+                    };
+                    (name.to_string(), serde_json::json!(state))
+                })
+                .collect(),
+        );
+    }
+    (code, Json(body))
 }
 
 async fn render_metrics(State(state): State<HttpState>) -> Response {
-    let ready = status(*state.last_check.borrow()) == Status::Ready;
+    let guard = state.last_check.borrow();
+    let check = guard.as_ref();
+    let state_status = status(check);
+    let ready = state_status == Status::Ready;
+    if let Some(check) = check {
+        for (name, ok) in &check.dependencies {
+            state
+                .metrics
+                .dependency
+                .with_label_values(&[*name])
+                .set(i64::from(*ok && state_status != Status::Stale));
+        }
+    }
     match state.metrics.render(ready) {
         Ok(body) => (
             [(CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8")],
@@ -100,7 +132,7 @@ pub(super) async fn measure(
 }
 
 pub(super) async fn probe(
-    role: Role,
+    dependencies: &Dependencies,
     pool: &PgPool,
     checks: watch::Sender<Option<Check>>,
     metrics: &Metrics,
@@ -112,17 +144,8 @@ pub(super) async fn probe(
 
     loop {
         timer.tick().await;
-        let result = time::timeout(
-            database::PROBE_TIMEOUT,
-            database::check(pool, role, model_name),
-        )
-        .await;
-        let outcome = match result {
-            Ok(check) => check.map_err(|error| format!("{error:#}")),
-            Err(_) => Err("database probe timed out".to_owned()),
-        };
-        let passed = outcome.is_ok();
-        if passed {
+        let outcome = dependencies.check(pool, model_name).await;
+        if outcome["database"].is_none() {
             if let Some(heartbeat) = &metrics.last_heartbeat {
                 let now = SystemTime::now()
                     .duration_since(UNIX_EPOCH)
@@ -132,12 +155,16 @@ pub(super) async fn probe(
         }
         checks.send_replace(Some(Check {
             at: Instant::now(),
-            passed,
+            dependencies: outcome
+                .iter()
+                .map(|(name, issue)| (*name, issue.is_none()))
+                .collect(),
         }));
         if previous.as_ref() != Some(&outcome) {
-            match &outcome {
-                Err(error) => tracing::warn!(service = role.name(), %error, "service unavailable"),
-                Ok(()) => tracing::info!(service = role.name(), "service ready"),
+            if outcome.values().all(Option::is_none) {
+                tracing::info!("service ready");
+            } else {
+                tracing::warn!(dependencies = ?outcome, "service unavailable");
             }
             previous = Some(outcome);
         }
@@ -170,23 +197,23 @@ mod tests {
     fn an_old_success_cannot_keep_a_stalled_service_ready() {
         assert_eq!(status(None), Status::Starting);
         assert_eq!(
-            status(Some(Check {
+            status(Some(&Check {
                 at: Instant::now(),
-                passed: true
+                dependencies: BTreeMap::from([("database", true)])
             })),
             Status::Ready
         );
         assert_eq!(
-            status(Some(Check {
+            status(Some(&Check {
                 at: Instant::now(),
-                passed: false
+                dependencies: BTreeMap::from([("database", true), ("contracts", false)])
             })),
             Status::Unavailable
         );
         assert_eq!(
-            status(Some(Check {
+            status(Some(&Check {
                 at: Instant::now() - MAX_CHECK_AGE,
-                passed: true
+                dependencies: BTreeMap::from([("database", true)])
             })),
             Status::Stale
         );

@@ -99,3 +99,9 @@ impl Snapshot {
         Ok((case, replacement))
     }
 }
+
+pub(crate) async fn check_deployment() -> anyhow::Result<(bool, [u8; 32])> {
+    let mut snapshot = Snapshot::finalized().await?;
+    snapshot.audit().await?;
+    Ok((snapshot.supports_work().await?, snapshot.config.verifier.0))
+}

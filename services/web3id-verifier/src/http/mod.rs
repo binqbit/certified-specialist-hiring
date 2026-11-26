@@ -26,6 +26,9 @@ use crate::chain::{Booking, Chain, EligibilityError};
 
 #[axum::async_trait]
 pub trait BookingReader: Send + Sync {
+    async fn deployment(
+        &self,
+    ) -> anyhow::Result<(marketplace::Config, concordium_std::ModuleReference)>;
     async fn profile(
         &self,
         account: concordium_std::AccountAddress,
@@ -36,6 +39,13 @@ pub trait BookingReader: Send + Sync {
 
 #[axum::async_trait]
 impl BookingReader for Chain {
+    async fn deployment(
+        &self,
+    ) -> anyhow::Result<(marketplace::Config, concordium_std::ModuleReference)> {
+        let (_, _, _, config) = self.finalized_market().await?;
+        Ok((config, self.module_reference()))
+    }
+
     async fn profile(
         &self,
         account: concordium_std::AccountAddress,
@@ -81,6 +91,7 @@ pub fn router(
         workers: Arc::new(Semaphore::new(8)),
     });
     Router::new()
+        .route("/v1/ready", get(readiness))
         .route(
             "/v1/recommendations",
             get(|| async {
@@ -129,6 +140,18 @@ const BUSY: Failure = (
     StatusCode::TOO_MANY_REQUESTS,
     "Verifier busy. Try again later.",
 );
+
+async fn readiness(State(app): State<Arc<Verifier>>) -> Result<Json<serde_json::Value>, Failure> {
+    let (config, module) = app.chain.deployment().await.map_err(|_| CHAIN_ERROR)?;
+    if config.verifier.0 != app.key.verifying_key().to_bytes() {
+        return Err(CHAIN_ERROR);
+    }
+    Ok(Json(serde_json::json!({
+        "marketplace": Address::from(app.market),
+        "marketplaceModule": module.to_string(),
+        "genesisHash": hex::encode(config.network),
+    })))
+}
 
 async fn bound_requests(
     State(app): State<Arc<Verifier>>,

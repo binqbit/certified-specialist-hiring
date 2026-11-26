@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from urllib.parse import urlencode
 
+from readiness import integration_readiness
+
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -41,6 +43,7 @@ def main():
                        POSTGRES_DB="postgres", POSTGRES_PASSWORD_FILE=str(password),
                        CSH_LOCAL_PERSONAS="false")
             run(["cargo", "run", "--locked", "-p", "backend", "--bin", "api", "--", "migrate"])
+            integration_readiness(ROOT, tmp, env)
             env["CSH_TEST_DATABASE_URL"] = "postgresql://csh_app@localhost/postgres?" + urlencode({"host": tmp})
             for scenario in ("identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
                              "market::accounts::tests::account_aliases_show_only_the_same_public_material_in_postgres",

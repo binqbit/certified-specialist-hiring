@@ -1,11 +1,12 @@
 use anyhow::Result;
-use prometheus::{HistogramOpts, HistogramVec, IntGauge, Registry, TextEncoder};
+use prometheus::{HistogramOpts, HistogramVec, IntGauge, IntGaugeVec, Opts, Registry, TextEncoder};
 
 use crate::Role;
 
 pub struct Metrics {
     registry: Registry,
     ready: IntGauge,
+    pub dependency: IntGaugeVec,
     pub request_duration: HistogramVec,
     pub last_heartbeat: Option<IntGauge>,
 }
@@ -18,6 +19,14 @@ impl Metrics {
             "Whether this process has a recent successful dependency check.",
         )?;
         registry.register(Box::new(ready.clone()))?;
+        let dependency = IntGaugeVec::new(
+            Opts::new(
+                "csh_backend_dependency_ready",
+                "Availability of each configured dependency.",
+            ),
+            &["dependency"],
+        )?;
+        registry.register(Box::new(dependency.clone()))?;
         let request_duration = HistogramVec::new(
             HistogramOpts::new(
                 "csh_backend_http_request_duration_seconds",
@@ -38,6 +47,7 @@ impl Metrics {
         };
         Ok(Self {
             registry,
+            dependency,
             ready,
             request_duration,
             last_heartbeat,

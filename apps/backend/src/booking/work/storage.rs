@@ -128,6 +128,26 @@ impl Store {
         Ok(request.body(body).send().await?)
     }
 
+    /// The health object is immutable and contains no participant data.
+    /// Both roles must be able to read the bytes; the API also needs conditional write access.
+    pub(super) async fn check_access(&self, writer: bool) -> Result<()> {
+        const KEY: &str = "work/_readiness/v1";
+        const BODY: &[u8] = b"Certified delivery storage v1";
+        let digest = hex::encode(Sha256::digest(BODY));
+        if writer {
+            let response = self
+                .request(Method::PUT, KEY, Bytes::from_static(BODY))
+                .await?;
+            ensure!(
+                response.status().is_success()
+                    || response.status() == StatusCode::PRECONDITION_FAILED,
+                "conditional object write unavailable"
+            );
+        }
+        self.get(KEY, &digest).await?;
+        Ok(())
+    }
+
     pub(super) async fn put(&self, key: &str, content: Bytes, digest: &str) -> Result<()> {
         let response = self.request(Method::PUT, key, content).await?;
         if response.status() == StatusCode::PRECONDITION_FAILED {

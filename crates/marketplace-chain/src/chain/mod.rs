@@ -23,7 +23,20 @@ pub struct Chain {
     marketplace_module: ModuleReference,
 }
 
+/// Interactive actions require a recent finalized observation. Allow modest clock skew.
+pub fn check_finalized_time(time_ms: u64, now_ms: u64) -> Result<()> {
+    ensure!(
+        time_ms <= now_ms.saturating_add(30_000) && now_ms <= time_ms.saturating_add(300_000),
+        "node has no recent finalized block"
+    );
+    Ok(())
+}
+
 impl Chain {
+    pub fn module_reference(&self) -> ModuleReference {
+        self.marketplace_module
+    }
+
     pub async fn connect(
         endpoint: &str,
         network: [u8; 32],
@@ -60,6 +73,13 @@ impl Chain {
             "block is not finalized"
         );
         let time_ms = u64::try_from(info.block_slot_time.timestamp_millis())?;
+        check_finalized_time(
+            time_ms,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis()
+                .try_into()?,
+        )?;
         let market_info = client
             .get_instance_info(self.marketplace, block)
             .await?
@@ -101,6 +121,16 @@ fn node_endpoint(uri: &str) -> Result<Endpoint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_or_future_finalized_heads_are_unavailable() {
+        for timestamp in [700_000, 1_000_000, 1_030_000] {
+            assert!(check_finalized_time(timestamp, 1_000_000).is_ok());
+        }
+        for timestamp in [699_999, 1_030_001] {
+            assert!(check_finalized_time(timestamp, 1_000_000).is_err());
+        }
+    }
 
     #[test]
     fn node_connection_requires_a_trusted_channel() {

@@ -178,14 +178,58 @@ pub(crate) async fn run(pool: &PgPool) -> anyhow::Result<()> {
     storage::configured().await?;
     let d = chain::deployment()?.context("delivery signer requires pinned marketplace")?;
     let deployment = d.key();
+    let mut next_heartbeat = tokio::time::Instant::now();
     loop {
-        match tokio::time::timeout(Duration::from_secs(45), check(pool, &deployment, &key)).await {
-            Ok(Ok(true)) => continue,
-            Ok(Ok(false)) => (),
-            Ok(Err(e)) => tracing::warn!(error=%e,"delivery access check unavailable"),
-            Err(_) => tracing::warn!("delivery access check timed out"),
+        let worked =
+            match tokio::time::timeout(Duration::from_secs(45), check(pool, &deployment, &key))
+                .await
+            {
+                Ok(Ok(worked)) => worked,
+                Ok(Err(e)) => {
+                    tracing::warn!(error=%e,"delivery access check unavailable");
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                    continue;
+                }
+                Err(_) => {
+                    tracing::warn!("delivery access check timed out");
+                    continue;
+                }
+            };
+        // Report only after the queue was readable and our own S3 credential worked.
+        if next_heartbeat <= tokio::time::Instant::now() {
+            next_heartbeat = tokio::time::Instant::now() + Duration::from_secs(15);
+            let report = async {
+                let snapshot = Snapshot::finalized().await?;
+                ensure!(
+                    snapshot.key == deployment
+                        && snapshot.config.verifier.0 != key.verifying_key().to_bytes(),
+                    "delivery signer deployment or key mismatch"
+                );
+                storage::configured().await?.check_access(false).await?;
+                let heartbeat = sqlx::query(
+                    "INSERT INTO public.delivery_signer_health(deployment, public_key)
+                     SELECT $1, $2 WHERE has_table_privilege(current_user,'public.delivery_receipts','INSERT')
+                     ON CONFLICT(deployment,public_key) DO UPDATE SET last_seen_at=clock_timestamp()"
+                )
+                .bind(&deployment)
+                .bind(key.verifying_key().as_bytes().as_slice())
+                .execute(pool)
+                .await?;
+                ensure!(
+                    heartbeat.rows_affected() == 1,
+                    "signer cannot insert delivery receipts"
+                );
+                anyhow::Ok(())
+            };
+            match tokio::time::timeout(Duration::from_secs(6), report).await {
+                Ok(Ok(())) => (),
+                Ok(Err(error)) => tracing::warn!(%error, "delivery signer unavailable"),
+                Err(_) => tracing::warn!("delivery signer readiness check timed out"),
+            }
         }
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        if !worked {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
     }
 }
 

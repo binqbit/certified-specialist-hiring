@@ -93,6 +93,15 @@ impl Settings {
         Ok(Self { mode, wallet })
     }
 
+    pub(crate) async fn check_wallet_node(&self) -> Result<()> {
+        self.wallet
+            .as_ref()
+            .context("wallet sign-in is not configured")?
+            .finalized_node()
+            .await?;
+        Ok(())
+    }
+
     pub fn mode(&self) -> Mode {
         self.mode
     }

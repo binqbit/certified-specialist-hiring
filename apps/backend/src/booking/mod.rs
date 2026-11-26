@@ -8,8 +8,9 @@ mod terms;
 mod view;
 mod work;
 
+pub(crate) use snapshot::check_deployment;
 use snapshot::Snapshot;
-pub(crate) use work::signing::run as run_delivery_signer;
+pub(crate) use work::{check_storage, signing::run as run_delivery_signer};
 
 use axum::{
     extract::{Path, State},

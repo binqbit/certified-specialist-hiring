@@ -11,6 +11,10 @@ use sha2::{Digest as _, Sha256};
 #[tokio::test]
 #[ignore = "requires configured S3-compatible storage and built Wasm modules"]
 async fn downloadable_object_starts_review_and_enables_withdrawal() {
+    let store = storage::configured().await.unwrap();
+    store.check_access(true).await.unwrap();
+    store.check_access(false).await.unwrap();
+    store.check_access(true).await.unwrap(); // conditional creation against an existing marker
     let mut f = Fixture::new();
     let key = SigningKey::from_bytes(&[0xb7; 32]);
     let policy = WorkPolicy {

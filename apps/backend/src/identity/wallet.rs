@@ -73,10 +73,9 @@ impl WalletConfig {
                     == Some(self.origin.as_bytes()))
     }
 
-    async fn account_keys(
+    pub(super) async fn finalized_node(
         &self,
-        account: AccountAddress,
-    ) -> Result<Option<AccountAccessStructure>> {
+    ) -> Result<(Client, concordium_rust_sdk::base::hashes::BlockHash)> {
         let mut client = self
             .client
             .get_or_try_init(|| Client::new(self.endpoint.clone()))
@@ -89,11 +88,22 @@ impl WalletConfig {
         );
         let hash = chain.last_finalized_block;
         let block = client.get_block_info(hash).await?.response;
-        let age = (Utc::now() - block.block_slot_time).num_seconds();
         ensure!(
-            block.finalized && block.block_hash == hash && (-30..=300).contains(&age),
-            "node has no recent finalized block"
+            block.finalized && block.block_hash == hash,
+            "expected finalized block"
         );
+        marketplace_chain::chain::check_finalized_time(
+            block.block_slot_time.timestamp_millis().try_into()?,
+            Utc::now().timestamp_millis().try_into()?,
+        )?;
+        Ok((client, hash))
+    }
+
+    async fn account_keys(
+        &self,
+        account: AccountAddress,
+    ) -> Result<Option<AccountAccessStructure>> {
+        let (mut client, hash) = self.finalized_node().await?;
         let info = match client
             .get_account_info(&AccountIdentifier::Address(account), hash)
             .await

@@ -1,5 +1,6 @@
 //! Lifecycle and HTTP composition for the API and first-party worker binaries.
 mod api;
+mod dependencies;
 mod health;
 mod metrics;
 mod web;
@@ -52,6 +53,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
     let telemetry = Arc::new(Metrics::new(role)?);
     let settings = identity::Settings::load()?;
     let mode = settings.mode();
+    let dependencies = dependencies::Dependencies::new(role, settings.clone())?;
     let mut router = health::routes(rx, telemetry.clone());
     if role == Role::Api {
         router = router.merge(api::routes(&pool, settings)?);
@@ -69,7 +71,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
     };
     tokio::select! {
         result = server.into_future() => result.context("serve backend HTTP")?,
-        () = health::probe(role, &pool, tx, &telemetry, model.as_ref().map(provider::Client::name)) => anyhow::bail!("dependency monitor stopped"),
+        () = health::probe(&dependencies, &pool, tx, &telemetry, model.as_ref().map(provider::Client::name)) => anyhow::bail!("dependency monitor stopped"),
         result = agents::run(&pool,mode,model.as_ref()), if role==Role::Worker => {
             result?;
             anyhow::bail!("agent queues stopped");

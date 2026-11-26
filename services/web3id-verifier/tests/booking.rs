@@ -243,6 +243,12 @@ struct FinalizedNodeFixture {
 
 #[axum::async_trait]
 impl web3id_verifier::http::BookingReader for FinalizedNodeFixture {
+    async fn deployment(
+        &self,
+    ) -> anyhow::Result<(marketplace::Config, concordium_std::ModuleReference)> {
+        Ok((self.booking.config, self.booking.marketplace_module))
+    }
+
     async fn profile(
         &self,
         _: concordium_std::AccountAddress,
@@ -379,6 +385,7 @@ async fn verifier_http_authorizes_once_and_returns_parameters_accepted_by_the_ma
     // Agents can inspect a public declaration; this grants no credential authorization.
     use tower::ServiceExt;
     for uri in [
+        "/v1/ready".to_string(),
         "/v1/recommendations".to_string(),
         format!(
             "/v1/specialists/{}/qualifications",
@@ -399,7 +406,13 @@ async fn verifier_http_authorizes_once_and_returns_parameters_accepted_by_the_ma
             .await
             .unwrap();
         let result: serde_json::Value = serde_json::from_slice(&body).unwrap();
-        if uri == "/v1/recommendations" {
+        if uri == "/v1/ready" {
+            assert_eq!(result["genesisHash"], hex::encode(fixture.config.network));
+            assert_eq!(
+                result["marketplaceModule"],
+                reader.booking.marketplace_module.to_string()
+            );
+        } else if uri == "/v1/recommendations" {
             assert!(result["specialties"]
                 .as_array()
                 .unwrap()
@@ -427,6 +440,24 @@ async fn verifier_http_authorizes_once_and_returns_parameters_accepted_by_the_ma
             );
         }
     }
+    let wrong_key = router(
+        reader.clone(),
+        fixture.address,
+        Network::Testnet,
+        SigningKey::from_bytes(&[0xe1; 32]),
+    );
+    let offline = wrong_key
+        .oneshot(
+            axum::http::Request::get("/v1/ready")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        offline.status(),
+        axum::http::StatusCode::SERVICE_UNAVAILABLE
+    );
     let request = json!({"requestId": hex::encode(id)});
     let (status, _) = post(
         &app,
