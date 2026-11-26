@@ -17,6 +17,7 @@
   },
   "files": [
     "src/booking.ts",
-    "src/funding.ts"
+    "src/funding.ts",
+    "src/withdrawal.ts"
   ]
 }

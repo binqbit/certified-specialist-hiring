@@ -1,6 +1,7 @@
 """Replay two approved local proposals through private delivery and final withdrawals."""
 
 import argparse
+from collections import Counter
 import csv
 import hashlib
 import io
@@ -12,6 +13,31 @@ import subprocess
 import tempfile
 
 from delivery_storage import ROOT, node
+
+
+def verify_auditor_fees(outcome):
+    report_fees = Counter()
+    for round_name in ("first", "repeat"):
+        for report in outcome["audit"][round_name]["reports"]:
+            report_fees[report["auditor"]] += report["networkFeeMicroCcd"]
+
+    payouts = outcome["payouts"]
+    gross_paid = 0
+    for withdrawal in payouts["withdrawals"]:
+        account = withdrawal["account"]
+        if account not in report_fees:
+            continue
+        gross = withdrawal["creditedMicroCcd"]
+        fee = withdrawal["withdrawNetworkFeeMicroCcd"]
+        balance_change = withdrawal["accountAfterMicroCcd"] - withdrawal["accountBeforeMicroCcd"]
+        if balance_change != gross - fee or withdrawal["withdrawnMicroCcd"] != gross:
+            raise ValueError(f"Withdrawal does not reconcile for auditor {account}")
+        reports = report_fees.pop(account)
+        gross_paid += gross
+        print(f"Auditor {account} in microCCD: gross {gross}, reports {reports}, "
+              f"withdrawal fee {fee}, net {balance_change - reports}")
+    if report_fees or gross_paid != payouts["auditFeesMicroCcd"]:
+        raise ValueError("Auditor withdrawals do not account for all completed reviews")
 
 
 def verify_findings(output):
@@ -62,6 +88,7 @@ def verify_findings(output):
         raise ValueError("The performance claim must identify the omitted agreed finding")
     if sorted(findings(final)) != sorted(original + added):
         raise ValueError("The accepted report must satisfy the original and added requirements")
+    verify_auditor_fees(disputed)
 
 
 def replay(weed, output):

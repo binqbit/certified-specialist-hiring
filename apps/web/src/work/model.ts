@@ -154,6 +154,7 @@ export interface Action {
   args: unknown;
   amount?: string;
   details: [string, string][];
+  feeNote?: string;
 }
 export type Preview = (action: Action) => void;
 export const dateDay = (date: string) =>

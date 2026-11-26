@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { installWithdrawalNode } from '../fixtures/withdrawal-node.js';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
@@ -388,4 +389,50 @@ test('specialist verifies a bilateral pre-dispute settlement pinned to its propo
   await expect(page.getByRole('alert')).toContainText(
     'differ from the committed offer',
   );
+});
+
+test('a reviewer can review or cancel a withdrawal when the wallet node cannot estimate its fee', async ({ page }) => {
+  const s = snapshot('panel');
+  Object.assign(s, { phase: 'Closed', outcome: 'VerdictYes', claimable: '1100',
+    claimBalance: { credited: '1100', withdrawn: '0' } });
+  let signingAttempts = 0;
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().includes('wallet-attempt')) signingAttempts++;
+  });
+  await open(page, s);
+  await page.getByRole('button', { name: 'Review withdrawal' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Gross withdrawal');
+  await expect(dialog).toContainText('0.0011 CCD');
+  await expect(dialog).toContainText('Withdrawal fee and net balance change are unavailable');
+  await expect(dialog.getByRole('button', { name: 'Confirm in Wallet' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(signingAttempts).toBe(0);
+});
+
+test('reviewer sees the net wallet effect and a changed payout is caught before signing', async ({ page }) => {
+  const s = snapshot('panel');
+  Object.assign(s, { phase: 'Closed', outcome: 'VerdictYes', claimable: '1350',
+    claimBalance: { credited: '1350', withdrawn: '0' } });
+  await open(page, s);
+  await page.evaluate(installWithdrawalNode, s);
+  await page.getByRole('button', { name: 'Review withdrawal' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('0.002044 CCD');
+  await expect(dialog).toContainText('−0.000694 CCD');
+  await expect(dialog).toContainText('The network fee exceeds your withdrawal.');
+  let attempts = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('wallet-attempts')) attempts++; });
+  await page.evaluate(() => { window.fixtureWithdrawalAmount = '1500'; });
+  await dialog.getByRole('button', { name: 'Confirm in Wallet' }).click();
+  await expect(dialog).toContainText('The simulated withdrawal differs from this balance.');
+  expect(attempts).toBe(0);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  Object.assign(s, { claimable: '5000000', claimBalance: { credited: '5000000', withdrawn: '0' } });
+  await page.evaluate((amount) => { window.fixtureWithdrawalAmount = amount; }, s.claimable);
+  await page.getByRole('button', { name: 'Refresh finalized state' }).click();
+  await page.getByRole('button', { name: 'Review withdrawal' }).click();
+  await expect(dialog).toContainText('4.997956 CCD');
+  await expect(dialog).not.toContainText('The network fee exceeds your withdrawal.');
 });

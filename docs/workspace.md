@@ -53,6 +53,8 @@ Choose **Sign in with Concordium Wallet** and approve the short-lived message bo
 
 Open **Work and review** on a confirmed work-enabled booking to submit a version, download the exact private bytes or act on a correction, change invoice or dispute. The independent signer checks the finalized specialist submission and reads the stored bytes. Recording its receipt in Wallet starts the agreed review clock. Acceptance or settlement credits each payee, who can then withdraw. The workspace shows the credited, withdrawn and available amounts. Earlier bookings funded through the legacy entrypoint retain their original behavior.
 
+**Review withdrawal** shows the gross credit, the estimated network fee and the resulting change to the connected account balance. The estimate uses the finalized balance block and the account’s minimum valid signature count. An additional signature or a change in network rates can affect the fee shown by Wallet. If the estimate is unavailable, check the fee in Wallet before signing. An auditor choosing tariffs also pays the network fee for each report they submit. A first round and a repeat round can therefore incur two report fees before one withdrawal.
+
 The parties can agree a replacement for a fallback arbitrator whose window elapsed. A compromise or late acceptance splits fees for completed reviews, and the specialist covers the last microCCD if the total is odd. The contract credits the unused deposits back to their respective owners.
 
 ## Public registries

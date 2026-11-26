@@ -12,8 +12,9 @@ import { Changes } from './Amendments';
 import { DeliveryActions } from './Delivery';
 import { WorkForm } from './forms';
 import { Materials, workPath } from './materials';
-import { bytes, type Action, type Work, type WorkView } from './model';
+import type { Action, Work, WorkView } from './model';
 import { sign, target, type WorkUpdate } from './transaction';
+import { reviewWithdrawal } from './withdrawal';
 
 export function WorkAssignments({ actor }: { actor: Actor }) {
   const q = useQuery<{ items: { proposalId: string; requestId: string }[] }>(
@@ -285,15 +286,7 @@ function WorkBody({
               <WorkForm
                 title="Review withdrawal"
                 preview={panel.preview}
-                prepare={() => ({
-                  method: 'withdraw',
-                  args: bytes(w.requestId),
-                  title: 'Withdraw your balance',
-                  details: [
-                    ['Available balance', formatCCD(w.claimable)],
-                    ['Recipient', actor.id.replace(/^wallet:testnet:/, '')],
-                  ],
-                })}
+                prepare={() => reviewWithdrawal(w, actor)}
               />
             </section>
           )}
@@ -314,12 +307,14 @@ function WorkBody({
                 <dd className="policy-id">{value}</dd>
               </div>
             ))}
-            <div>
-              <dt>Amount attached</dt>
-              <dd>{formatCCD(action.amount ?? '0')}</dd>
-            </div>
+            {action.method !== 'withdraw' && (
+              <div>
+                <dt>Amount attached</dt>
+                <dd>{formatCCD(action.amount ?? '0')}</dd>
+              </div>
+            )}
           </dl>
-          <p>Wallet shows the network fee separately.</p>
+          <p>{action.feeNote ?? 'Wallet shows the network fee separately.'}</p>
           {error && <ErrorBox>{error}</ErrorBox>}
           <div className="form-actions">
             <button

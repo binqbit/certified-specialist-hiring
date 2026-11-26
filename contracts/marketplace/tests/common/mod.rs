@@ -251,7 +251,12 @@ impl Fixture {
         fixture
     }
 
-    pub fn registry_call(&mut self, actor: AccountAddress, endpoint: &str, value: &impl Serial) {
+    pub fn registry_call(
+        &mut self,
+        actor: AccountAddress,
+        endpoint: &str,
+        value: &impl Serial,
+    ) -> ContractInvokeSuccess {
         self.chain
             .contract_update(
                 TX_SIGNER,
@@ -265,7 +270,7 @@ impl Fixture {
                     value,
                 ),
             )
-            .expect("update the auditor registry");
+            .expect("update the auditor registry")
     }
 
     pub fn set_auditor(&mut self, account: AccountAddress, revision: u64, rates: [u64; 3]) {

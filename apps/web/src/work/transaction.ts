@@ -4,6 +4,7 @@ import {
   Parameter,
 } from '@concordium/web-sdk/types';
 import type { SmartContractParameters } from '@concordium/browser-wallet-api-helpers';
+import { verifyWithdrawal } from 'qualified-booking-wallet/src/withdrawal.ts';
 import { sendUpdate, type DeploymentPin } from '../wallet/transactions';
 import type { Actor } from '../accounts/model';
 import { bytes, hex, type Action, type Method, type Work, key } from './model';
@@ -25,7 +26,7 @@ export function target(work: Work, method: Method): DeploymentPin {
     marketplaceModule: work.audit.module,
   };
 }
-function schema(work: Work, method: Method) {
+export function workSchema(work: Work, method: Method) {
   if (work.schemas[method] !== schemas[method])
     throw Error(
       'The contract parameters differ from this wallet version. Refresh the workspace.',
@@ -59,7 +60,7 @@ export function commitmentMessage(
       : new Uint8Array();
   const prefix = new TextEncoder().encode(domain);
   const encoded = Parameter.toBuffer(
-    Parameter.fromBase64SchemaType(schema(work, method), args),
+    Parameter.fromBase64SchemaType(workSchema(work, method), args),
   );
   const result = new Uint8Array(
     prefix.byteLength + 32 + 16 + extra.length + encoded.byteLength,
@@ -110,7 +111,7 @@ export async function settlementFromMaterial(
     new TextEncoder().encode(domains.agreeWorkSettlement).length + 32 + 16;
   const parsed = Parameter.parseWithSchemaTypeBase64(
     Parameter.fromBuffer(material.slice(offset)),
-    schema(work, 'agreeWorkSettlement'),
+    workSchema(work, 'agreeWorkSettlement'),
   ) as unknown as Distribution;
   const {
     specialist_work,
@@ -145,7 +146,7 @@ export async function sign(
   action: Action,
   beforeSign: (update: WorkUpdate) => void | Promise<void>,
 ) {
-  const type = schema(work, action.method);
+  const type = workSchema(work, action.method);
   const encoded = Parameter.fromBase64SchemaType(type, action.args);
   const display = Parameter.parseWithSchemaTypeBase64(encoded, type);
   if (
@@ -173,6 +174,10 @@ export async function sign(
     display as SmartContractParameters,
     CcdAmount.fromMicroCcd(BigInt(action.amount || '0')),
     contractName,
-    () => beforeSign(update),
+    (simulation, address, recipient) => {
+      if (action.method === 'withdraw')
+        verifyWithdrawal(simulation, address, recipient, BigInt(work.claimable));
+      return beforeSign(update);
+    },
   );
 }

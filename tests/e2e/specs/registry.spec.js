@@ -9,7 +9,7 @@ const pins = {
   marketplaceModule: 'cd'.repeat(32),
   audit: { index: '45', subindex: '0', module: 'ef'.repeat(32) },
 };
-async function openRegistry(page) {
+async function openRegistry(page, { registered = true } = {}) {
   await page.addInitScript(
     ({ owner, pins }) => {
       const bytes = (value) =>
@@ -203,14 +203,14 @@ async function openRegistry(page) {
       return route.fulfill({
         json: {
           ...pins,
-          auditor: {
+          auditor: registered ? {
             revision,
             active: true,
             firstRound: '1200000',
             repeatRound: '2000000',
-            fallback: '3000000',
+            fallback: '0',
             termsHash: '55'.repeat(32),
-          },
+          } : null,
           profile: {
             revision,
             claims: [
@@ -243,12 +243,37 @@ async function openRegistry(page) {
   });
   await page.goto('/workspace/registry');
 }
+test('new auditors choose every tariff and can explicitly publish a zero fee', async ({ page }) => {
+  await openRegistry(page, { registered: false });
+  await page.getByText('Auditor terms', { exact: true }).click();
+  const first = page.getByLabel('First round fee (CCD)');
+  const repeat = page.getByLabel('Repeat round fee (CCD)');
+  const fallback = page.getByLabel('Fallback arbitrator fee (CCD)');
+  for (const field of [first, repeat, fallback]) {
+    await expect(field).toHaveValue('');
+    await expect(field).toHaveAttribute('required', '');
+  }
+  await page.getByLabel('Published terms SHA-256').fill('55'.repeat(32));
+  await first.fill('0');
+  await repeat.fill('1.5');
+  const register = page.getByRole('button', { name: 'Register as auditor in Wallet' });
+  await register.click();
+  await expect(fallback).toBeFocused();
+  expect(await page.evaluate(() => window.registryCalls)).toEqual([]);
+  await fallback.fill('2');
+  await register.click();
+  await expect.poll(() => page.evaluate(() => window.registryCalls[0]?.args.fees)).toEqual({
+    first_round: '0', repeat_round: '1500000', fallback: '2000000',
+  });
+});
+
 test('wallet account can update auditor terms and immutable list revisions at full precision', async ({
   page,
 }) => {
   await openRegistry(page);
   await page.getByText('Auditor terms', { exact: true }).click();
   await expect(page.getByLabel('First round fee (CCD)')).toHaveValue('1.2');
+  await expect(page.getByLabel('Fallback arbitrator fee (CCD)')).toHaveValue('0');
   await page.getByLabel('First round fee (CCD)').fill('17.000001');
   await page.getByLabel('Available for new panels').uncheck();
   await page
@@ -268,7 +293,7 @@ test('wallet account can update auditor terms and immutable list revisions at fu
       fees: {
         first_round: '17000001',
         repeat_round: '2000000',
-        fallback: '3000000',
+        fallback: '0',
       },
     },
   });

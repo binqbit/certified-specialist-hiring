@@ -135,7 +135,8 @@ async fn review_round(
     for (who, answer, text) in reports {
         assert_eq!(case(f, key).phase, CasePhase::Panel(round));
         let report = store_material(f, id, proposal_id, DEPLOYMENT, text.as_bytes()).await;
-        f.registry_call(
+        let balance = f.account_balance(who);
+        let tx = f.registry_call(
             who,
             "submitReview",
             &SubmitReview {
@@ -145,6 +146,7 @@ async fn review_round(
                 report,
             },
         );
+        assert_eq!(f.account_balance(who) + tx.transaction_fee, balance);
         let record: Option<ReviewRecord> = audit_view(
             f,
             "viewReview",
@@ -155,7 +157,8 @@ async fn review_round(
             },
         );
         assert_eq!(record, Some(ReviewRecord { answer, report }));
-        records.push(json!({"auditor":who.to_string(),"answer":format!("{answer:?}"),"report":text,"digest":hex::encode(report)}));
+        records.push(json!({"auditor":who.to_string(),"answer":format!("{answer:?}"),"report":text,
+            "digest":hex::encode(report),"energy":tx.energy_used.energy,"networkFeeMicroCcd":tx.transaction_fee.micro_ccd}));
     }
     records
 }
@@ -309,7 +312,20 @@ fn collect(f: &mut Fixture, id: Digest, compensation: Amount) -> Value {
         assert_eq!(f.view::<Amount>("viewClaimable", &key).unwrap(), amount);
         assert!(amount > ZERO);
         let balance = f.account_balance(account);
+        let payload =
+            crate::booking::wasm_fixture::payload(f.address, "marketplace.withdraw", ZERO, &id);
+        let invoked = f
+            .chain
+            .contract_invoke(account, account.into(), 500_000.into(), payload.clone())
+            .unwrap();
+        let base_energy = concordium_rust_sdk::types::transactions::cost::base_cost(
+            concordium_rust_sdk::types::transactions::construct::TRANSACTION_HEADER_SIZE
+                + 1
+                + payload.size() as u64,
+            1,
+        );
         let tx = f.call(account, "withdraw", ZERO, &id).unwrap();
+        assert_eq!(tx.energy_used, invoked.energy_used + base_energy);
         let after = f.account_balance(account);
         assert_eq!(after + tx.transaction_fee, balance + amount);
         let ledger: ClaimBalance = f.view("viewClaimBalance", &key).unwrap();
@@ -321,7 +337,8 @@ fn collect(f: &mut Fixture, id: Digest, compensation: Amount) -> Value {
         total += amount;
         withdrawals.push(json!({"account":account.to_string(), "creditedMicroCcd":amount.micro_ccd,
             "withdrawnMicroCcd":ledger.withdrawn.micro_ccd,"accountBeforeMicroCcd":balance.micro_ccd,
-            "accountAfterMicroCcd":after.micro_ccd,"withdrawNetworkFeeMicroCcd":tx.transaction_fee.micro_ccd}));
+            "accountAfterMicroCcd":after.micro_ccd,"withdrawNetworkFeeMicroCcd":tx.transaction_fee.micro_ccd,
+            "invokeEnergy":invoked.energy_used.energy,"withdrawEnergy":tx.energy_used.energy}));
     }
     assert_eq!(total, escrow);
     assert_eq!(f.balance(), before - escrow);

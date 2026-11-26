@@ -2,7 +2,7 @@ import { detectConcordiumProvider, type SmartContractParameters } from '@concord
 import { ConcordiumGRPCClient } from '@concordium/web-sdk/grpc';
 import {
   AccountAddress, AccountTransactionType, BlockHash, CcdAmount, ContractAddress, Energy,
-  ModuleReference, Parameter, ReceiveName, TransactionHash, isRejectTransaction,
+  ModuleReference, Parameter, ReceiveName, TransactionHash, isRejectTransaction, type InvokeContractSuccessResult,
 } from '@concordium/web-sdk/types';
 import { matchesDirectUpdate, type Challenge } from 'qualified-booking-wallet/src/booking.ts';
 import type { Actor } from '../accounts/model';
@@ -13,7 +13,7 @@ export interface DeploymentPin {
   marketplaceModule: string;
 }
 
-export async function connection(state: DeploymentPin, actor: Actor) {
+export async function connection(state: DeploymentPin, actor: Actor, block?: BlockHash.Type) {
   const wallet = await detectConcordiumProvider(2500);
   const account = await wallet.getMostRecentlySelectedAccount();
   const expected = actor.id.replace(/^wallet:testnet:/, '');
@@ -34,7 +34,7 @@ export async function connection(state: DeploymentPin, actor: Actor) {
   );
   const instance = await client.getInstanceInfo(
     address,
-    consensus.lastFinalizedBlock,
+    block ?? consensus.lastFinalizedBlock,
   );
   if (
     BlockHash.toHexString(consensus.genesisBlock) !== state.genesisHash ||
@@ -56,7 +56,11 @@ export async function sendUpdate(
   args: SmartContractParameters,
   amount: CcdAmount.Type,
   contractName: 'marketplace' | 'auditor_registry' = 'marketplace',
-  beforeSign?: () => void | Promise<void>,
+  beforeSign?: (
+    simulation: InvokeContractSuccessResult,
+    address: ContractAddress.Type,
+    recipient: AccountAddress.Type,
+  ) => void | Promise<void>,
 ) {
   const { client, account, address, methods } = await connection(state, actor);
   if (
@@ -81,7 +85,7 @@ export async function sendUpdate(
     throw Error(
       'The contract rejected this preview. Refresh its finalized state and review the parameters before signing.',
     );
-  await beforeSign?.();
+  await beforeSign?.(sim, address, AccountAddress.fromBase58(account));
   const { wallet, account: signer } = await connection(state, actor);
   return wallet.sendTransaction(
     signer,
