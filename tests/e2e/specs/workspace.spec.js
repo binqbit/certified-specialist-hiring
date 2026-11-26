@@ -314,7 +314,9 @@ test('specialist and client agree to the same quote and a third account cannot s
     await expect(observer.getByRole('alert')).toContainText('Record not found');
 
     await specialist.getByRole('link', { name: 'Proposals', exact: true }).click();
-    await specialist.getByRole('link', { name: new RegExp(brief) }).click();
+    const inboxRow = specialist.getByRole('link', { name: new RegExp(brief) });
+    await expect(inboxRow).toContainText('Brief to review');
+    await inboxRow.click();
     await expect(specialist.getByRole('heading', { name: 'Import methods' })).toBeVisible();
     await expect(specialist.getByText('997.567')).toHaveCount(0);
     await specialist.getByRole('link', { name: 'Prepare quote' }).click();
@@ -324,6 +326,9 @@ test('specialist and client agree to the same quote and a third account cannot s
     await specialist.getByLabel('Estimated effort (minutes)').fill('110');
     await specialist.getByRole('button', { name: 'Send quote' }).click();
     await expect(specialist.getByText('1,700.5 CCD', { exact: true })).toBeVisible();
+    await specialist.getByRole('link', { name: 'Shared proposals', exact: true }).click();
+    await expect(inboxRow).toContainText('Awaiting client approval');
+    await inboxRow.click();
     await client.getByRole('button', { name: 'Refresh proposal' }).click();
     await expect(client.getByRole('complementary').filter({ has: client.getByRole('heading', { name: 'Proposal actions' }) }).getByText(/exceeds your remaining budget/)).toBeVisible();
     await expect(client.getByRole('button', { name: 'Agree to terms' })).toBeDisabled();

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Clock, FileWarning, HelpCircle, X } from 'lucide-react';
+import { Clock, FileWarning } from 'lucide-react';
 import { AccountAddress } from '@concordium/web-sdk/types';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
 import { ChoiceField } from '../shared/ChoiceField';
@@ -104,7 +104,6 @@ function tally(value: { yes: number; no: number; insufficient: number }) {
 }
 export function CaseActions({ w, actor, preview, id }: FormProps) {
   const c = w.case;
-  const [answer, setAnswer] = useState('Yes');
   if (!c) return null;
   const me = actor.id.replace(/^wallet:testnet:/, '');
   const response = w.role === 'buyer' || w.role === 'specialist';
@@ -135,41 +134,81 @@ export function CaseActions({ w, actor, preview, id }: FormProps) {
       );
   }
   const fallback = w.role === 'fallback' && c.phase === 'Fallback';
+  const stage = {
+    Response: c.response
+      ? 'Response submitted'
+      : 'Awaiting the respondent’s evidence',
+    First: 'First panel review',
+    Repeat: 'Repeat panel review',
+    Fallback: 'Fallback auditor review',
+    Decided:
+      c.decision === 'Yes'
+        ? 'Final verdict · claim upheld'
+        : c.decision === 'No'
+          ? 'Final verdict · claim dismissed'
+          : 'Final verdict issued',
+    Settled: 'Settlement agreed',
+    Unresolved:
+      'No verdict · the parties can agree on a replacement arbitrator',
+  }[c.phase];
+  const activeRound = ['Response', 'First', 'Repeat', 'Fallback'].includes(
+    c.phase,
+  );
+  const ownReport =
+    (c.phase === 'First' && c.ownFirstReport) ||
+    (c.phase === 'Repeat' && c.ownRepeatReport);
   return (
     <section className="record-reading stack">
       <h2>Audit case</h2>
+      <div>
+        <strong>{stage}</strong>
+        {activeRound && (
+          <p>
+            Round ends{' '}
+            <time dateTime={c.deadline}>
+              {new Date(c.deadline).toLocaleString('en', {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+                timeZone: 'UTC',
+              })}{' '}
+              UTC
+            </time>
+            .
+          </p>
+        )}
+        {ownReport && <p>Your report has been recorded for this round.</p>}
+      </div>
       <p>
-        {c.phase} · {new Date(c.deadline).toLocaleString()} · {c.ground} claim
+        Does the evidence support the claimant’s{' '}
+        {c.ground === 'Silence' ? 'non-response' : 'performance'} claim and
+        requested compensation of <strong>{formatCCD(c.compensation)}</strong>?
       </p>
-      <p>
-        Does the evidence support the claimant’s claim and requested
-        compensation of {formatCCD(c.compensation)}? A yes upholds the claim. A
-        no dismisses it. Question commitment{' '}
-        <span className="policy-id">{c.question}</span>
-      </p>
-      <dl className="funding-amounts">
-        {[
-          ['Claimant', c.claimant],
-          ['Respondent', c.respondent],
-          ['Disputed clause', c.clause],
-          ['Evidence', c.evidence],
-          ['Response', c.response],
-          ['First round', tally(c.first)],
-          ['Repeat round', tally(c.repeat)],
-          ['Fallback auditor', c.activeFallback],
-          ['Fallback report', c.fallbackReport],
-          ['Verdict', c.decision],
-          ['Your first report', c.ownFirstReport],
-          ['Your repeat report', c.ownRepeatReport],
-        ]
-          .filter(([, v]) => !!v)
-          .map(([label, v]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd className="policy-id">{v}</dd>
-            </div>
-          ))}
-      </dl>
+      <details className="work-details">
+        <summary>Parties, evidence and voting record</summary>
+        <dl className="funding-amounts">
+          {[
+            ['Claimant', c.claimant],
+            ['Respondent', c.respondent],
+            ['Disputed clause', c.clause],
+            ['Evidence', c.evidence],
+            ['Question commitment', c.question],
+            ['Response', c.response],
+            ['First round', tally(c.first)],
+            ['Repeat round', tally(c.repeat)],
+            ['Fallback auditor', c.activeFallback],
+            ['Fallback report', c.fallbackReport],
+            ['Your first report', c.ownFirstReport],
+            ['Your repeat report', c.ownRepeatReport],
+          ]
+            .filter(([, v]) => !!v)
+            .map(([label, v]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd className="policy-id">{v}</dd>
+              </div>
+            ))}
+        </dl>
+      </details>
       {response &&
         sameAccount(c.respondent, me) &&
         c.phase === 'Response' &&
@@ -204,9 +243,17 @@ export function CaseActions({ w, actor, preview, id }: FormProps) {
         )}
       {(panel || fallback) && (
         <WorkForm
+          key={c.id + c.phase}
           title="Review auditor decision"
           preview={preview}
           prepare={async (data) => {
+            const answer = data.get('answer');
+            if (
+              answer !== 'Yes' &&
+              answer !== 'No' &&
+              !(panel && answer === 'Insufficient')
+            )
+              throw Error('Choose your finding before reviewing the report.');
             await verifyQuestion();
             const digest = await upload(
               id,
@@ -239,24 +286,28 @@ export function CaseActions({ w, actor, preview, id }: FormProps) {
             };
           }}
         >
-          <ChoiceField
-            label="Answer to the case question"
-            value={answer}
-            onChange={setAnswer}
-            options={[
-              { value: 'Yes', label: 'Yes', icon: Check },
-              { value: 'No', label: 'No', icon: X },
-              ...(panel
-                ? [
-                    {
-                      value: 'Insufficient',
-                      label: 'Insufficient evidence',
-                      icon: HelpCircle,
-                    },
-                  ]
-                : []),
-            ]}
-          />
+          <fieldset className="work-answers">
+            <legend>Answer to the case question</legend>
+            <label>
+              <input type="radio" name="answer" value="Yes" required /> Yes ·
+              uphold the claim
+            </label>
+            <label>
+              <input type="radio" name="answer" value="No" required /> No ·
+              dismiss the claim
+            </label>
+            {panel && (
+              <label>
+                <input
+                  type="radio"
+                  name="answer"
+                  value="Insufficient"
+                  required
+                />{' '}
+                Insufficient evidence
+              </label>
+            )}
+          </fieldset>
           <FileField label="Private audit report" name="report" />
         </WorkForm>
       )}
@@ -318,7 +369,7 @@ function Replacement({ w, actor, preview }: FormProps) {
               ['Auditor', terms.auditor.account],
               ['Terms revision', terms.auditor.revision],
               ['Fee', formatCCD(terms.fee)],
-              ['Window', terms.window_ms + ' milliseconds'],
+              ['Decision window', Number(terms.window_ms) / 3600000 + ' hours'],
             ],
           })}
         />

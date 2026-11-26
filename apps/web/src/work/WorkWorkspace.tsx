@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
 import { message, useQuery } from '../shared/api';
 import { type Actor } from '../accounts/model';
-import { Back, Dialog, ErrorBox, GoLink, Loading } from '../shared/ui';
+import { Back, Dialog, ErrorBox, Loading } from '../shared/ui';
 import { finalized } from '../wallet/transactions';
 import { WalletReadError } from '../wallet/WalletReadError';
 import { useWalletAttempts, WalletAttempts } from '../wallet/WalletAttempts';
@@ -15,34 +15,21 @@ import { Materials, workPath } from './materials';
 import type { Action, Work, WorkView } from './model';
 import { sign, target, type WorkUpdate } from './transaction';
 import { reviewWithdrawal } from './withdrawal';
+import './work.css';
 
-export function WorkAssignments({ actor }: { actor: Actor }) {
-  const q = useQuery<{ items: { proposalId: string; requestId: string }[] }>(
-    '/work/assignments',
-    actor.id,
-  );
-  if (q.error) return <ErrorBox retry={q.reload}>{q.error}</ErrorBox>;
-  if (!q.data?.items.length) return null;
-  return (
-    <section className="record-reading">
-      <h2>Assigned audit cases</h2>
-      <ul>
-        {q.data.items.map((item) => (
-          <li key={item.requestId}>
-            <GoLink to={'/proposals/' + item.proposalId + '/work'}>
-              Review booking {item.requestId.slice(0, 12)}
-            </GoLink>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 export function WorkWorkspace({ actor, id }: { actor: Actor; id: string }) {
   const q = useQuery<WorkView>(workPath(id), actor.id);
+  const work = q.data?.supported ? q.data : undefined;
+  const reviewer = work?.role === 'panel' || work?.role === 'fallback';
   return (
     <>
-      <Back to="/workspace/proposals">My proposals</Back>
+      {reviewer ? (
+        <Back to="/workspace/audits">My audit cases</Back>
+      ) : work ? (
+        <Back to={'/proposals/' + id}>Proposal details</Back>
+      ) : (
+        <Back to="/workspace">My workspace</Back>
+      )}
       <header className="page-title">
         <h1>Work and review</h1>
       </header>
@@ -188,21 +175,42 @@ function WorkBody({
     },
   };
   return (
-    <article className="work-record stack">
-      <section className="record-reading stack compact">
+    <article className="work-record work-execution">
+      <section className="record-heading work-summary">
         <h2>{phaseText[w.phase]}</h2>
-        <p>
-          Version {w.version} · {formatCCD(w.price)} work price · {w.minutes}{' '}
-          minutes · due {new Date(w.deadline).toLocaleString()}.
-        </p>
-        <p className="policy-id">Agreement {w.agreement}</p>
-        {w.phase !== 'Closed' && (
+        {w.phase === 'Working' && (
           <p>
-            Preparing a file for Wallet uploads it to this private booking. Both
-            parties can open it from that point.
+            {w.role === 'specialist'
+              ? 'Submit the work file when it is ready for the client.'
+              : 'The specialist is preparing the delivery. You can review the file once it is available.'}
           </p>
         )}
-        {w.phase === 'Closed' ? (
+        {w.phase === 'CorrectionRequested' && (
+          <p>
+            {w.role === 'specialist'
+              ? 'Read the correction instructions in the private materials and submit a revised delivery.'
+              : 'The specialist has your correction instructions. The next delivery returns to you for review.'}
+          </p>
+        )}
+        {w.phase === 'Review' && (
+          <p>
+            {w.role === 'buyer'
+              ? 'Check the delivered file before accepting the work.'
+              : 'The client can now review your delivery.'}
+          </p>
+        )}
+        {w.phase === 'AwaitingConfirmation' && (
+          <p>
+            The specialist must confirm the funded booking before work can
+            begin.
+          </p>
+        )}
+        {w.phase === 'AwaitingAccess' && (
+          <p>
+            The client’s review period starts when proof of access is recorded.
+          </p>
+        )}
+        {w.phase === 'Closed' && (
           <p>
             {{
               Accepted: 'The client accepted the delivery.',
@@ -215,13 +223,39 @@ function WorkBody({
             Your credited balance is {formatCCD(w.claimBalance.credited)},
             including {formatCCD(w.claimBalance.withdrawn)} already withdrawn.
           </p>
-        ) : (
+        )}
+        <dl className="term-metrics work-terms">
+          <div>
+            <dt>Work price</dt>
+            <dd>{formatCCD(w.price)}</dd>
+          </div>
+          <div>
+            <dt>Agreed time</dt>
+            <dd>{w.minutes} minutes</dd>
+          </div>
+          <div>
+            <dt>Delivery deadline</dt>
+            <dd>
+              <time dateTime={w.deadline}>
+                {new Date(w.deadline).toLocaleString('en', {
+                  dateStyle: 'medium',
+                  timeStyle: 'short',
+                  timeZone: 'UTC',
+                })}{' '}
+                UTC
+              </time>
+            </dd>
+          </div>
+        </dl>
+        <details className="work-details">
+          <summary>Agreement version {w.version} and reserves</summary>
+          <p className="policy-id">Agreement {w.agreement}</p>
           <p>
             Held in the contract · Work {formatCCD(w.reserves.work)} · Client
             deposit {formatCCD(w.reserves.buyer)} · Specialist deposit{' '}
             {formatCCD(w.reserves.specialist)}
           </p>
-        )}
+        </details>
         {w.correctionReason && (
           <p className="policy-id">
             Correction instructions {w.correctionReason}
@@ -271,7 +305,18 @@ function WorkBody({
         </section>
       )}
       {error && <ErrorBox>{error}</ErrorBox>}
-      <Materials actor={actor} id={id} items={w.materials} />
+      {!pending && !journal.pending && BigInt(w.claimable) > 0n && (
+        <section className="record-reading">
+          <h2>Available to withdraw</h2>
+          <p>{formatCCD(w.claimable)} to your signed-in account.</p>
+          <WorkForm
+            title="Review withdrawal"
+            preview={panel.preview}
+            prepare={() => reviewWithdrawal(w, actor)}
+          />
+        </section>
+      )}
+      <Materials actor={actor} id={id} work={w} />
       {!pending && !journal.pending && (
         <>
           <DeliveryActions {...panel} />
@@ -279,17 +324,6 @@ function WorkBody({
           <CaseActions {...panel} />
           <Settlements {...panel} />
           <Opening {...panel} />
-          {BigInt(w.claimable) > 0n && (
-            <section className="record-reading">
-              <h2>Available to withdraw</h2>
-              <p>{formatCCD(w.claimable)} to your signed-in account.</p>
-              <WorkForm
-                title="Review withdrawal"
-                preview={panel.preview}
-                prepare={() => reviewWithdrawal(w, actor)}
-              />
-            </section>
-          )}
         </>
       )}
       {action && (

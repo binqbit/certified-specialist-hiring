@@ -23,15 +23,29 @@ export const documents = {
       {
         id: 'agree', title: 'Review the quote together',
         text: [
-          'The specialist can propose a fixed price, effort and deadline. Both parties can review the quote history. When you agree, the workspace records the version you accepted. The rate in the directory is a guide to pricing.',
+          'Each party can inspect the evidence and unknowns in their private assessment. Use the shared conversation to clarify the scope. You can answer questions yourself or give your agent permission to help.',
+          'A quote sets the fixed price, effort and deadline. Sending a quote yourself as the specialist records your approval. An agent’s quote needs both owners to approve it. A revision needs fresh approvals before the client can fund the booking.',
         ],
       },
       {
         id: 'book', title: 'Book with a wallet',
         text: [
           'On a configured Concordium Testnet deployment, the client reviews the work price, separate dispute deposits, auditor panel and deadlines before approving funding in their wallet. A specialist can then present the required Web3 ID proof and approve the confirmation transaction.',
-          'Confirmation reserves the hours and the specialist’s deposit together. In a work-enabled booking, the specialist submits a version of the work and the platform checks that its exact file is available. The client can then accept it or request an included correction. Each payee withdraws their credited amount in Wallet.',
-          'In a local workspace, the sample accounts let you try the directory and quote flow with synthetic data. Anyone who can open that local workspace can select those accounts. For help with a booking or a listing, email the operator.',
+          'Confirmation reserves the hours and the specialist’s deposit together. In the local workspace, the sample accounts let you try discovery and negotiation with synthetic data. Anyone with access to that workspace can select those accounts.',
+        ],
+      },
+      {
+        id: 'delivery', title: 'Review delivery and changes',
+        text: [
+          'For a work-enabled booking, open Work and review from the proposal. Once access to the delivery is recorded, check that version against the acceptance criteria. You can accept the work or request an available included correction.',
+          'If the specialist proposes extra work, review the added time, price and deadline. The current agreement stays in force until the client approves the change and funds any surcharge.',
+        ],
+      },
+      {
+        id: 'dispute', title: 'Resolve a dispute and withdraw',
+        text: [
+          'A claim identifies the issue and supporting evidence. The other party can respond. Assigned reviewers open Audit cases in their workspace, examine the question and submit their own reports. The agreed rules determine whether another review round is needed.',
+          'When the work closes, open Work and review to see any credit available to your account. Review the withdrawal and its network fee before signing. For help with a booking or listing, contact the operator.',
         ],
         email: true,
       },

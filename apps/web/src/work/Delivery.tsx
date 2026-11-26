@@ -1,5 +1,5 @@
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
-import { bytes, delivery, hex, optional } from './model';
+import { bytes, delivery, hex, optional, type Action } from './model';
 import { WorkForm, type FormProps } from './forms';
 import { file, FileField, upload } from './materials';
 
@@ -7,6 +7,7 @@ export function DeliveryActions({ id, actor, w, preview }: FormProps) {
   const d = w.latestDelivery,
     editable = w.phase === 'Working' || w.phase === 'CorrectionRequested';
   if (w.role !== 'buyer' && w.role !== 'specialist') return null;
+  if (!d && !(editable && w.role === 'specialist')) return null;
   const late =
     w.phase === 'Disputed' &&
     w.case?.ground === 'Silence' &&
@@ -37,6 +38,12 @@ export function DeliveryActions({ id, actor, w, preview }: FormProps) {
               file(data, 'delivery'),
               actor,
             );
+            const details: Action['details'] = [['Content', content]];
+            if (w.invoiceHash)
+              details.push([
+                'Pending change',
+                'Submitting the delivery clears the unapproved change.',
+              ]);
             return {
               method: 'submitDelivery',
               title: 'Submit delivery',
@@ -46,11 +53,14 @@ export function DeliveryActions({ id, actor, w, preview }: FormProps) {
                 previous_delivery: optional(d?.content),
                 content: bytes(content),
               },
-              details: [['Content', content]],
+              details,
             };
           }}
         >
           <FileField name="delivery" label="Work file for the client" />
+          {w.invoiceHash && (
+            <p>Submitting the delivery clears the unapproved change.</p>
+          )}
         </WorkForm>
       )}
       {w.phase === 'AwaitingAccess' &&
@@ -91,7 +101,13 @@ export function DeliveryActions({ id, actor, w, preview }: FormProps) {
             args: delivery(w),
             details: [
               ['Content', d.content],
-              ['Work price', formatCCD(w.price)],
+              ['Work price credited to the specialist', formatCCD(w.price)],
+              [
+                'On acceptance',
+                late
+                  ? 'This closes the booking and the non-response dispute. The parties share any earned audit fees equally.'
+                  : 'This closes the booking. No further corrections can be requested.',
+              ],
             ],
           })}
         />

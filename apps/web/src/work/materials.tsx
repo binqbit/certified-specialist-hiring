@@ -1,8 +1,9 @@
+import '../shared/file-input.css';
 import { useState } from 'react';
 import { api, message } from '../shared/api';
 import { type Actor } from '../accounts/model';
 import { ErrorBox, Field } from '../shared/ui';
-import type { Material, MaterialKind } from './model';
+import type { Material, MaterialKind, Work } from './model';
 import { hex } from './model';
 export const workPath = (id: string) =>
   '/proposals/' + encodeURIComponent(id) + '/work';
@@ -34,8 +35,11 @@ export async function upload(
 }
 export function FileField({ name, label }: { name: string; label: string }) {
   return (
-    <Field label={label}>
-      <input required type="file" name={name} />
+    <Field
+      label={label}
+      help="Up to 16 MiB. Reviewing shares the file with the booking parties before you sign."
+    >
+      <input required className="document-file" type="file" name={name} />
     </Field>
   );
 }
@@ -62,11 +66,11 @@ export async function readMaterial(id: string, digest: string, actor: Actor) {
 }
 export function Materials({
   id,
-  items,
+  work,
   actor,
 }: {
   id: string;
-  items: Material[];
+  work: Work;
   actor: Actor;
 }) {
   const [error, setError] = useState('');
@@ -90,14 +94,22 @@ export function Materials({
       setBusy('');
     }
   }
-  if (!items.length) return null;
+  if (!work.materials.length) return null;
   return (
     <section className="record-reading">
       <h2>Private materials</h2>
       <ul className="agent-receipts">
-        {items.map((m) => (
+        {work.materials.map((m) => (
           <li key={[m.agreement, m.kind, m.digest, m.uploader].join('/')}>
-            <strong>{m.kind}</strong> · {m.bytes.toLocaleString()} bytes
+            <strong>
+              {m.kind === 'delivery' &&
+              m.digest === work.latestDelivery?.content
+                ? 'Current delivery'
+                : m.kind === 'correction' && m.digest === work.correctionReason
+                  ? 'Current correction instructions'
+                  : m.kind}
+            </strong>{' '}
+            · {m.bytes.toLocaleString()} bytes
             {m.uploader && (
               <p className="policy-id">
                 Uploaded by{' '}

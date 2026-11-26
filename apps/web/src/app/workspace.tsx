@@ -7,6 +7,7 @@ import {
   Handshake,
   Store,
   BookOpen,
+  Scale,
 } from 'lucide-react';
 import { useQuery } from '../shared/api';
 import type { Actor } from '../accounts/model';
@@ -14,14 +15,10 @@ import type { Brief, Offer, Proposal } from '../marketplace/model';
 import { ProfilePhoto } from '../accounts/ProfilePhoto';
 import { ccd, dateLabel } from '../shared/format';
 import { Empty, ErrorBox, GoLink, Loading } from '../shared/ui';
-import { Status } from '../marketplace/labels';
+import { statusLabel } from '../marketplace/labels';
+import { AuditAssignments } from '../work/AuditAssignments';
 
 const RegistryWorkspace = lazy(() => import('../registry/RegistryWorkspace'));
-const WorkAssignments = lazy(() =>
-  import('../work/WorkWorkspace').then((module) => ({
-    default: module.WorkAssignments,
-  })),
-);
 const SpecialistSetup = lazy(() =>
   import('../booking/SpecialistSetup').then((module) => ({
     default: module.SpecialistSetup,
@@ -34,24 +31,25 @@ export function Workspace({
   refreshProfile,
 }: {
   actor: Actor;
-  tab: 'briefs' | 'proposals' | 'offers' | 'registry';
+  tab: 'briefs' | 'proposals' | 'offers' | 'audits' | 'registry';
   refreshProfile: () => Promise<void>;
 }) {
+  const wallet = actor.id.startsWith('wallet:testnet:');
   const tabs = [
     { id: 'briefs', label: 'Briefs', icon: FileText },
     { id: 'proposals', label: 'Proposals', icon: Handshake },
     { id: 'offers', label: 'My offers', icon: Store },
-    ...(actor.id.startsWith('wallet:testnet:')
-      ? [{ id: 'registry', label: 'Public registries', icon: BookOpen }]
+    ...(wallet
+      ? [
+          { id: 'audits', label: 'Audit cases', icon: Scale },
+          { id: 'registry', label: 'Public registries', icon: BookOpen },
+        ]
       : []),
   ];
   return (
     <div className="workspace-home">
       <div className="page-title">
         <h1>My workspace</h1>
-        <p>
-          Manage your private briefs, shared proposals and specialist offers.
-        </p>
       </div>
       <nav className="tabs" aria-label="Workspace">
         {tabs.map((t) => (
@@ -67,8 +65,11 @@ export function Workspace({
       </nav>
       {tab === 'briefs' ? (
         <BriefList actor={actor} />
+      ) : tab === 'audits' ? (
+        wallet ? <AuditAssignments actor={actor} /> :
+          <Empty title="Sign in with a Testnet wallet to view your assigned audit cases." />
       ) : tab === 'registry' ? (
-        actor.id.startsWith('wallet:testnet:') ? (
+        wallet ? (
           <Suspense fallback={<Loading />}>
             <RegistryWorkspace key={actor.id} actor={actor} />
           </Suspense>
@@ -76,18 +77,11 @@ export function Workspace({
           <Empty title="Sign in with a Testnet wallet to manage public registries." />
         )
       ) : tab === 'proposals' ? (
-        <>
-          <ProposalList actor={actor} />
-          {actor.id.startsWith('wallet:') && (
-            <Suspense fallback={<Loading />}>
-              <WorkAssignments actor={actor} />
-            </Suspense>
-          )}
-        </>
+        <ProposalList actor={actor} />
       ) : (
         <div className="stack">
-          <ProfilePhoto actor={actor} onSaved={refreshProfile} />
           <OfferList actor={actor} />
+          <ProfilePhoto actor={actor} onSaved={refreshProfile} />
           <Suspense fallback={<Loading />}>
             <SpecialistSetup actor={actor} />
           </Suspense>
@@ -238,11 +232,25 @@ function ProposalList({ actor }: { actor: Actor }) {
                 ' · ' +
                 p.offerTitle
               }
-              trailing={<Status value={p.status} />}
+              trailing={
+                <span className={'status ' + p.status}>{proposalStatus(p, actor)}</span>
+              }
             />
           ))}
         </ul>
       )}
     </section>
   );
+}
+
+function proposalStatus(proposal: Proposal, actor: Actor) {
+  const client = actor.id === proposal.clientId;
+  if (proposal.status === 'invited') return client ? 'Awaiting quote' : 'Brief to review';
+  const terms = proposal.versions.at(-1);
+  if (proposal.status === 'quoted' && terms) {
+    const approved = client ? terms.clientApproved : terms.specialistApproved;
+    if (!approved) return 'Quote to review';
+    return client ? 'Awaiting specialist approval' : 'Awaiting client approval';
+  }
+  return statusLabel[proposal.status];
 }

@@ -35,6 +35,7 @@ export default function PrivateWorkspace({
       id === 'briefs' ||
       id === 'proposals' ||
       id === 'offers' ||
+      id === 'audits' ||
       id === 'registry')
   )
     return (
@@ -42,7 +43,7 @@ export default function PrivateWorkspace({
         actor={actor}
         refreshProfile={refreshProfile}
         tab={
-          id === 'proposals' || id === 'offers' || id === 'registry'
+          id === 'proposals' || id === 'offers' || id === 'registry' || id === 'audits'
             ? id
             : 'briefs'
         }

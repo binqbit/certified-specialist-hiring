@@ -102,7 +102,7 @@ function disputed(s) {
   );
   s.case = c;
 }
-async function open(page, s, files = new Map()) {
+async function open(page, s, files = new Map(), entryPath = '/proposals/work-check/work') {
   const uploads = [];
   const account = accounts[s.role];
   await page.addInitScript(
@@ -134,6 +134,10 @@ async function open(page, s, files = new Map()) {
       });
     if (path === '/api/chain')
       return route.fulfill({ json: { genesisHash: s.genesisHash } });
+    if (path === '/api/work/assignments') {
+      expect(req.headers()['x-csh-actor']).toBe('wallet:testnet:' + account);
+      return route.fulfill({ json: { items: [{ requestId: s.requestId, proposalId: 'work-check' }] } });
+    }
     if (path === origin) return route.fulfill({ json: s });
     if (path.startsWith(origin + '/materials/')) {
       expect(req.headers()['x-csh-actor']).toBe('wallet:testnet:' + account);
@@ -154,12 +158,23 @@ async function open(page, s, files = new Map()) {
     }
     return route.abort();
   });
-  await page.goto('/proposals/work-check/work');
-  await expect(
-    page.getByRole('heading', { name: 'Work and review' }),
-  ).toBeVisible();
+  await page.goto(entryPath);
+  await expect(page.getByRole('heading', {
+    name: entryPath === '/workspace/audits' ? 'Assigned audit cases' : 'Work and review',
+  })).toBeVisible();
   return uploads;
 }
+test('client sees who acts next before delivery, without empty action sections', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  const work = snapshot('buyer');
+  await open(page, work);
+  await expect(page.getByText(/specialist is preparing the delivery/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Delivery', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Changes to the agreement' })).toHaveCount(0);
+  await page.getByText('Agreement version 1 and reserves').click();
+  await expect(page.getByText('Agreement ' + work.agreement, { exact: true })).toBeVisible();
+});
+
 test('specialist uploads exact bytes and refuses a changed delivery schema before reaching Wallet', async ({
   page,
 }) => {
@@ -203,10 +218,13 @@ test('client can review exactly the accessible delivery and an included correcti
       createdAt: '2026-01-01T08:00:00Z',
     },
   ];
-  const uploads = await open(page, s, new Map([[hash(data), data]]));
-  await expect(page.getByText('Uploaded by ' + accounts.specialist)).toBeVisible();
+  const olderFile = Buffer.from('previous version');
+  s.materials.unshift({ ...s.materials[0], digest: hash(olderFile), bytes: olderFile.length });
+  const uploads = await open(page, s, new Map([[hash(data), data], [hash(olderFile), olderFile]]));
+  const deliveryFile = page.getByRole('listitem').filter({has: page.getByText('Current delivery', {exact: true})});
+  await expect(deliveryFile.getByText('Uploaded by ' + accounts.specialist)).toBeVisible();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download verified file' }).click();
+  await deliveryFile.getByRole('button', { name: 'Download verified file' }).click();
   expect((await download).suggestedFilename()).toContain(hash(data));
   await page.getByRole('button', { name: 'Review acceptance' }).click();
   await expect(page.getByRole('dialog')).toContainText(hash(data));
@@ -231,11 +249,23 @@ test('assigned auditor reviews a verified financial question and cannot change t
   const s = snapshot('panel');
   disputed(s);
   const uploads = await open(page, s);
+  const answer = page.getByRole('radio', { name: 'No · dismiss the claim' });
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  await expect(page.getByText('First panel review', { exact: true })).toBeVisible();
+  await page.getByText('Parties, evidence and voting record').click();
+  const identifiers = page.locator('.work-details dd');
+  expect(await identifiers.evaluateAll((items) => items.every((el) =>
+    el.getBoundingClientRect().right <= document.documentElement.clientWidth && el.scrollWidth <= el.clientWidth + 1
+  ))).toBe(true);
   await page.getByLabel('Private audit report').setInputFiles({
     name: 'audit.txt',
     mimeType: 'text/plain',
     buffer: Buffer.from('checked evidence'),
   });
+  await page.getByRole('button', { name: 'Review auditor decision' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(uploads).toHaveLength(0);
+  await answer.check();
   await page.getByRole('button', { name: 'Review auditor decision' }).click();
   await expect(page.getByRole('dialog')).toContainText('Submit panel review');
   expect(
@@ -243,6 +273,7 @@ test('assigned auditor reviews a verified financial question and cannot change t
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  await expect(page.getByRole('dialog').getByText('No', { exact: true })).toBeVisible();
   expect(uploads[0].kind).toBe('report');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByText('Settle by mutual agreement')).toHaveCount(0);
@@ -256,6 +287,7 @@ test('assigned auditor reviews a verified financial question and cannot change t
     mimeType: 'text/plain',
     buffer: Buffer.from('checked evidence'),
   });
+  await answer.check();
   await page.getByRole('button', { name: 'Review auditor decision' }).click();
   await expect(page.getByRole('alert')).toContainText(
     'differ from the committed financial question',
@@ -435,4 +467,28 @@ test('reviewer sees the net wallet effect and a changed payout is caught before 
   await page.getByRole('button', { name: 'Review withdrawal' }).click();
   await expect(dialog).toContainText('4.997956 CCD');
   await expect(dialog).not.toContainText('The network fee exceeds your withdrawal.');
+});
+
+test('reviewer can open and return to their own audit list on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  const work = snapshot('panel');
+  disputed(work);
+  await open(page, work, new Map(), '/workspace/audits');
+  const nav = page.getByRole('navigation', { name: 'Workspace', exact: true });
+  const selected = nav.getByRole('link', { name: 'Audit cases' });
+  await expect(selected).toHaveAttribute('aria-current', 'page');
+  for (const link of await nav.getByRole('link').all()) {
+    const bounds = await link.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+  }
+  const booking = page.getByRole('link', { name: 'Review booking ' + work.requestId });
+  await booking.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Work and review' })).toBeVisible();
+  await page.getByRole('link', { name: 'My audit cases' }).press('Enter');
+  await expect(booking).toBeVisible();
+  await page.route('**/api/work/assignments', route => route.fulfill({ json: { items: [] } }));
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'No assigned audit cases' })).toBeVisible();
 });

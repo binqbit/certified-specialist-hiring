@@ -20,11 +20,23 @@ export function Changes({ id, actor, w, preview }: FormProps) {
     { id: number; date: string; minutes: string }[]
   >([]);
   if (!editable || (w.role !== 'buyer' && w.role !== 'specialist')) return null;
+  if (w.role === 'buyer' && !w.invoiceHash) return null;
   return (
     <section className="record-reading stack">
       <h2>Changes to the agreement</h2>
+      {w.invoiceHash && !invoice && (
+        <p>
+          A change is pending. Its terms must be available before you can review
+          it. The current agreement still applies.
+        </p>
+      )}
       {invoice && w.invoiceHash && (
         <div className="stack compact">
+          <p>
+            {w.role === 'buyer'
+              ? 'Only approve if you accept the new terms. Leaving this change unapproved keeps the current agreement in force.'
+              : 'The client must approve this change before the new price or schedule takes effect.'}
+          </p>
           <p>
             Proposed change · {invoice.added_minutes} additional minutes ·{' '}
             {formatCCD(invoice.surcharge)} surcharge · due{' '}

@@ -57,6 +57,8 @@ Open **Work and review** on a confirmed work-enabled booking to submit a version
 
 The parties can agree a replacement for a fallback arbitrator whose window elapsed. A compromise or late acceptance splits fees for completed reviews, and the specialist covers the last microCCD if the total is odd. The contract credits the unused deposits back to their respective owners.
 
+Panel members and fallback auditors can find assigned bookings under **My workspace → Audit cases** with their Testnet account. Open the booking to see the current round, deadline and evidence. When a vote is available, choose an answer and attach the report before reviewing the wallet action.
+
 ## Public registries
 
 Sign in with a Testnet wallet and open **My workspace → Public registries**. Under **Auditor terms**, publish your availability, the hash of your published terms, and separate fees for the first round, repeat round and fallback assignment. Under **Auditor lists**, open a list ID under your own account to create or revise a named list of registered auditor addresses. Wallet shows the exact update and network fee. Existing offers can keep using their selected revision.
