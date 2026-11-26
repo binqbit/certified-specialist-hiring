@@ -1,3 +1,4 @@
+import { DocumentHash } from './DocumentHash';
 import { useState } from 'react';
 import { Field, Fields } from '../shared/ui';
 import { bytes } from '../wallet/values';
@@ -221,9 +222,12 @@ export function ProgrammeSettings({ publish }: Publisher) {
       <Field label="Issuer public key">
         <input required name="issuer" pattern="[a-fA-F0-9]{64}" />
       </Field>
-      <Field label="Schema SHA-256">
-        <input required name="schema" pattern="[a-fA-F0-9]{64}" />
-      </Field>
+      <DocumentHash
+        label="Schema SHA-256"
+        name="schema"
+        fileLabel="Issuer schema file"
+        help="Use the exact credential schema referenced by the issuer’s registry."
+      />
       <Fields>
         <Field label="Credential type">
           <input required name="type" placeholder="ProfessionalQualification" />

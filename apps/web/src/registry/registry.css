@@ -1,0 +1,19 @@
+.registry-document > details {
+  margin-top: 8px;
+}
+.registry-document > details > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 14px;
+}
+.registry-document details[open] > summary {
+  margin-bottom: 8px;
+}
+.registry-hash-status {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.registry-hash-status:empty {
+  margin: 0;
+}

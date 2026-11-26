@@ -1,0 +1,14 @@
+.field .document-file {
+  padding: 4px;
+}
+.field .document-file::file-selector-button {
+  margin-inline-end: 10px;
+  padding: 5px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

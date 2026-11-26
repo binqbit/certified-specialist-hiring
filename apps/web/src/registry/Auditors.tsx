@@ -1,3 +1,4 @@
+import { DocumentHash } from './DocumentHash';
 import { AccountAddress } from '@concordium/web-sdk/types';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
@@ -49,8 +50,8 @@ export function AuditorSettings({ account, publish }: Publisher) {
         {current
           ? 'Current terms revision ' + current.revision + '.'
           : 'Register this wallet account as an auditor.'}{' '}
-        These are gross rewards for submitted reports. Allow for the network cost
-        of submitting each report and withdrawing the reward for a booking.
+        These are gross rewards for submitted reports. Allow for the network
+        cost of submitting each report and withdrawing the reward for a booking.
       </p>
       <Fields>
         {(
@@ -70,17 +71,13 @@ export function AuditorSettings({ account, publish }: Publisher) {
           </Field>
         ))}
       </Fields>
-      <Field
+      <DocumentHash
         label="Published terms SHA-256"
-        help="Use the hash of the exact terms document shared with clients."
-      >
-        <input
-          required
-          name="termsHash"
-          pattern="[a-fA-F0-9]{64}"
-          defaultValue={current?.termsHash}
-        />
-      </Field>
+        name="termsHash"
+        fileLabel="Published terms document"
+        initial={current?.termsHash}
+        help="Use the exact terms document shared with clients."
+      />
       <label>
         <input
           type="checkbox"

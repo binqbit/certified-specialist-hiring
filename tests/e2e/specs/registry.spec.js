@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { createHash } from 'node:crypto';
 
 const owner = '3GKDbmee6YMkugwU865iv3yQejHSVTuL3EeyjsZaiYA9AnBC2p';
 const revision = '9007199254740993';
@@ -253,7 +254,17 @@ test('new auditors choose every tariff and can explicitly publish a zero fee', a
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('required', '');
   }
-  await page.getByLabel('Published terms SHA-256').fill('55'.repeat(32));
+  const terms = Buffer.from('Auditor terms v1\n');
+  const termsField = page.getByLabel('Published terms SHA-256');
+  await page.getByText('Calculate from the published terms document', { exact: true }).click();
+  await page.getByLabel('Published terms document').setInputFiles({name: 'terms.txt', mimeType:'text/plain', buffer: terms});
+  await expect(termsField).toHaveValue(createHash('sha256').update(terms).digest('hex'));
+  await expect(page.getByText('Calculated from terms.txt.')).toBeVisible();
+  const fileControl = page.getByLabel('Published terms document');
+  await expect(fileControl).toHaveValue(/terms\.txt$/);
+  await termsField.fill('55'.repeat(32));
+  await expect(fileControl).toHaveValue('');
+  await expect(page.getByText('Calculated from terms.txt.')).toHaveCount(0);
   await first.fill('0');
   await repeat.fill('1.5');
   const register = page.getByRole('button', { name: 'Register as auditor in Wallet' });
