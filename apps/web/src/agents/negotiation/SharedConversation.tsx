@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import type { Actor } from '../../accounts/model';
-import { useQuery, useWrite } from '../../shared/api';
+import { useWrite } from '../../shared/api';
 import { ChoiceField } from '../../shared/ChoiceField';
-import { ErrorBox, Loading } from '../../shared/ui';
+import { ErrorBox } from '../../shared/ui';
 import { safeSource } from '../../evidence/source-url';
 import { topics, questionChoices, type AgentContext } from './context';
 import { ClarificationReply } from './ClarificationReply';
@@ -71,7 +71,17 @@ function AskQuestion({
         {action.busy ? 'Sharing question…' : 'Share question'}
       </button>
       {action.error && (
-        <ErrorBox retry={action.conflict ? refresh : undefined}>
+        <ErrorBox
+          label="Refresh questions"
+          retry={
+            action.conflict
+              ? () => {
+                  action.resetError();
+                  refresh();
+                }
+              : undefined
+          }
+        >
           {action.error}
         </ErrorBox>
       )}
@@ -81,40 +91,24 @@ function AskQuestion({
 
 export function SharedConversation({
   actor,
-  proposalId,
-  revision,
-  refreshProposal,
-  onShared,
+  ctx,
+  path,
+  refresh,
+  reload,
 }: {
   actor: Actor;
-  proposalId: string;
-  revision: number;
-  refreshProposal: () => void;
-  onShared: () => void;
+  ctx: AgentContext;
+  path: string;
+  refresh: () => void;
+  reload: () => void;
 }) {
-  const path = '/proposals/' + encodeURIComponent(proposalId) + '/agent';
-  const query = useQuery<AgentContext>(path + '/context', actor.id);
-  if (query.error)
-    return <ErrorBox retry={query.reload}>{query.error}</ErrorBox>;
-  const ctx = query.data;
-  if (!ctx) return <Loading />;
-  if (ctx.revision !== revision)
-    return (
-      <ErrorBox retry={refreshProposal} label="Refresh proposal">
-        The proposal changed. Refresh before sharing a question or reply.
-      </ErrorBox>
-    );
   const counterpart = ctx.role === 'client' ? 'Specialist' : 'Client';
   const open = ctx.status === 'quoted' || ctx.status === 'invited';
-  function refresh() {
-    query.reload();
-    onShared();
-  }
   return (
     <div className="agent-content stack">
       <div className="section-head">
         <p>Both participants can read the questions and replies.</p>
-        <button className="text-link" type="button" onClick={query.reload}>
+        <button className="text-link" type="button" onClick={reload}>
           Refresh conversation
         </button>
       </div>

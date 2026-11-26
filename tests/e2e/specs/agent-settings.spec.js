@@ -34,7 +34,7 @@ test('specialist saves private limits, grants and revokes quote permission', asy
   await page.getByText('Private agent settings and activity', { exact: true }).click();
   await expect(page.getByText('No agent activity for this proposal yet.')).toBeVisible();
   const save = page.getByRole('button', { name: 'Save quote limits' });
-  const enable = page.getByRole('button', { name: 'Enable quote permission' });
+  const enable = page.getByRole('button', { name: 'Enable selected permissions' });
   const expiry = page.getByLabel('Permission expires (your local time)');
   await expect(enable).toHaveCount(0);
   await page.getByLabel('Minimum fixed price (CCD)').fill('25.500001');
@@ -53,12 +53,12 @@ test('specialist saves private limits, grants and revokes quote permission', asy
   await enable.click();
   await expect(page.getByText(/^Enabled until /)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await olderTab.getByRole('button', { name: 'Enable quote permission' }).click();
+  await olderTab.getByRole('button', { name: 'Enable selected permissions' }).click();
   await olderTab.getByRole('button', { name: 'Discard edits and reload settings' }).click();
   await expect(olderTab.getByText(/^Enabled until /)).toBeVisible();
   await olderTab.close();
   await page.getByRole('button', { name: 'Revoke permission' }).click();
-  await expect(page.getByText('Quote permission revoked.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Agent permission revoked.', { exact: true })).toBeVisible();
   await expect(page.getByText('Permission is off.', { exact: true })).toBeVisible();
 
   const agent = '/proposals/' + proposal.id + '/agent';

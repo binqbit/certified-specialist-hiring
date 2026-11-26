@@ -143,5 +143,9 @@ export function useWrite(actor: { id: string }) {
     },
     [actor.id],
   );
-  return { write, busy, error, conflict };
+  function resetError() {
+    setError('');
+    setConflict(false);
+  }
+  return { write, busy, error, conflict, resetError };
 }

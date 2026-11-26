@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react';
-import type { FormEvent, RefObject } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
+import {
+  ChevronDown,
+  LockKeyhole,
+  MessagesSquare,
+  type LucideIcon,
+} from 'lucide-react';
 import type { Actor } from '../../accounts/model';
 import type { Proposal } from '../../marketplace/model';
 import { message, useQuery, useWrite } from '../../shared/api';
@@ -186,7 +192,7 @@ function OwnerControls({
     );
     if (result)
       updated(
-        allow ? 'Quote permission enabled.' : 'Quote permission revoked.',
+        allow ? 'Agent permission enabled.' : 'Agent permission revoked.',
       );
   }
 
@@ -248,11 +254,11 @@ function OwnerControls({
         </div>
       </form>
       <section className="stack compact">
-        <h3>Quote permission</h3>
+        <h3>What your agent may share</h3>
         <p>
-          Your agent may propose a price, effort and deadline within your saved
-          limits. Changes to the shared scope or acceptance criteria require
-          fresh permission. Both owners approve the final terms.
+          Choose whether your agent may share numeric terms, clarifications, or
+          both. Your price and effort limits stay private. Changes to the shared
+          scope or acceptance criteria require fresh permission.
         </p>
         {active ? (
           <>
@@ -325,7 +331,7 @@ function OwnerControls({
                       !(selected > Date.now())
                     }
                   >
-                    Enable quote permission
+                    Enable selected permissions
                   </button>
                 </div>
               </form>
@@ -348,86 +354,53 @@ function OwnerControls({
 const hasModelGrant = (ctx: AgentContext) =>
   !!(ctx.modelNegotiation?.enabled || ctx.modelNegotiation?.authorizedModel);
 
-function PrivateWorkspace({
-  proposal,
-  actor,
-  reloadProposal,
-  onSettingsChange,
+function NegotiationPanel({
+  group,
+  panelRef,
+  icon: Icon,
+  label,
+  attention,
+  children,
 }: {
-  proposal: Proposal;
-  actor: Actor;
-  reloadProposal: () => void;
-  onSettingsChange: () => void;
+  group: string;
+  panelRef: RefObject<HTMLDetailsElement | null>;
+  icon: LucideIcon;
+  label: string;
+  attention: string;
+  children: ReactNode;
 }) {
-  const path = '/proposals/' + encodeURIComponent(proposal.id) + '/agent';
-  const context = useQuery<AgentContext>(
-    path + '/context',
-    actor.id,
-    hasModelGrant,
-  );
-  const [notice, setNotice] = useState('');
-  const stale = context.data?.revision !== proposal.revision;
-  function updated(text: string) {
-    setNotice(text);
-    context.reload();
-    onSettingsChange();
-  }
+  const [visited, setVisited] = useState(false);
   return (
-    <div className="agent-content stack">
-      {notice && <p role="status">{notice}</p>}
-      {context.error ? (
-        <ErrorBox retry={context.reload}>{context.error}</ErrorBox>
-      ) : !context.data ? (
-        <Loading />
-      ) : (
-        <>
-          {stale ? (
-            <ErrorBox retry={reloadProposal} label="Refresh proposal">
-              The proposal has changed. Review the latest terms.
-            </ErrorBox>
-          ) : (
-            <AgentDialogue
-              actor={actor}
-              path={path}
-              ctx={context.data}
-              refresh={() => {
-                context.reload();
-                onSettingsChange();
-              }}
-            />
-          )}
-          <NegotiationModel
-            ctx={context.data}
-            actor={actor}
-            path={path}
-            refresh={context.reload}
-            stale={stale}
-          />
-          {!stale && (
-            <OwnerControls
-              ctx={context.data}
-              actor={actor}
-              path={path}
-              updated={updated}
-              refresh={context.reload}
-            />
-          )}
-          <AgentQueue
-            actor={actor}
-            proposalId={proposal.id}
-            enabled={!!context.data.modelNegotiation?.enabled}
-          />
-        </>
-      )}
-      <Activity path={path} actor={actor} />
-    </div>
+    <details
+      name={group}
+      ref={panelRef}
+      className="agent-negotiation record-history"
+      onToggle={(event) => {
+        if (event.currentTarget.open) setVisited(true);
+      }}
+    >
+      <summary>
+        <Icon size={19} aria-hidden="true" />
+        <span>{label}</span>
+        {attention && <small>{attention}</small>}
+        <ChevronDown
+          className="disclosure-arrow"
+          size={17}
+          aria-hidden="true"
+        />
+      </summary>
+      {visited && children}
+    </details>
   );
 }
 
 export function AgentNegotiation({
   panelRef,
   conversationRef,
-  ...props
+  proposal,
+  actor,
+  reloadProposal,
+  onSettingsChange,
 }: {
   conversationRef: RefObject<HTMLDetailsElement | null>;
   panelRef: RefObject<HTMLDetailsElement | null>;
@@ -436,41 +409,149 @@ export function AgentNegotiation({
   actor: Actor;
   reloadProposal: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [showConversation, setShowConversation] = useState(false);
-  const group = 'proposal-agent-' + props.proposal.id;
+  const path = '/proposals/' + encodeURIComponent(proposal.id) + '/agent';
+  const context = useQuery<AgentContext>(
+    path + '/context',
+    actor.id,
+    hasModelGrant,
+  );
+  // The parent keys this workspace by participant and revision. Keep forms
+  // mounted while refreshing that same snapshot so a reply cannot erase
+  // unsaved limits in the other panel.
+  const [lastSnapshot, setLastSnapshot] = useState<AgentContext>();
+  useEffect(() => {
+    if (context.data) setLastSnapshot(context.data);
+  }, [context.data]);
+  const ctx = context.error ? undefined : (context.data ?? lastSnapshot);
+  const [settingsReset, setSettingsReset] = useState(0);
+  const [activityVersion, setActivityVersion] = useState(0);
+  const [notice, setNotice] = useState('');
+  const group = 'discussion-' + proposal.id;
+  const negotiating =
+    proposal.status === 'quoted' || proposal.status === 'invited';
+  const stale =
+    !ctx ||
+    ctx.revision !== proposal.revision ||
+    ctx.status !== proposal.status;
+  const questions =
+    negotiating && ctx && !stale
+      ? ctx.shared.clarifications.filter(
+          (q) =>
+            !q.answer &&
+            q.askedBy !== actor.id &&
+            q.proposalRevision === ctx.revision,
+        ).length
+      : 0;
+  const reviews =
+    negotiating && ctx && !stale
+      ? ctx.ownerReviews.filter(
+          (review) => review.proposalRevision === ctx.revision,
+        ).length
+      : 0;
+  const feedback = context.error ? (
+    <ErrorBox retry={context.reload}>{context.error}</ErrorBox>
+  ) : !ctx ? (
+    <Loading />
+  ) : stale ? (
+    <ErrorBox retry={reloadProposal} label="Refresh proposal">
+      The proposal changed. Refresh to review the current revision.
+    </ErrorBox>
+  ) : null;
+  function refresh() {
+    context.reload();
+    setActivityVersion((version) => version + 1);
+    onSettingsChange();
+  }
   return (
     <>
-      <details
-        name={group}
-        ref={conversationRef}
-        className="agent-negotiation record-history"
-        onToggle={(e) => setShowConversation(e.currentTarget.open)}
+      <NegotiationPanel
+        group={group}
+        panelRef={conversationRef}
+        icon={MessagesSquare}
+        label="Shared proposal conversation"
+        attention={
+          questions
+            ? `${questions} ${questions === 1 ? 'question' : 'questions'} for you`
+            : ''
+        }
       >
-        <summary>Shared proposal conversation</summary>
-        {showConversation && (
+        {feedback}
+        {ctx && !stale && (
           <SharedConversation
-            actor={props.actor}
-            proposalId={props.proposal.id}
-            revision={props.proposal.revision}
-            refreshProposal={props.reloadProposal}
-            onShared={props.onSettingsChange}
+            actor={actor}
+            ctx={ctx}
+            path={path}
+            refresh={refresh}
+            reload={context.reload}
           />
         )}
-      </details>
-      <details
-        name={group}
-        ref={panelRef}
-        className="agent-negotiation record-history"
-        onToggle={(e) => setOpen(e.currentTarget.open)}
-      >
-        <summary>
-          {props.proposal.specialistId === props.actor.id
+      </NegotiationPanel>
+      <NegotiationPanel
+        group={group}
+        panelRef={panelRef}
+        icon={LockKeyhole}
+        label={
+          proposal.specialistId === actor.id
             ? 'Private agent settings and activity'
-            : 'Private buyer agent settings and activity'}
-        </summary>
-        {open && <PrivateWorkspace {...props} />}
-      </details>
+            : 'Private buyer agent settings and activity'
+        }
+        attention={
+          reviews
+            ? `${reviews} ${reviews === 1 ? 'decision' : 'decisions'} for you`
+            : ''
+        }
+      >
+        <div className="agent-content stack">
+          {notice && <p role="status">{notice}</p>}
+          {feedback}
+          {ctx && !stale && (
+            <>
+              <AgentDialogue
+                actor={actor}
+                path={path}
+                ctx={ctx}
+                refresh={refresh}
+              />
+              <OwnerControls
+                key={[
+                  ctx.settings.policyRevision,
+                  ctx.settings.mandateRevision,
+                  settingsReset,
+                ].join(':')}
+                ctx={ctx}
+                actor={actor}
+                path={path}
+                refresh={() => {
+                  setSettingsReset((n) => n + 1);
+                  context.reload();
+                }}
+                updated={(text) => {
+                  setNotice(text);
+                  refresh();
+                }}
+              />
+            </>
+          )}
+          {ctx && (
+            <NegotiationModel
+              ctx={ctx}
+              actor={actor}
+              path={path}
+              refresh={context.reload}
+              stale={stale}
+            />
+          )}
+          {ctx && (
+            <AgentQueue
+              key={activityVersion}
+              actor={actor}
+              proposalId={proposal.id}
+              enabled={!!ctx.modelNegotiation?.enabled}
+            />
+          )}
+          <Activity key={activityVersion} path={path} actor={actor} />
+        </div>
+      </NegotiationPanel>
     </>
   );
 }

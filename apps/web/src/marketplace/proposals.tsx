@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { ArrowRight, FileText, History, LockKeyhole } from 'lucide-react';
+import { ArrowRight, CircleCheck, Clock3, FileText, History, LockKeyhole } from 'lucide-react';
 import { go } from '../app/navigation';
 import { accountPath, walletAddress } from '../accounts/account-links';
 import type { Actor } from '../accounts/model';
@@ -45,6 +45,33 @@ function TermsBody({ terms }: { terms: Terms }) {
         <h3>Acceptance criteria</h3>
         <p className="prose">{terms.criteria}</p>
       </div>
+    </div>
+  );
+}
+
+function QuoteApprovals({ terms }: { terms: Terms }) {
+  const author = {
+    specialist: 'the specialist',
+    specialistAgent: 'the specialist’s agent',
+    clientAgent: 'the client’s agent',
+  }[terms.proposedBy];
+  const approvals = [
+    { label: 'Client', approved: terms.clientApproved },
+    { label: 'Specialist', approved: terms.specialistApproved },
+  ];
+  return (
+    <div className="quote-approvals">
+      <p>Proposed by {author}</p>
+      <ul aria-label={'Owner approvals for revision ' + terms.revision}>
+        {approvals.map(({ label, approved }) => {
+          const Icon = approved ? CircleCheck : Clock3;
+          return (
+            <li key={label} className={approved ? 'approved' : undefined}>
+              <Icon size={15} aria-hidden="true" /> {label} {approved ? 'approved' : 'pending'}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -144,11 +171,17 @@ function QuoteForm({
             {error || change.error}
           </ErrorBox>
         )}
+        <p className="quote-consent">
+          Sending records your approval of these terms.{' '}
+          {latest
+            ? 'This replaces the previous quote and the client must approve the new revision.'
+            : 'The client must agree to this quote before booking.'}
+        </p>
         <div className="form-actions">
           <a className="button secondary" href={'/proposals/' + p.id}>
             Cancel
           </a>
-          <button className="button primary" disabled={change.busy}>
+          <button className="button primary" disabled={change.busy || change.conflict}>
             {change.busy ? 'Sending…' : 'Send quote'}
             <ArrowRight size={15} />
           </button>
@@ -239,11 +272,15 @@ function Review({
   const open = p.status === 'quoted' || p.status === 'invited';
   const legacy = p.status === 'legacyReview';
   const mineApproved = client ? latest?.clientApproved : latest?.specialistApproved;
-  const action = client
-    ? latest
-      ? 'Review the latest terms and decide whether to agree.'
-      : 'The specialist can now send you a quote.'
-    : 'Review the brief and send your proposed terms.';
+  let action = 'This proposal is closed.';
+  if (legacy) action = 'This earlier agent quote still needs the specialist’s approval.';
+  else if (p.status === 'agreed') action = 'Both parties have agreed to the latest quoted terms.';
+  else if (open && !latest) action = client
+    ? 'The specialist can now send you a quote.'
+    : 'Review the shared brief and prepare your quote.';
+  else if (open && latest) action = mineApproved
+    ? `You approved revision ${latest.revision}. Waiting for the ${client ? 'specialist' : 'client'} to agree.`
+    : `Review revision ${latest.revision} before you agree${client ? '.' : ' or send a revised quote.'}`;
   async function decide() {
     const result = await change.write<Proposal>(
       '/proposals/' + p.id + '/decision',
@@ -296,12 +333,7 @@ function Review({
                 <span className="quiet">Revision {latest.revision}</span>
               </div>
               <TermsBody terms={latest} />
-              {latest.proposedBy !== 'specialist' && (
-                <p className="muted">
-                  Proposed by the {latest.proposedBy === 'clientAgent' ? 'client’s' : 'specialist’s'} agent.
-                  {' '}Client approval {latest.clientApproved ? 'received' : 'pending'} · Specialist approval {latest.specialistApproved ? 'received' : 'pending'}.
-                </p>
-              )}
+              <QuoteApprovals terms={latest} />
             </section>
           ) : (
             sharedBrief
@@ -313,18 +345,10 @@ function Review({
                 Refresh proposal
               </button>
             </div>
-            <p>
-              {legacy
-                ? 'This earlier agent quote still needs the specialist’s approval.'
-                : open
-                ? (p.status === 'quoted' && mineApproved ? 'Waiting for the other party to approve this version.' : action)
-                : p.status === 'agreed'
-                  ? 'Both parties have agreed to the latest quoted terms.'
-                  : 'This proposal is closed.'}
-            </p>
+            <p>{action}</p>
             <div className="record-controls">
               {open && !client && (
-                <GoLink to={'/proposals/' + p.id + '/quote'}>
+                <GoLink to={'/proposals/' + p.id + '/quote'} kind={latest && !mineApproved ? 'secondary' : 'primary'}>
                   {latest ? 'Revise quote' : 'Prepare quote'}
                 </GoLink>
               )}
@@ -359,6 +383,20 @@ function Review({
             </div>
           </aside>
         </div>
+        {(p.status === 'agreed' || legacy) && (
+          <Suspense fallback={<Loading />}>
+            <BookingHandoff proposal={p} actor={actor} />
+          </Suspense>
+        )}
+        <AgentNegotiation
+          key={actor.id + ':' + p.id + ':' + p.revision}
+          proposal={p}
+          actor={actor}
+          reloadProposal={reload}
+          panelRef={agentRef}
+          conversationRef={conversationRef}
+          onSettingsChange={() => refreshAssessment((version) => version + 1)}
+        />
         {open && <ProposalAssessment
           key={p.id + ':' + p.revision + ':' + assessmentVersion}
           proposal={p} actor={actor}
@@ -367,11 +405,6 @@ function Review({
           showActions={() => actionsRef.current?.focus()}
           refreshProposal={reload}
         />}
-        {(p.status === 'agreed' || legacy) && (
-          <Suspense fallback={<Loading />}>
-            <BookingHandoff proposal={p} actor={actor} />
-          </Suspense>
-        )}
         <div className="record-evidence">
           {latest && sharedBrief}
           <section className="record-reading">
@@ -409,7 +442,6 @@ function Review({
           </section>
         </div>
         {open && latest && <ProposalEligibility proposalId={p.id} actor={actor} />}
-        <AgentNegotiation proposal={p} actor={actor} reloadProposal={reload} panelRef={agentRef} conversationRef={conversationRef} onSettingsChange={() => refreshAssessment((version) => version + 1)} />
         {p.versions.length > 1 && (
           <section className="record-reading record-history">
             <h2>
@@ -448,12 +480,7 @@ function Review({
                 {ccd(latest.priceMicroCcd)} CCD. No payment will be taken.
               </p>
               <TermsBody terms={latest} />
-              {latest.proposedBy !== 'specialist' && (
-                <p className="muted">
-                  Proposed by the {latest.proposedBy === 'clientAgent' ? 'client’s' : 'specialist’s'} agent.
-                  {' '}Client approval {latest.clientApproved ? 'received' : 'pending'} · Specialist approval {latest.specialistApproved ? 'received' : 'pending'}.
-                </p>
-              )}
+              <QuoteApprovals terms={latest} />
             </>
           ) : (
             <p>
@@ -475,7 +502,7 @@ function Review({
             </button>
             <button
               className="button primary"
-              disabled={change.busy}
+              disabled={change.busy || change.conflict}
               onClick={decide}
             >
               {change.busy

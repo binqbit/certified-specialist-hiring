@@ -286,7 +286,7 @@ for (const role of ['client', 'specialist']) {
           .getByRole('button', { name: 'Open shared conversation' })
           .click();
         await expect(
-          page.getByText('Shared proposal conversation', { exact: true }),
+          page.locator('summary').filter({ hasText: 'Shared proposal conversation' }),
         ).toBeFocused();
       } else {
         await expect(assessment.getByText(checkedPage.excerpt)).toBeVisible();
@@ -366,10 +366,15 @@ test('a specialist replies with a shared source while model permissions are off'
     await page.route(path + suffix, (route) =>
       route.fulfill({ json: { items: [] } }),
     );
+  let answerConflict = true;
   await page.route(path + '/clarifications/work-sample/answer', (route) => {
     expect(route.request().method()).toBe('POST');
     expect(route.request().headers()['x-csh-actor']).toBe(specialist.id);
     const payload = route.request().postDataJSON();
+    if (answerConflict) {
+      answerConflict = false;
+      return route.fulfill({ status: 409, json: { error: 'Refresh the current question before retrying.' } });
+    }
     expect(payload).toEqual({
       expectedProposalRevision: 1,
       answer: 'notKnown',
@@ -403,7 +408,9 @@ test('a specialist replies with a shared source while model permissions are off'
     return route.fulfill({ json: { clarificationId: 'client-project' } });
   });
   await page.goto('/proposals/invitation');
-  await page.getByText('Shared proposal conversation', { exact: true }).click();
+  const conversation = page.locator('summary').filter({ hasText: 'Shared proposal conversation' });
+  await expect(conversation).toContainText('1 question for you');
+  await conversation.press('Enter');
   await page.getByText('Reply to this question').click();
   await page.getByRole('combobox', { name: 'Your response' }).click();
   await page.getByRole('option', { name: 'I don’t know yet' }).click();
@@ -416,14 +423,25 @@ test('a specialist replies with a shared source while model permissions are off'
   ).toBeVisible();
   expect(writes).toEqual([]);
   await page.getByLabel('Shared note (optional)').fill(shared.note);
+  await page.locator('summary').filter({ hasText: 'Private agent settings and activity' }).press('Enter');
+  await expect(page.getByLabel('Shared note (optional)')).toBeHidden();
+  await page.getByLabel('Maximum effort (minutes)').fill('95');
+  await conversation.press('Enter');
+  await expect(page.getByLabel('Shared note (optional)')).toHaveValue(shared.note);
+  await expect(page.getByLabel('Supporting HTTPS link (optional)')).toHaveValue(shared.sourceUrl);
   await page.getByRole('button', { name: 'Share reply' }).click();
+  await expect(page.getByText('Refresh the current question before retrying.')).toBeVisible();
+  await page.getByRole('button', { name: 'Refresh question', exact: true }).click();
+  await expect(page.getByLabel('Shared note (optional)')).toHaveValue(shared.note);
+  await page.getByRole('button', { name: 'Share reply' }).click();
+  await expect(conversation).not.toContainText('1 question for you');
   await expect(page.getByText('Still unknown', { exact: true })).toBeVisible();
   await expect(page.getByText(shared.note)).toBeVisible();
   await expect(
     page.getByRole('link', { name: 'Open shared source' }),
   ).toHaveAttribute('href', shared.sourceUrl);
   await expect(page.getByText('Reply to this question')).toHaveCount(0);
-  expect(writes.length).toBe(1);
+  expect(writes.length).toBe(2);
   const ask = page.getByRole('combobox', { name: 'Ask the other participant' });
   await ask.click();
   await expect(
@@ -449,7 +467,9 @@ test('a specialist replies with a shared source while model permissions are off'
       name: 'Has the client shared project references?',
     }),
   ).toHaveCount(0);
-  expect(writes.length).toBe(2);
+  expect(writes.length).toBe(3);
+  await page.locator('summary').filter({ hasText: 'Private agent settings and activity' }).press('Enter');
+  await expect(page.getByLabel('Maximum effort (minutes)')).toHaveValue('95');
 });
 
 test('a specialist researches the task and its sourced gaps without enabling negotiation', async ({

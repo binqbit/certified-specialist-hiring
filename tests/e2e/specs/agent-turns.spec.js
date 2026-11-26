@@ -181,9 +181,12 @@ test('two owner agents exchange a quote and a counteroffer through the worker, l
       })
       .toBe(1);
     await clientPage.goto(url);
-    await clientPage
-      .getByText('Private buyer agent settings and activity', { exact: true })
-      .click();
+    const clientSettings = clientPage.locator('summary').filter({ hasText: 'Private buyer agent settings and activity' });
+    await expect(clientSettings).toContainText('1 decision for you');
+    const approvals = clientPage.getByRole('list', { name: 'Owner approvals for revision 2' });
+    await expect(approvals).toContainText('Client pending');
+    await expect(approvals).toContainText('Specialist pending');
+    await clientSettings.press('Enter');
     await expect(
       clientPage.getByRole('heading', { name: 'Decisions for you' }),
     ).toBeVisible();

@@ -1,8 +1,5 @@
 import { useState } from 'react';
-import {
-  MessageCircleQuestion,
-  ReceiptText,
-} from 'lucide-react';
+import { MessageCircleQuestion, ReceiptText } from 'lucide-react';
 import { ChoiceField } from '../../shared/ChoiceField';
 import type { FormEvent } from 'react';
 import type { Actor } from '../../accounts/model';
@@ -10,7 +7,12 @@ import { message, useWrite } from '../../shared/api';
 import { ccd, dateLabel, duration, micros, today } from '../../shared/format';
 import { ErrorBox, Field, MoneyInput } from '../../shared/ui';
 
-import { questionChoices, reviewReasons, type AgentContext, type OwnerReview } from './context';
+import {
+  questionChoices,
+  reviewReasons,
+  type AgentContext,
+  type OwnerReview,
+} from './context';
 
 type Props = {
   actor: Actor;
@@ -188,7 +190,17 @@ function TurnForm({
         </button>
       )}
       {(error || action.error) && (
-        <ErrorBox retry={action.conflict ? refresh : undefined}>
+        <ErrorBox
+          label="Refresh negotiation"
+          retry={
+            action.conflict
+              ? () => {
+                  action.resetError();
+                  refresh();
+                }
+              : undefined
+          }
+        >
           {error || action.error}
         </ErrorBox>
       )}

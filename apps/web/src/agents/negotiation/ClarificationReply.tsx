@@ -72,7 +72,17 @@ export function ClarificationReply({
           <input name="sourceUrl" type="url" maxLength={2048} />
         </Field>
         {(error || action.error) && (
-          <ErrorBox retry={action.conflict ? refresh : undefined}>
+          <ErrorBox
+            label="Refresh question"
+            retry={
+              action.conflict
+                ? () => {
+                    action.resetError();
+                    refresh();
+                  }
+                : undefined
+            }
+          >
             {error || action.error}
           </ErrorBox>
         )}

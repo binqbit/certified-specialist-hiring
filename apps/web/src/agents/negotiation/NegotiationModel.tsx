@@ -93,7 +93,14 @@ export function NegotiationModel({
       )}
       {change.error && (
         <ErrorBox
-          retry={change.conflict ? refresh : undefined}
+          retry={
+            change.conflict
+              ? () => {
+                  change.resetError();
+                  refresh();
+                }
+              : undefined
+          }
           label="Refresh settings"
         >
           {change.error}
