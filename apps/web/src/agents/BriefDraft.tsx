@@ -1,3 +1,4 @@
+import './BriefDraft.css';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useQuery, useWrite } from '../shared/api';

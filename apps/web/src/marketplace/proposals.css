@@ -1,0 +1,30 @@
+.quote-approvals {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.quote-approvals > p {
+  margin: 0;
+  color: var(--muted);
+}
+.quote-approvals ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 0;
+  margin: 6px 0 0;
+  list-style: none;
+  font-size: 14px;
+}
+.quote-approvals li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.quote-approvals li.approved > svg {
+  color: var(--accent);
+}
+.quote-consent {
+  margin: 18px 0 0;
+  color: var(--muted);
+}

@@ -442,3 +442,23 @@ main:has(> .work-record) {
   font-weight: 650;
   margin-bottom: .6rem;
 }
+
+.agent-receipts {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agent-receipts > li {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+}
+.agent-receipts a,
+.agent-receipts p {
+  overflow-wrap: anywhere;
+}
+.agent-receipts small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}

@@ -8,6 +8,7 @@ import { PortfolioPanel } from '../qualifications/portfolio';
 import { Avatar } from './Avatar';
 import { Back, ErrorBox, Loading } from '../shared/ui';
 import { ccd } from '../shared/format';
+import '../app/workspace.css';
 import './public-account.css';
 
 function ProfileView({ profile }: { profile: AccountProfile }) {

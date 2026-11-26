@@ -1,3 +1,4 @@
+import './proposals.css';
 import { lazy, Suspense, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ArrowRight, CircleCheck, Clock3, FileText, History, LockKeyhole } from 'lucide-react';
