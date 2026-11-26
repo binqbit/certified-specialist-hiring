@@ -1,7 +1,15 @@
+const ccdNumber = new Intl.NumberFormat('en');
+const utcDate = new Intl.DateTimeFormat('en', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
+
 export function ccd(micro: number) {
   const [whole, fraction] = units(micro).split('.');
   return (
-    new Intl.NumberFormat('en').format(BigInt(whole)) +
+    ccdNumber.format(BigInt(whole)) +
     (fraction ? '.' + fraction : '')
   );
 }
@@ -26,12 +34,18 @@ export function micros(input: string) {
   return Number(value);
 }
 export const dateLabel = (s: string) =>
-  new Intl.DateTimeFormat('en', {
-    day: 'numeric',
-    month: 'short',
+  utcDate.format(new Date(s + 'T00:00:00Z'));
+export function timestamp(value: string) {
+  return new Date(value).toLocaleString('en', {
     year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(s + 'T00:00:00Z'));
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
+}
+
 export const today = () => new Date().toISOString().slice(0, 10);
 export function duration(minutes: number) {
   const h = Math.floor(minutes / 60),
