@@ -14,10 +14,11 @@ use axum::{
     Json,
 };
 use chrono::NaiveDate;
+use futures_util::{future::join_all, FutureExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{types::Json as DbJson, PgPool};
-use std::sync::Arc;
+use std::panic::AssertUnwindSafe;
 use tokio::time::Instant;
 
 pub(in crate::market) const PAGE_SIZE: usize = 8;
@@ -122,16 +123,14 @@ pub(in crate::market) async fn candidate_page(
 }
 
 pub(in crate::market) struct CandidateChecks {
-    chain: Option<Arc<Finalized>>,
+    chain: Option<Finalized>,
     until: Instant,
 }
 
 impl CandidateChecks {
     pub(in crate::market) async fn start(owner: &Actor) -> Self {
         let until = Instant::now() + READ_BUDGET;
-        let chain = finalized(owner.id.starts_with("local:"), until)
-            .await
-            .map(Arc::new);
+        let chain = finalized(owner.id.starts_with("local:"), until).await;
         Self { chain, until }
     }
 
@@ -146,55 +145,49 @@ impl CandidateChecks {
         brief: &BriefTerms,
         rows: Vec<Candidate>,
     ) -> Result<Vec<(Candidate, Eligibility)>> {
-        let until = self.until;
-        let mut reads = tokio::task::JoinSet::new();
-        for (index, row) in rows.into_iter().enumerate() {
-            let r = brief.requirements.0.clone();
-            let (due, remaining) = (brief.deadline, brief.remaining);
-            let chain = self.chain.clone();
-            reads.spawn(async move {
-                let demand = Demand {
-                    due,
-                    latest: r.latest_deadline.unwrap_or(due),
-                    minutes: r.estimated_minutes,
-                    budget: Some(remaining),
-                    quoted_price: None,
-                    hourly_rate: Some(row.hourly_rate_micro_ccd),
-                    rates: &row.deadline_rates,
-                };
-                let mut result = assess(
-                    &row.specialist_id,
-                    &row.qualifications,
-                    &demand,
-                    &r,
-                    chain.as_deref(),
-                    true,
-                    until,
-                )
-                .await;
-                if r.specialty
-                    .as_ref()
-                    .is_some_and(|s| !s.eq_ignore_ascii_case(&row.specialty))
-                {
-                    result.result.blockers.push("specialtyMismatch");
-                    result.status = "infeasible";
-                    result.result.option = None;
-                    result.result.alternative = None;
-                }
-                (index, (row, result))
-            });
-        }
-        let mut ordered = Vec::new();
-        while let Some(read) = reads.join_next().await {
-            ordered.push(read.map_err(|_| {
+        let requirements = &brief.requirements.0;
+        let checks = rows.into_iter().map(|row| async move {
+            let demand = Demand {
+                due: brief.deadline,
+                latest: requirements.latest_deadline.unwrap_or(brief.deadline),
+                minutes: requirements.estimated_minutes,
+                budget: Some(brief.remaining),
+                quoted_price: None,
+                hourly_rate: Some(row.hourly_rate_micro_ccd),
+                rates: &row.deadline_rates,
+            };
+            let mut result = assess(
+                &row.specialist_id,
+                &row.qualifications,
+                &demand,
+                requirements,
+                self.chain.as_ref(),
+                true,
+                self.until,
+            )
+            .await;
+            if requirements
+                .specialty
+                .as_ref()
+                .is_some_and(|s| !s.eq_ignore_ascii_case(&row.specialty))
+            {
+                result.result.blockers.push("specialtyMismatch");
+                result.status = "infeasible";
+                result.result.option = None;
+                result.result.alternative = None;
+            }
+            (row, result)
+        });
+        // The page is bounded. Poll its reads together, borrowing the shared
+        // requirements and retaining catalogue order even when RPCs finish out of order.
+        AssertUnwindSafe(join_all(checks))
+            .catch_unwind()
+            .await
+            .map_err(|_| {
                 error(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "The offer checks could not be completed.",
                 )
-            })?);
-        }
-        ordered.sort_by_key(|(index, _)| *index);
-        let items = ordered.into_iter().map(|(_, row)| row).collect();
-        Ok(items)
+            })
     }
 }
