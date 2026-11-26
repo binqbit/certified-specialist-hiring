@@ -1,8 +1,9 @@
 import type { Proposal } from '../marketplace/model';
-import type { Review } from './model';
+import type { FundingReview } from 'qualified-booking-wallet/src/funding.ts';
+import { hex } from '../wallet/values';
 
 // Keep the tuple in sync with the versioned Rust commitment in booking/terms.rs.
-export async function checkAgreement(p: Proposal, r: Review) {
+export async function checkAgreement(p: Proposal, r: FundingReview) {
   const q = p.versions.at(-1);
   const claim = p.requiredQualification;
   if (!q || !claim?.policyId)
@@ -32,9 +33,7 @@ export async function checkAgreement(p: Proposal, r: Review) {
       'CSH:workspace-agreement:v1' + JSON.stringify(tuple),
     ),
   );
-  const expected = Array.from(new Uint8Array(digest), (b) =>
-    b.toString(16).padStart(2, '0'),
-  ).join('');
+  const expected = hex(new Uint8Array(digest));
   if (
     expected !== r.agreementHash ||
     r.policyId !== claim.policyId ||

@@ -14,6 +14,12 @@ export type Authorization = {
   requestId: string; termsDigest: string; parameter: string; specialistDeposit: string; expiresAt: number;
 };
 
+export interface WalletCall {
+  receiveName: string;
+  parameter: string;
+  amount: string;
+}
+
 const reveals = ['qualificationCode', 'specialistAccountPrefix', 'specialistAccountSuffix'];
 const digest = /^[a-f0-9]{64}$/;
 function contract({ index, subindex }: Address) {
@@ -98,7 +104,7 @@ export function specialistConfirmation(challenge: Challenge, auth: Authorization
 }
 
 export async function confirm(wallet: WalletApi, challenge: Challenge, auth: Authorization, schema: string,
-  overtime: readonly Overtime[] = [], beforeSign?: () => Promise<void>) {
+  overtime: readonly Overtime[] = [], beforeSign?: (call: WalletCall) => Promise<void>) {
   const signer = await checkWallet(wallet, challenge);
   const { args, parameter } = specialistConfirmation(challenge, auth, schema, overtime);
   const address = contract(challenge.marketplace);
@@ -110,7 +116,11 @@ export async function confirm(wallet: WalletApi, challenge: Challenge, auth: Aut
     parameter,
   });
   if (estimate.tag !== 'success') throw Error('The contract would reject this confirmation. Review the booking again.');
-  await beforeSign?.();
+  await beforeSign?.({
+    receiveName: ReceiveName.toString(receiveName),
+    parameter: Parameter.toHexString(parameter),
+    amount: String(amount.microCcdAmount),
+  });
   await checkWallet(wallet, challenge);
   return wallet.sendTransaction(signer, AccountTransactionType.Update, {
     address, amount, receiveName,
@@ -126,7 +136,7 @@ export function matchesConfirmation(summary: BlockItemSummary | null, transactio
 
 export function matchesDirectUpdate(
   summary: BlockItemSummary | null, transactionHash: string, signer: string, address: ContractAddress.Type,
-  reviewed: { receiveName: string; amount: string; parameter: string },
+  reviewed: WalletCall,
 ): boolean {
   if (!summary || !isUpdateContractSummary(summary) ||
       !TransactionHash.equals(summary.hash, TransactionHash.fromHexString(transactionHash))) return false;

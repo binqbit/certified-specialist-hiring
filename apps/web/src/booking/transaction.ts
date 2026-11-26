@@ -1,16 +1,15 @@
 import type { SmartContractParameters } from '@concordium/browser-wallet-api-helpers';
 import { CcdAmount, Parameter } from '@concordium/web-sdk/types';
 import {
-  checkWallet, confirm, confirmationParameters, present, type Authorization, type Overtime,
+  confirm, confirmationParameters, present, type Authorization, type Overtime, type WalletCall,
 } from 'qualified-booking-wallet/src/booking.ts';
-import { fundingParameters, reviewedPolicyHash } from 'qualified-booking-wallet/src/funding.ts';
+import { fundingParameters, reviewedPolicyHash, type FundingEncoding } from 'qualified-booking-wallet/src/funding.ts';
 import { connection, sendUpdate, type DeploymentPin } from '../wallet/transactions';
 import { api } from '../shared/api';
-import type { WalletCall } from '../wallet/WalletAttempts';
 import { checkAgreement } from './agreement';
 import type { Actor } from '../accounts/model';
 import type { Proposal } from '../marketplace/model';
-import type { Booking, Prepared, PinnedChallenge } from './model';
+import type { Booking, PinnedChallenge } from './model';
 
 export async function submit(
   state: Booking,
@@ -20,7 +19,7 @@ export async function submit(
     | 'submitWorkRequest'
     | 'withdrawRequest'
     | 'expireRequest',
-  prepared?: Prepared,
+  prepared?: FundingEncoding,
   beforeSign?: (update: WalletCall) => Promise<void>,
 ) {
   if (prepared) {
@@ -142,10 +141,9 @@ export async function confirmFunded(
   actor: Actor,
   proof: Awaited<ReturnType<typeof prove>>,
   overtime: readonly Overtime[] = [],
-  beforeSign?: () => Promise<void>,
+  beforeSign?: (call: WalletCall) => Promise<void>,
 ) {
   const { wallet } = await connection(state, actor);
-  await checkWallet(wallet, proof.challenge);
   return confirm(
     wallet,
     proof.challenge,

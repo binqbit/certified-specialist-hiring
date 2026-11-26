@@ -8,22 +8,21 @@ import { ChoiceField } from '../shared/ChoiceField';
 import { ErrorBox, Field, GoLink } from '../shared/ui';
 import {
   formatCCD,
-  specialistConfirmation,
+  type WalletCall,
   type Overtime,
 } from 'qualified-booking-wallet/src/booking.ts';
-import { Parameter } from '@concordium/web-sdk/types';
-import type { Booking, Prepared, Review } from './model';
+import type { FundingEncoding, FundingReview } from 'qualified-booking-wallet/src/funding.ts';
+import type { Booking } from './model';
 import { checkAgreement } from './agreement';
 import { confirmFunded, prove, submit } from './transaction';
 import { finalized } from '../wallet/transactions';
 import {
   useWalletAttempts,
   WalletAttempts,
-  type WalletCall,
 } from '../wallet/WalletAttempts';
 import { ConfirmBooking } from './ConfirmBooking';
 
-function ReviewTerms({ r }: { r: Review }) {
+function ReviewTerms({ r }: { r: FundingReview }) {
   const money = (label: string, n: string) => (
     <div>
       <dt>{label}</dt>
@@ -312,7 +311,8 @@ function FundingForm({
   );
 }
 
-type Marker = {
+// Wallet attempts are now journaled by the API. Recover markers left by earlier clients.
+type LegacyMarker = {
   hash: string | null;
   action: string;
   id: string;
@@ -334,7 +334,7 @@ export default function WalletBooking({
   actor: Actor;
   reload: () => void;
 }) {
-  const [plan, setPlan] = useState<Prepared>();
+  const [plan, setPlan] = useState<FundingEncoding>();
   const [proof, setProof] = useState<Awaited<ReturnType<typeof prove>>>();
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -355,18 +355,17 @@ export default function WalletBooking({
     p.id,
     actor.id,
   ]);
-  const [marker, setMarker] = useState<Marker | undefined>(() => {
+  const [marker, setMarker] = useState<LegacyMarker | undefined>(() => {
     try {
       return JSON.parse(localStorage.getItem(key) || 'null') || undefined;
     } catch {
       return undefined;
     }
   });
-  const save = (m: Marker | undefined) => {
-    if (m) localStorage.setItem(key, JSON.stringify(m));
-    else localStorage.removeItem(key);
-    if (active.current) setMarker(m);
-  };
+  function clearMarker() {
+    localStorage.removeItem(key);
+    if (active.current) setMarker(undefined);
+  }
   const journal = useWalletAttempts(p.id, actor.id, s, s.walletAttempts);
   const client = p.clientId === actor.id;
   async function act(f: () => Promise<void>) {
@@ -384,23 +383,20 @@ export default function WalletBooking({
       if (active.current) setBusy(false);
     }
   }
-  function checkUpdate(m: Marker, hash: string, walletHash: boolean) {
-    const expected = m.confirmation && {
-      receiveName: 'marketplace.confirmRequest',
-      amount: m.confirmation.amount,
-      parameter: m.confirmation.parameter,
-      walletHash,
-    };
-    return finalized(s, actor, hash, expected);
-  }
   const [recoveryHash, setRecoveryHash] = useState('');
-  async function reconcile(m: Marker, justSubmitted = false) {
-    const supplied = m.hash || (m.confirmation && recoveryHash.trim());
-    if (supplied && (m.confirmation || justSubmitted)) {
-      if (!/^[a-f0-9]{64}$/i.test(supplied))
+  async function reconcile(m: LegacyMarker) {
+    const hash = m.hash || recoveryHash.trim();
+    if (m.confirmation && hash) {
+      if (!/^[a-f0-9]{64}$/i.test(hash))
         throw Error('Enter the transaction hash from Wallet.');
-      if (!(await checkUpdate(m, supplied, !!m.hash))) {
-        save(undefined);
+      const success = await finalized(s, actor, hash, {
+        receiveName: 'marketplace.confirmRequest',
+        amount: m.confirmation.amount,
+        parameter: m.confirmation.parameter,
+        walletHash: !!m.hash,
+      });
+      if (!success) {
+        clearMarker();
         throw Error(
           'Wallet transaction rejected. Refresh the booking before trying again.',
         );
@@ -422,17 +418,16 @@ export default function WalletBooking({
       fresh.request?.termsDigest === m.digest &&
       expected[m.action]?.includes(fresh.request.status)
     ) {
-      save(undefined);
+      clearMarker();
       if (active.current) reload();
       return;
     }
     if (
       !m.confirmation &&
-      !justSubmitted &&
       m.hash &&
       !(await finalized(s, actor, m.hash))
     ) {
-      save(undefined);
+      clearMarker();
       throw Error(
         'Wallet transaction rejected. Refresh the booking before trying again.',
       );
@@ -526,7 +521,7 @@ export default function WalletBooking({
               className="button secondary"
               disabled={busy}
               onClick={() => {
-                save(undefined);
+                clearMarker();
                 reload();
               }}
             >
@@ -579,7 +574,7 @@ export default function WalletBooking({
                 busy={busy}
                 prepare={(v) =>
                   act(async () => {
-                    const prepared = await api<Prepared>(
+                    const prepared = await api<FundingEncoding>(
                       '/proposals/' + p.id + '/booking/prepare',
                       { method: 'POST', body: JSON.stringify(v) },
                       actor.id,
@@ -636,22 +631,8 @@ export default function WalletBooking({
                 proceed={(days) =>
                   act(async () => {
                     if (proof) {
-                      const reviewed = specialistConfirmation(
-                        proof.challenge,
-                        proof.auth,
-                        s.confirmSchema,
-                        days,
-                      );
                       await send((reserve) =>
-                        confirmFunded(s, actor, proof, days, () =>
-                          reserve({
-                            receiveName: 'marketplace.confirmRequest',
-                            amount: proof.auth.specialistDeposit,
-                            parameter: Parameter.toHexString(
-                              reviewed.parameter,
-                            ),
-                          }),
-                        ),
+                        confirmFunded(s, actor, proof, days, reserve),
                       );
                     } else {
                       setProof(await prove(s, p, actor));

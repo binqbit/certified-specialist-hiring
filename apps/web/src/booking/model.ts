@@ -1,56 +1,7 @@
 import type { WalletAttempt } from '../wallet/WalletAttempts';
 import type { Challenge } from 'qualified-booking-wallet/src/booking.ts';
+import type { FundingReview } from 'qualified-booking-wallet/src/funding.ts';
 import type { DeploymentPin } from '../wallet/transactions';
-export type Address = Challenge['marketplace'];
-export interface Reviewer {
-  account: string;
-  revision: string;
-  termsHash: string;
-  first: string;
-  repeat: string;
-  fallback: string;
-}
-export interface Panel {
-  members: Reviewer[];
-  threshold: number;
-  fallback: Reviewer;
-  first: string;
-  repeat: string;
-  budget: string;
-}
-export interface Review {
-  delivery?: {
-    deliveryKey: string;
-    reviewHours: number;
-    maxCorrections: number;
-  };
-  requestId: string;
-  agreementHash: string;
-  termsDigest: string;
-  policy: string;
-  policyHash: string;
-  policyId: string;
-  windowsHours: number[];
-  buyer: string;
-  specialist: string;
-  minutes: number;
-  deadline: string;
-  expiresAt: string;
-  workPrice: string;
-  buyerDeposit: string;
-  specialistDeposit: string;
-  amount: string;
-  panel: Panel;
-}
-export interface Prepared {
-  method?: 'submitWorkRequest';
-  schema: string;
-  termsSchema: string;
-  quoteSchema: string;
-  audit: { index: string; subindex: string; module: string };
-  parameter: string;
-  review: Review;
-}
 export interface Booking extends DeploymentPin {
   walletAttempts?: WalletAttempt[];
   mode: 'testnet';
@@ -61,7 +12,7 @@ export interface Booking extends DeploymentPin {
   workAvailable?: boolean;
   workFunding?: { deliveryKey: string | null };
   requestId?: string;
-  review?: Review;
+  review?: FundingReview;
   list?: { name: string; revision: string; members: string[] };
   qualification?: {
     id: string;

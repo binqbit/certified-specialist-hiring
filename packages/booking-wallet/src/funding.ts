@@ -98,8 +98,17 @@ async function digest(...parts: Uint8Array[]) {
   return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', joined)));
 }
 
-export async function reviewedPolicyHash(
+function policyDocument(policy: string) {
+  return crypto.subtle.digest('SHA-256', text.encode(policy));
+}
+
+export async function reviewedPolicyHash(review: FundingReview): Promise<string> {
+  return policyCommitment(review, new Uint8Array(await policyDocument(review.policy)));
+}
+
+async function policyCommitment(
   review: FundingReview,
+  document: Uint8Array,
 ): Promise<string> {
   if (
     review.windowsHours.length !== 4 ||
@@ -108,7 +117,6 @@ export async function reviewedPolicyHash(
     )
   )
     throw Error('Invalid review windows.');
-  const document = bytes(await digest(text.encode(review.policy)));
   const windows = review.windowsHours.map((h) =>
     little64(BigInt(h) * 3600000n),
   );
@@ -207,28 +215,23 @@ export async function fundingParameters(
     repeat_round_fee: r.panel.repeat,
     arbitration_budget: r.panel.budget,
   };
-  const encodedTerms = bytes(
-    Parameter.toHexString(Parameter.fromBase64SchemaType(termsSchema, t)),
+  const encodedTerms = Parameter.toBuffer(
+    Parameter.fromBase64SchemaType(termsSchema, t),
   );
-  const encodedQuote = bytes(
-    Parameter.toHexString(
-      Parameter.fromBase64SchemaType(
-        quoteSchema,
-        quote as SmartContractParameters,
-      ),
-    ),
+  const encodedQuote = Parameter.toBuffer(
+    Parameter.fromBase64SchemaType(quoteSchema, quote as SmartContractParameters),
   );
   const canonicalBuyer = new Uint8Array(
     AccountAddress.toBuffer(AccountAddress.getAlias(buyer, 0)),
   );
-  const [id, terms, policy, panel] = await Promise.all([
+  const [id, terms, document, panel] = await Promise.all([
     digest(
       text.encode('CSH:request:v1'),
       canonicalBuyer,
       Uint8Array.from(request.salt, Number),
     ),
     digest(text.encode('CSH:terms:v3'), canonicalBuyer, encodedTerms),
-    digest(text.encode(r.policy)),
+    policyDocument(r.policy),
     digest(
       text.encode('CSH:panel:v1'),
       little64(BigInt(audit.index)),
@@ -243,7 +246,8 @@ export async function fundingParameters(
     windows.repeat_ms,
     windows.fallback_ms,
   ];
-  const policyHash = await reviewedPolicyHash(r);
+  const policyDigest = new Uint8Array(document);
+  const policyHash = await policyCommitment(r, policyDigest);
   if (
     Parameter.toHexString(Parameter.fromBase64SchemaType(schema, args)) !==
       encoded ||
@@ -254,8 +258,7 @@ export async function fundingParameters(
     hex(t.agreement_hash) !== r.agreementHash ||
     hex(t.qualification) !== r.policyId ||
     panel !== hex(t.panel_digest) ||
-    policy !== hex(policy_document) ||
-    r.windowsHours.length !== 4 ||
+    hex(policyDigest) !== hex(policy_document) ||
     policyHash !== r.policyHash ||
     policyHash !== hex(t.policy_hash) ||
     durations.some(

@@ -4,6 +4,7 @@ import {
   Parameter,
 } from '@concordium/web-sdk/types';
 import type { SmartContractParameters } from '@concordium/browser-wallet-api-helpers';
+import type { WalletCall } from 'qualified-booking-wallet/src/booking.ts';
 import { verifyWithdrawal } from 'qualified-booking-wallet/src/withdrawal.ts';
 import { sendUpdate, type DeploymentPin } from '../wallet/transactions';
 import type { Actor } from '../accounts/model';
@@ -134,11 +135,8 @@ export async function settlementFromMaterial(
   return amounts;
 }
 
-export interface WorkUpdate {
+export interface WorkUpdate extends WalletCall {
   method: Method;
-  receiveName: string;
-  parameter: string;
-  amount: string;
 }
 export async function sign(
   work: Work,

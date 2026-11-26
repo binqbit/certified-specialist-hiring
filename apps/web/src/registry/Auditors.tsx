@@ -2,7 +2,6 @@ import { DocumentHash } from './DocumentHash';
 import { AccountAddress } from '@concordium/web-sdk/types';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import type { Actor } from '../accounts/model';
 import { Field, Fields, ErrorBox } from '../shared/ui';
 import { message } from '../shared/api';
 import { bytes, decimalCcd, money } from '../wallet/values';

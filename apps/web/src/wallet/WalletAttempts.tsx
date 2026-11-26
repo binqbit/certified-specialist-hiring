@@ -1,14 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, message } from '../shared/api';
 import { ErrorBox, Field } from '../shared/ui';
-import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
+import { formatCCD, type WalletCall } from 'qualified-booking-wallet/src/booking.ts';
 import type { DeploymentPin } from './transactions';
 
-export interface WalletCall {
-  receiveName: string;
-  amount: string;
-  parameter: string;
-}
 export interface WalletAttempt {
   id: string;
   receiveName: string;

@@ -62,7 +62,8 @@ const phaseText: Record<Work['phase'], string> = {
   Disputed: 'Dispute open',
   Closed: 'Closed',
 };
-interface Pending extends WorkUpdate {
+// Current calls use the wallet journal. Earlier clients may still have an unchecked local call.
+interface LegacyPending extends WorkUpdate {
   hash: string | null;
 }
 function WorkBody({
@@ -87,7 +88,7 @@ function WorkBody({
     actor.id +
     ':' +
     w.requestId;
-  function stored(): Pending | null {
+  function stored(): LegacyPending | null {
     const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
     try {
@@ -104,7 +105,7 @@ function WorkBody({
       return null;
     }
   }
-  const [pending, setPending] = useState<Pending | null>(stored);
+  const [pending, setPending] = useState<LegacyPending | null>(stored);
   useEffect(() => {
     const refresh = (e: StorageEvent) => {
       if (e.key === storageKey || e.key === null) setPending(stored());
@@ -117,10 +118,9 @@ function WorkBody({
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const running = useRef(false);
-  function persist(value: Pending | null) {
-    if (value) localStorage.setItem(storageKey, JSON.stringify(value));
-    else localStorage.removeItem(storageKey);
-    setPending(value);
+  function clearPending() {
+    localStorage.removeItem(storageKey);
+    setPending(null);
   }
   async function execute(task: () => Promise<void>) {
     if (running.current) return;
@@ -136,7 +136,7 @@ function WorkBody({
       setBusy(false);
     }
   }
-  async function check(item: Pending) {
+  async function check(item: LegacyPending) {
     const hash = item.hash || manualHash.trim();
     if (!/^[0-9a-f]{64}$/i.test(hash))
       throw Error('Enter the 64-character transaction hash from Wallet.');
@@ -144,7 +144,7 @@ function WorkBody({
       ...item,
       walletHash: !!item.hash,
     });
-    persist(null);
+    clearPending();
     if (!success) {
       throw Error(
         'The finalized transaction was rejected. Review the current state before retrying.',
@@ -294,7 +294,7 @@ function WorkBody({
               className="text-link"
               disabled={busy}
               onClick={() => {
-                persist(null);
+                clearPending();
                 setAction(null);
                 reload();
               }}

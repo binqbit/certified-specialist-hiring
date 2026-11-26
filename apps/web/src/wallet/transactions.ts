@@ -4,7 +4,7 @@ import {
   AccountAddress, AccountTransactionType, BlockHash, CcdAmount, ContractAddress, Energy,
   ModuleReference, Parameter, ReceiveName, TransactionHash, isRejectTransaction, type InvokeContractSuccessResult,
 } from '@concordium/web-sdk/types';
-import { matchesDirectUpdate, type Challenge } from 'qualified-booking-wallet/src/booking.ts';
+import { matchesDirectUpdate, type Challenge, type WalletCall } from 'qualified-booking-wallet/src/booking.ts';
 import type { Actor } from '../accounts/model';
 
 export interface DeploymentPin {
@@ -107,12 +107,7 @@ export async function finalized(
   state: DeploymentPin,
   actor: Actor,
   hash: string,
-  expected?: {
-    receiveName: string;
-    parameter: string;
-    amount: string;
-    walletHash: boolean;
-  },
+  expected?: WalletCall & { walletHash: boolean },
 ) {
   const { client, address } = await connection(state, actor);
   const { summary } = await client.waitForTransactionFinalization(
