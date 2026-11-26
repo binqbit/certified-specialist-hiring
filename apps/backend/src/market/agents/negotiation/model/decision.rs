@@ -7,6 +7,9 @@ use crate::market::agents::provider::{Client, Error};
 use crate::market::*;
 use serde::Deserialize;
 
+mod pricing;
+use pricing::{PublishedRate, QuoteBounds};
+
 const INSTRUCTIONS: &str = include_str!("negotiation.txt");
 
 #[derive(Debug)]
@@ -55,7 +58,8 @@ struct Context<'a> {
     latest: Option<&'a Value>,
     quote_issue: Option<String>,
     specialist: bool,
-    can_quote: bool,
+    bounds: Option<QuoteBounds>,
+    published_rate: Option<PublishedRate>,
     can_clarify: bool,
 }
 
@@ -109,6 +113,22 @@ impl<'a> Context<'a> {
             current["scope"] = terms["scope"].clone();
             current["criteria"] = terms["criteria"].clone();
         }
+        // The human assessment also covers eventual booking. Numeric intents for local
+        // personas are synthetic; registry and calendar checks only gate Testnet quotes.
+        let eligibility = &snapshot["eligibility"];
+        let quote_checks = if eligibility["mode"] == "synthetic" {
+            fields(eligibility, &["mode"])
+        } else {
+            eligibility.clone()
+        };
+        let owner_findings: Vec<_> = records(&snapshot["assessment"]["findings"])
+            .filter(|finding| {
+                !matches!(
+                    finding["topic"].as_str(),
+                    Some("booking" | "calendar" | "holderProof" | "qualification")
+                )
+            })
+            .collect();
         let mut input = json!({
             "role":snapshot["role"],"nowUtc":Utc::now().to_rfc3339(),"proposalRevision":snapshot["revision"],
             "brief":fields(brief,&["title","description","criteria","deadline"]),
@@ -117,9 +137,9 @@ impl<'a> Context<'a> {
             "offerEvidence":super::dialogue::provider_evidence(&offer["evidence"]),
             "listedQualifications":records(&shared["qualifications"]["listed"]).map(|q|fields(q,&["issuer","title"])).collect::<Vec<_>>(),
             "requiredQualification":shared["qualifications"].get("required").filter(|q| q.is_object()).map(|q| fields(q,&["issuer","title"])),
-            "holderProof":shared["qualifications"]["holderProof"], "eligibility":snapshot["eligibility"],
+            "eligibility":quote_checks,
             "quotes":quotes,"questions":mapped,
-            "ownerAssessment":fields(&snapshot["assessment"],&["recommendation","summary","findings"]),
+            "ownerFindings":owner_findings,
             "ownerNegotiationLimits":fields(settings,&["minPriceMicroCcd","maxPriceMicroCcd","maxMinutes","latestDeadline","canProposeQuote","canClarify","expiresAt"]),
         });
         if !specialist {
@@ -144,6 +164,29 @@ impl<'a> Context<'a> {
             private["remainingBudgetMicroCcd"].as_i64()
         };
         let quote_issue = latest.and_then(|quote| quote_limit_issue(quote, settings, budget));
+        let client_deadline = private["matching"]["latestDeadline"]
+            .as_str()
+            .or(private["deadline"].as_str());
+        let bounds = if settings["canProposeQuote"] == true
+            && !unresolved
+            && (specialist || latest.is_some())
+        {
+            QuoteBounds::from_settings(settings, budget, client_deadline)
+        } else {
+            None
+        };
+        let published_rate = if specialist && latest.is_none() {
+            bounds
+                .as_ref()
+                .and_then(|b| PublishedRate::at_brief_date(brief, offer, b))
+        } else {
+            None
+        };
+        input["counterofferOption"] = json!(bounds
+            .as_ref()
+            .zip(latest)
+            .filter(|_| !specialist)
+            .and_then(|(b, quote)| b.counteroffer(quote)));
         input["currentQuoteLimitIssue"] = json!(quote_issue);
         redact(&mut input, &handles);
         Self {
@@ -152,7 +195,8 @@ impl<'a> Context<'a> {
             latest,
             quote_issue,
             specialist,
-            can_quote: settings["canProposeQuote"] == true && !unresolved,
+            bounds,
+            published_rate,
             can_clarify: settings["canClarify"] == true,
         }
     }
@@ -173,6 +217,47 @@ impl<'a> Context<'a> {
             })
             .collect()
     }
+    fn review_reasons(&self) -> Vec<&'static str> {
+        let mut reasons = vec![
+            "missingEvidence",
+            "clarifyScope",
+            "clarifyDeadline",
+            "ownerDecision",
+        ];
+        if self.latest.is_some() {
+            reasons.push("reviewTerms");
+        }
+        reasons
+    }
+
+    fn instructions(&self, allowed: &[&str]) -> String {
+        let stage = match (self.specialist, self.latest.is_some()) {
+            (true, false) => "You represent the specialist receiving a new invitation. There are no existing terms to approve. If the shared work supports an estimate and proposeQuote is authorized, publish the opening fixed quote using the listed rate, estimated effort and your limits.",
+            (false, true) => "You represent the client reviewing shared terms. If the price is above your budget and the same work is feasible at a permitted lower price, propose a counteroffer for the same scope, minutes and deadline. Only the specialist can decide whether to accept that price.",
+            (true, true) => "You represent the specialist reviewing the latest shared terms. If they fit the scope and your mandate, request owner review of the current revision. Otherwise consider an achievable revision within your limits.",
+            (false, false) => "You represent the client before the specialist has quoted. You may clarify an actual missing fact within your authority.",
+        };
+        let authority = self.bounds.as_ref().map_or_else(String::new, |b| format!(
+            "\nThe owner has already authorized publishing fixed prices from {} to {} microCCD inclusive, for 1 through {} minutes inclusive, due on or before {}. Prices, minutes and dates exactly at a limit are authorized. No further pricing permission is required within these bounds.",
+            b.min_price, b.max_price, b.max_minutes, b.latest_deadline
+        ));
+        let counter = &self.input["counterofferOption"];
+        let illustration = if let Some(rate) = &self.published_rate {
+            let unit = rate.price(60).map_or_else(String::new, |price| {
+                format!(
+                    " At the published rate on {}, one full billable hour costs {price} microCCD.",
+                    rate.date
+                )
+            });
+            format!("\nUse quoteAtPublishedRate to price the number of minutes supported by the shared work. A fixed-length session requested in the brief establishes its duration. Supply those minutes yourself. The server calculates the fixed price at the published rate for the requested date.{unit}")
+        } else if counter.is_object() {
+            format!("\nThis authorized opening bid preserves the same scope, minutes and date as the incoming quote: {counter}. Choose useCounterofferOption to propose these exact terms if they suit the brief. You can also enter your own counteroffer.")
+        } else {
+            String::new()
+        };
+        format!("{INSTRUCTIONS}\n\n{stage}{authority}{illustration}\nThe server authorizes exactly these actions on this turn: {}.", allowed.join(", "))
+    }
+
     fn schema_and_actions(&self) -> (Value, Vec<&'static str>) {
         let choice = |values: &[&str]| json!({"type":"string","enum":values});
         let object = |properties: Value| {
@@ -188,16 +273,26 @@ impl<'a> Context<'a> {
                 allowed.push(kind);
             }
         };
-        if self.can_quote && (self.specialist || self.latest.is_some()) {
+        if let Some(bounds) = &self.bounds {
             let kind = if self.specialist {
                 "proposeQuote"
             } else {
                 "proposeCounteroffer"
             };
+            if self.published_rate.is_some() {
+                allow(
+                    "quoteAtPublishedRate",
+                    json!({"minutes":{"type":"integer","minimum":1,"maximum":bounds.max_minutes}}),
+                );
+            }
+            if self.input["counterofferOption"].is_object() {
+                allow("useCounterofferOption", json!({}));
+            }
             allow(
                 kind,
                 json!({
-                    "deadline":{"type":"string"}, "minutes":{"type":"integer"}, "priceMicroCcd":{"type":"integer"}
+                    "deadline":{"type":"string"}, "minutes":{"type":"integer","minimum":1,"maximum":bounds.max_minutes},
+                    "priceMicroCcd":{"type":"integer","minimum":bounds.min_price,"maximum":bounds.max_price}
                 }),
             );
         }
@@ -224,7 +319,7 @@ impl<'a> Context<'a> {
         }
         allow(
             "requestOwnerReview",
-            json!({"reason":choice(&["reviewTerms","missingEvidence","clarifyScope","clarifyDeadline","ownerDecision"])}),
+            json!({"reason":choice(&self.review_reasons())}),
         );
         (
             object(json!({"action":{"anyOf":variants},"explanation":{"type":"string"}})),
@@ -258,10 +353,38 @@ impl<'a> Context<'a> {
         {
             return Err(DecisionError::Invalid);
         }
+        let mut rate_conflict = None;
+        if action["kind"] == "quoteAtPublishedRate" {
+            let rate = self.published_rate.as_ref().ok_or(DecisionError::Invalid)?;
+            let minutes: i32 = action["minutes"]
+                .as_i64()
+                .and_then(|m| m.try_into().ok())
+                .ok_or(DecisionError::Invalid)?;
+            let bounds = self.bounds.as_ref().ok_or(DecisionError::Invalid)?;
+            if !(1..=bounds.max_minutes).contains(&i64::from(minutes))
+                || action.as_object().is_none_or(|obj| obj.len() != 2)
+            {
+                return Err(DecisionError::Invalid);
+            }
+            let price = rate.price(minutes).ok_or(DecisionError::Invalid)?;
+            if !bounds.permits(i64::from(minutes), price) {
+                // The intent gate records these exact terms as an outsidePolicy private
+                // draft and opens owner review. A sound estimate is a valid model result.
+                rate_conflict = Some(format!("The published rate for {minutes} minutes on {} gives {price} microCCD, outside your authorized price range. Review the estimate or your pricing policy.", rate.date));
+            }
+            action = json!({"kind":"proposeQuote","minutes":minutes,"priceMicroCcd":price,"deadline":rate.date});
+        } else if action["kind"] == "useCounterofferOption" {
+            let option = &self.input["counterofferOption"];
+            if !option.is_object() || action.as_object().is_none_or(|obj| obj.len() != 1) {
+                return Err(DecisionError::Invalid);
+            }
+            action = option.clone();
+            action["kind"] = json!("proposeCounteroffer");
+        }
         match action["kind"].as_str() {
-            Some("proposeQuote") if self.specialist && self.can_quote => (),
+            Some("proposeQuote") if self.specialist && self.bounds.is_some() => (),
             Some("proposeCounteroffer")
-                if !self.specialist && self.can_quote && self.latest.is_some() => {}
+                if !self.specialist && self.bounds.is_some() && self.latest.is_some() => {}
             Some("askClarification")
                 if self.can_clarify
                     && action["topic"]
@@ -283,7 +406,10 @@ impl<'a> Context<'a> {
                 action["clarificationId"] = self.questions[idx]["id"].clone();
             }
             Some("requestOwnerReview")
-                if action.get("terms").is_none() && action["reason"].is_string() =>
+                if action.get("terms").is_none()
+                    && action["reason"]
+                        .as_str()
+                        .is_some_and(|reason| self.review_reasons().contains(&reason)) =>
             {
                 if let Some(quote) = self.latest {
                     action["terms"] = fields(quote, &["priceMicroCcd", "minutes", "deadline"]);
@@ -324,13 +450,27 @@ impl<'a> Context<'a> {
             action["expectedMandateRevision"] = snapshot["settings"]["mandateRevision"].clone();
             serde_json::from_value::<Intent>(action).map_err(|_| DecisionError::Invalid)
         };
-        let reviewing = duplicate || action["kind"] == "requestOwnerReview";
+        let reviewing = duplicate
+            || (action["kind"] == "requestOwnerReview" && action["reason"] == "reviewTerms");
         let mut intent = bind(action)?;
         if let Some(latest) = self.latest.filter(|_| duplicate) {
             intent = bind(json!({"kind":"requestOwnerReview","reason":"reviewTerms",
                                "terms":fields(latest,&["priceMicroCcd","minutes","deadline"])}))?;
         }
         if reviewing {
+            let eligibility = &self.input["eligibility"];
+            if eligibility["mode"] == "testnet"
+                && ["blockers", "unknowns"]
+                    .iter()
+                    .any(|key| records(&eligibility[key]).next().is_some())
+            {
+                if let Some(quote) = self.latest {
+                    intent = bind(
+                        json!({"kind":"requestOwnerReview","reason":"missingEvidence","terms":fields(quote,&["priceMicroCcd","minutes","deadline"])}),
+                    )?;
+                    return Ok((intent, "Resolve the outstanding Testnet booking eligibility checks for this quote before deciding whether to approve it.".into()));
+                }
+            }
             if let (Some(quote), Some(issue)) = (self.latest, &self.quote_issue) {
                 intent = bind(json!({"kind":"requestOwnerReview","reason":"ownerDecision",
                              "terms":fields(quote,&["priceMicroCcd","minutes","deadline"])}))?;
@@ -340,7 +480,17 @@ impl<'a> Context<'a> {
                 ));
             }
         }
-        Ok((intent, explanation.to_owned()))
+        if duplicate {
+            return Ok((
+                intent,
+                "The proposed terms match the current quote. Review that revision for approval."
+                    .into(),
+            ));
+        }
+        Ok((
+            intent,
+            rate_conflict.unwrap_or_else(|| explanation.to_owned()),
+        ))
     }
 }
 
@@ -361,7 +511,12 @@ pub(in crate::market::agents) async fn decide(
             "explanation":"A participant asked for a clarification. The shared evidence does not establish an authorized answer. Review the question and reply directly."}), snapshot);
     }
     let choice = model
-        .decide(INSTRUCTIONS, &ctx.input, "negotiation_turn", &schema)
+        .decide(
+            &ctx.instructions(&allowed_actions),
+            &ctx.input,
+            "negotiation_turn",
+            &schema,
+        )
         .await
         .map_err(|e| {
             if e.retryable() {
@@ -376,189 +531,4 @@ pub(in crate::market::agents) async fn decide(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn snapshot(role: &str) -> Value {
-        let due = (Utc::now().date_naive() + chrono::Days::new(10)).to_string();
-        json!({"role":role,"revision":4,
-           "shared":{"brief":{"title":"CSV review","clientId":"local:buyer","evidence":[{"title":"Brief source","url":"https://secret.invalid/brief"}]},
-                     "offer":{"specialistId":"local:seller","title":"QA","evidence":[{"title":"Allowed evidence","url":"https://secret.invalid/source"}]},
-                     "quotes":[{"revision":4,"priceMicroCcd":70,"minutes":10,"deadline":due,"scope":"Fixed work","criteria":"Review"}],
-                     "clarifications":[{"id":"private-question-id","proposalRevision":4,"askedBy":"local:buyer","topic":"scope","answer":null}],
-                     "qualifications":{"listed":[{"issuer":"Test issuer","title":"Audit","url":"https://secret.invalid/credential"}],"holderProof":"notEvaluated"}},
-           "settings":{"policyRevision":3,"mandateRevision":2,"canProposeQuote":true,"canClarify":true},
-           "private":{"remainingBudgetMicroCcd":6192,"matching":{"estimatedMinutes":15,"sharedEvidence":[{"url":"https://secret.invalid/private"}]}},
-           "finalizedBooking":{"privateField":"never export"}})
-    }
-
-    #[test]
-    fn review_cannot_describe_an_over_budget_quote_as_affordable() {
-        let mut snapshot = snapshot("client");
-        snapshot["shared"]["quotes"][0]["priceMicroCcd"] = json!(72_000_000);
-        snapshot["private"]["remainingBudgetMicroCcd"] = json!(65_000_000);
-        let ctx = Context::new(&snapshot);
-        let false_review = json!({"action":{"kind":"requestOwnerReview","reason":"reviewTerms"},
-                                     "explanation":"The quoted terms fit your budget."});
-        let (intent, summary) = ctx.parse(false_review, &snapshot).unwrap();
-        assert_eq!(json!(intent)["reason"], "ownerDecision");
-        assert!(summary.contains("72 CCD exceeds your remaining budget of 65 CCD"));
-        assert_eq!(
-            ctx.input["currentQuoteLimitIssue"],
-            "The quoted price of 72 CCD exceeds your remaining budget of 65 CCD."
-        );
-        snapshot["role"] = json!("specialist");
-        assert!(Context::new(&snapshot).input["currentQuoteLimitIssue"].is_null());
-    }
-
-    #[test]
-    fn authorized_actions_and_current_time_are_explicit_for_each_role() {
-        for (role, action) in [
-            ("client", "proposeCounteroffer"),
-            ("specialist", "proposeQuote"),
-        ] {
-            let mut snapshot = snapshot(role);
-            snapshot["shared"]["clarifications"] = json!([]);
-            let ctx = Context::new(&snapshot);
-            let (schema, allowed) = ctx.schema_and_actions();
-            assert!(allowed.contains(&action));
-            let variants = schema["properties"]["action"]["anyOf"].as_array().unwrap();
-            assert!(variants
-                .iter()
-                .map(|v| v["properties"]["kind"]["enum"][0].as_str().unwrap())
-                .eq(allowed));
-            assert!(
-                chrono::DateTime::parse_from_rfc3339(ctx.input["nowUtc"].as_str().unwrap()).is_ok()
-            );
-        }
-    }
-
-    #[test]
-    fn model_envelope_excludes_private_identifiers_and_other_party_budgets() {
-        let specialist = snapshot("specialist");
-        let ctx = Context::new(&specialist);
-        let input = ctx.input.to_string();
-        for stripped in [
-            "private-question-id",
-            "local:buyer",
-            "local:seller",
-            "secret.invalid",
-            "never export",
-            "6192",
-        ] {
-            assert!(
-                !input.contains(stripped),
-                "unexpected provider field {stripped}"
-            );
-        }
-        assert!(input.contains("Allowed evidence"));
-        assert!(input.contains("Test issuer"));
-        assert_eq!(ctx.input["requiredQualification"], Value::Null);
-        let mut buyer = snapshot("client");
-        buyer["shared"]["qualifications"]["required"] =
-            json!({"issuer":"Council", "title":"Qualification", "policyId":"private-id"});
-        assert_eq!(
-            Context::new(&buyer).input["requiredQualification"],
-            json!({"issuer":"Council","title":"Qualification"})
-        );
-        assert_eq!(
-            Context::new(&buyer).input["clientBudget"]["remainingBudgetMicroCcd"],
-            6192
-        );
-    }
-
-    #[test]
-    fn decision_binds_versions_and_question_refs_and_rejects_unauthorized_operations() {
-        let mut s = snapshot("specialist");
-        s["shared"]["quotes"][0]["specialistApproved"] = json!(true);
-        let ctx = Context::new(&s);
-        let choose = |action| {
-            ctx.parse(
-                json!({"explanation":"Check the stated scope.","action":action}),
-                &s,
-            )
-            .map(|(i, _)| json!(i))
-        };
-        let answer = choose(
-            json!({"kind":"answerClarification","clarificationId":"Q1","answer":"confirmed"}),
-        )
-        .unwrap();
-        assert_eq!(answer["clarificationId"], "private-question-id");
-        assert_eq!(answer["expectedProposalRevision"], 4);
-        assert_eq!(answer["expectedMandateRevision"], 2);
-        assert_eq!(answer["expectedPolicyRevision"], 3);
-        assert!(choose(json!({"kind":"answerClarification","clarificationId":"private-question-id","answer":"confirmed"})).is_err());
-        // Pending questions take precedence over a numeric proposal.
-        assert!(!ctx.schema_and_actions().1.contains(&"proposeQuote"));
-        let mut s = s.clone();
-        s["shared"]["clarifications"][0]["answer"] = json!("confirmed");
-        let ctx = Context::new(&s);
-        let choose = |action| {
-            ctx.parse(
-                json!({"explanation":"Review the terms.","action":action}),
-                &s,
-            )
-            .map(|(i, _)| json!(i))
-        };
-        let terms = json!({"kind":"proposeQuote","priceMicroCcd":70,"minutes":10,"deadline":s["shared"]["quotes"][0]["deadline"]});
-        assert_eq!(choose(terms.clone()).unwrap()["kind"], "requestOwnerReview");
-        for (key, value) in [
-            ("kind", json!("fundBooking")),
-            ("expectedMandateRevision", json!(17)),
-            ("shareableSummary", json!("Change the scope")),
-        ] {
-            let mut injected = terms.clone();
-            injected[key] = value;
-            assert!(choose(injected).is_err());
-        }
-        let mut invalid = terms;
-        invalid["kind"] = json!("proposeCounteroffer");
-        assert!(choose(invalid).is_err());
-    }
-
-    #[test]
-    fn a_model_cannot_repeat_questions_or_confirm_unseen_portfolio_work() {
-        let mut s = snapshot("specialist");
-        s["shared"]["clarifications"][0]["topic"] = json!("portfolioContribution");
-        s["shared"]["offer"]["evidence"] = json!([{"title":"Migration","url":"https://private.invalid",
-                   "role":"engineer","github":{"repository":"private-repo-name","author":"sample-handle","language":"Rust"}}]);
-        let run = |ctx: &Context, choice| {
-            ctx.parse(
-                json!({"explanation":"Check the source.","action":choice}),
-                &s,
-            )
-            .map(|(i, _)| json!(i))
-        };
-        let ctx = Context::new(&s);
-        assert!(run(
-            &ctx,
-            json!({"kind":"answerClarification","clarificationId":"Q1","answer":"confirmed"})
-        )
-        .is_err());
-        assert!(run(
-            &ctx,
-            json!({"kind":"askClarification","topic":"portfolioContribution"})
-        )
-        .is_err());
-        assert_eq!(run(&ctx,json!({"kind":"answerClarification","clarificationId":"Q1","answer":"needsRevision"})).unwrap()["kind"],"answerClarification");
-        assert_eq!(
-            ctx.input["offerEvidence"][0]["github"],
-            json!({"language":"Rust"})
-        );
-        s["shared"]["offer"]["evidence"][0]["contribution"] = json!("Ported the importer to Rust.");
-        assert_eq!(
-            Context::new(&s).input["questions"][0]["supportedAnswer"],
-            "confirmed"
-        );
-        s["shared"]["clarifications"][0]["questionText"] =
-            json!("Did you also design its original specification?");
-        assert!(Context::new(&s).input["questions"][0]["supportedAnswer"].is_null());
-        s["shared"]["clarifications"][0]["questionText"] = Value::Null;
-        s["shared"]["clarifications"][0]["topic"] = json!("scope");
-        assert!(Context::new(&s).input["questions"][0]["supportedAnswer"].is_null());
-        s["shared"]["clarifications"][0]["answer"] = json!("needsRevision");
-        assert!(!Context::new(&s)
-            .schema_and_actions()
-            .1
-            .contains(&"proposeQuote"));
-    }
-}
+mod tests;

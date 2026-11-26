@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 
-def rehearse(origin, check_github=False, check_webpage=False):
+def local_session(origin):
     if urlparse(origin).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("This rehearsal expects a disposable loopback workspace")
     buyer, seller = "local:client", "local:specialist"
@@ -48,6 +48,98 @@ def rehearse(origin, check_github=False, check_webpage=False):
 
     for actor in (buyer, seller):
         call(actor, "POST", "/session/local", {"id": actor})
+    return buyer, seller, call, until
+
+
+def negotiated_hire(origin):
+    """A feasible opening and counteroffer, chosen by the provider with no injected quote."""
+    buyer, seller, call, until = local_session(origin)
+    capability = until("model worker", lambda: call(buyer, "GET", "/agent/brief-draft"),
+                       lambda r: bool(r.get("availableModel")), 30)
+    model = capability["availableModel"]
+    due = (datetime.now(timezone.utc) + timedelta(days=15)).date().isoformat()
+    expiry = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    offer = call(seller, "POST", "/offers", {
+        "title": "CSV identifier quality review", "specialty": "Data quality",
+        "description": "One-hour fixed CSV review for missing and duplicate identifiers. "
+                       "The listed hourly rate is my opening price. I consider fixed-price counteroffers.",
+        "hourlyRateMicroCcd": 80_000_000, "qualifications": [], "published": True,
+    })
+    brief = call(buyer, "POST", "/briefs", {
+        "title": "Review four inventory identifiers",
+        "description": "Review the ID column in this complete inventory CSV in one fixed 60-minute "
+                       "session. Sample and deliverable size are the same four records. CSV input:\n"
+                       "id,label\nA,alpha\n,beta\nA,gamma\nZ,delta",
+        "criteria": "Return the source row numbers of empty IDs and repeated nonempty IDs. "
+                    "Count the header as line 1. Deliver a CSV using columns row_number and issue_type.",
+        "deadline": due, "budgetMicroCcd": 65_000_000,
+        "requirements": {"specialty": "Data quality", "estimatedMinutes": 60},
+    })
+    invitation = call(buyer, "POST", "/proposals", {
+        "briefId": brief["id"], "briefRevision": brief["revision"],
+        "offerId": offer["id"], "offerRevision": offer["revision"],
+    })
+    path = "/proposals/" + invitation["id"]
+    agent = path + "/agent"
+    for actor, maximum in ((buyer, 65_000_000), (seller, 80_000_000)):
+        revision = {"expectedProposalRevision": invitation["revision"], "expectedPolicyRevision": 0}
+        call(actor, "PUT", agent + "/policy", {
+            **revision, "minPriceMicroCcd": 60_000_000, "maxPriceMicroCcd": maximum,
+            "maxMinutes": 60, "latestDeadline": due,
+        })
+        revision.update(expectedPolicyRevision=1, expectedMandateRevision=0)
+        call(actor, "PUT", agent + "/mandate", {
+            **revision, "allowProposeQuote": True, "allowClarification": True, "expiresAt": expiry,
+        })
+    for actor in (buyer, seller):
+        call(actor, "POST", agent + "/model", {
+            "enabled": True, "expectedModel": model, "expectedProposalRevision": invitation["revision"],
+            "expectedPolicyRevision": 1, "expectedMandateRevision": 1,
+        })
+
+    def decision(actor, revision):
+        jobs = call(actor, "GET", agent + "/jobs")["items"]
+        for job in jobs:
+            if job["source"] != "model":
+                continue
+            if job["status"] in {"refused", "stale"}:
+                raise RuntimeError(f"{actor} turn: {job['status']} {job['failure']}")
+            receipt = job.get("receipt") or {}
+            if job["status"] == "completed" and receipt.get("proposalRevision") == revision:
+                return job
+        return {}
+
+    for actor, revision, kind in [(seller, 1, "proposeQuote"), (buyer, 2, "proposeCounteroffer"),
+                                  (seller, 3, "requestOwnerReview")]:
+        result = until(f"{actor} revision {revision}", lambda: decision(actor, revision), bool)
+        receipt = result["receipt"]
+        print(json.dumps({"model": model, "actor": actor, "job": result["jobId"],
+                          "explanation": result["explanation"], "receipt": receipt}), flush=True)
+        assert receipt["kind"] == kind, f"Provider chose {receipt['kind']} at revision {revision}"
+        assert receipt["outcome"] == ("ownerReview" if revision == 3 else "quotePublished")
+    proposal = call(buyer, "GET", path)
+    opening, counter = proposal["versions"]
+    assert opening["proposedBy"] == "specialistAgent" and opening["priceMicroCcd"] == 80_000_000
+    assert counter["proposedBy"] == "clientAgent" and 60_000_000 <= counter["priceMicroCcd"] <= 65_000_000
+    for q in (opening, counter):
+        assert q["minutes"] == 60 and q["deadline"] == due
+        assert not q["clientApproved"] and not q["specialistApproved"]
+    assert opening["scope"] == counter["scope"] and opening["criteria"] == counter["criteria"]
+    assert proposal["status"] == "quoted"
+    for actor in (buyer, seller):
+        proposal = call(actor, "POST", path + "/decision", {
+            "expectedRevision": proposal["revision"], "decision": "agree",
+        })
+        print(json.dumps({"actor": actor, "action": "agree", "proposalId": proposal["id"],
+                          "revision": proposal["revision"], "status": proposal["status"]}), flush=True)
+        if actor == buyer:
+            assert proposal["status"] == "quoted" and not proposal["versions"][-1]["specialistApproved"]
+    assert proposal["status"] == "agreed" and proposal == call(buyer, "GET", path)
+    assert all(proposal["versions"][-1][flag] for flag in ("clientApproved", "specialistApproved"))
+
+
+def rehearse(origin, check_github=False, check_webpage=False):
+    buyer, seller, call, until = local_session(origin)
     inspected = None
     project_source = {
         "title": "Public project reference",
@@ -324,5 +416,12 @@ if __name__ == "__main__":
         "--check-webpage", action="store_true",
         help="Also read the published CSV reference as a project source",
     )
+    parser.add_argument("--negotiation-only", action="store_true",
+                        help="Require two model-authored quote revisions followed by both owner approvals")
     args = parser.parse_args()
-    rehearse(args.url.rstrip("/"), check_github=args.check_github, check_webpage=args.check_webpage)
+    if args.negotiation_only:
+        if args.check_github or args.check_webpage:
+            parser.error("Source checks are part of the full rehearsal")
+        negotiated_hire(args.url.rstrip("/"))
+    else:
+        rehearse(args.url.rstrip("/"), check_github=args.check_github, check_webpage=args.check_webpage)

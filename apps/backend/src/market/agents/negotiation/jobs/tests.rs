@@ -114,6 +114,7 @@ async fn model_response(
             mock.resume.notified().await;
             terms("proposeQuote", 8_000_000)
         }
+        4 => json!({"kind":"quoteAtPublishedRate","minutes":60}),
         _ => json!({"kind": "requestOwnerReview", "reason": "reviewTerms"}),
     };
     let decision = json!({"explanation": "Private analysis of these terms.", "action": action});
@@ -269,6 +270,52 @@ async fn model_negotiates_with_two_owners_and_stops_after_revocation() {
         .call(Method::GET, &format!("{agent}/jobs"), None)
         .await;
     assert_eq!(jobs["items"][0]["failure"], "modelFailed");
+    // A supported effort at the published rate can exceed this owner's price mandate.
+    // Reuse the same transaction gate as a custom numeric draft, with no shared quote.
+    let brief = client.call(Method::POST, "/briefs", Some(json!({"title":"One-hour CSV review",
+        "description":"One fixed 60-minute review at the published rate.","criteria":"Report duplicate rows.",
+        "budgetMicroCcd":100000000,"deadline":due}))).await;
+    let invitation = client
+        .call(
+            Method::POST,
+            "/proposals",
+            Some(json!({"briefId":brief["id"],
+        "briefRevision":1,"offerId":"sample-data-quality","offerRevision":1})),
+        )
+        .await;
+    let path = format!("/proposals/{}", invitation["id"].as_str().unwrap());
+    let agent = format!("{path}/agent");
+    seller.call(Method::PUT, &format!("{agent}/policy"), Some(json!({"expectedProposalRevision":1,
+        "expectedPolicyRevision":0,"minPriceMicroCcd":1,"maxPriceMicroCcd":1000000,"maxMinutes":60,"latestDeadline":due}))).await;
+    seller
+        .call(
+            Method::PUT,
+            &format!("{agent}/mandate"),
+            Some(json!({"expectedProposalRevision":1,
+        "expectedPolicyRevision":1,"expectedMandateRevision":0,"allowProposeQuote":true,
+        "expiresAt":Utc::now()+chrono::Duration::hours(1)})),
+        )
+        .await;
+    seller.opt(&agent, 1, true).await;
+    assert!(next(&pool, Mode::Local, Some(&model)).await.unwrap());
+    let jobs = seller
+        .call(Method::GET, &format!("{agent}/jobs"), None)
+        .await;
+    let job = &jobs["items"][0];
+    assert_eq!(job["status"], "completed");
+    assert_eq!(job["receipt"]["outcome"], "draft");
+    assert_eq!(job["receipt"]["reason"], "outsidePolicy");
+    assert_eq!(job["receipt"]["terms"]["minutes"], 60);
+    assert!(job["receipt"]["terms"]["priceMicroCcd"].as_i64().unwrap() > 1000000);
+    let private = seller
+        .call(Method::GET, &format!("{agent}/context"), None)
+        .await;
+    assert_eq!(private["ownerReviews"][0]["terms"], job["receipt"]["terms"]);
+    assert_eq!(private["modelNegotiation"]["enabled"], false);
+    let shared = client.call(Method::GET, &path, None).await;
+    assert_eq!(shared["revision"], 1);
+    assert_eq!(shared["versions"], json!([]));
+    assert_eq!(mock.calls.load(Ordering::SeqCst), 5);
     server.abort();
     api_server.abort();
 }
