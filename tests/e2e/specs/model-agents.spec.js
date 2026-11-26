@@ -88,6 +88,13 @@ test('the owner reviews a generated brief, keeps existing edits and alone decide
   await page
     .getByLabel('What do you need done?')
     .fill('Review a CSV for 42.5 CCD by 2031-06-01.');
+  const drafting = page.locator('summary').filter({ hasText: 'Draft from a description' });
+  await drafting.press('Enter');
+  await expect(page.getByLabel('What do you need done?')).toBeHidden();
+  await drafting.press('Enter');
+  await expect(page.getByLabel('What do you need done?')).toHaveValue(
+    'Review a CSV for 42.5 CCD by 2031-06-01.',
+  );
   await expect(
     page.getByText(/Your description will be sent to OpenAI/),
   ).toBeVisible();

@@ -97,13 +97,19 @@ function RequestDraft({
 function DraftPanel({
   actor,
   apply,
+  description,
+  setDescription,
+  applied,
+  setApplied,
 }: {
   actor: Actor;
   apply: (draft: DraftSuggestion) => void;
+  description: string;
+  setDescription: (value: string) => void;
+  applied: string | null;
+  setApplied: (jobId: string | null) => void;
 }) {
   const result = useQuery<DraftState>(path, actor.id, active);
-  const [description, setDescription] = useState('');
-  const [applied, setApplied] = useState<string | null>(null);
   if (result.error)
     return <ErrorBox retry={result.reload}>{result.error}</ErrorBox>;
   const state = result.data;
@@ -250,13 +256,24 @@ export function BriefDraft({
   apply: (draft: DraftSuggestion) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [description, setDescription] = useState('');
+  const [applied, setApplied] = useState<string | null>(null);
   return (
     <details
       className="record-reading record-history brief-draft"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>Draft from a description</summary>
-      {open && <DraftPanel actor={actor} apply={apply} />}
+      {open && (
+        <DraftPanel
+          actor={actor}
+          apply={apply}
+          description={description}
+          setDescription={setDescription}
+          applied={applied}
+          setApplied={setApplied}
+        />
+      )}
     </details>
   );
 }
