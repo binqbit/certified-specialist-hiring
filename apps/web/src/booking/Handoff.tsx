@@ -2,7 +2,8 @@ import { lazy, Suspense } from 'react';
 import { useQuery } from '../shared/api';
 import type { Actor } from '../accounts/model';
 import type { Proposal } from '../marketplace/model';
-import { ErrorBox, Loading } from '../shared/ui';
+import { Loading } from '../shared/ui';
+import { WalletReadError } from '../wallet/WalletReadError';
 import type { Booking } from './model';
 
 const WalletBooking = lazy(() => import('./WalletBooking'));
@@ -21,7 +22,13 @@ export function BookingHandoff({
     <section className="panel handoff-section">
       <h2>Booking</h2>
       {q.error ? (
-        <ErrorBox retry={q.reload}>{q.error}</ErrorBox>
+        <WalletReadError
+          proposal={proposal.id}
+          actor={actor.id}
+          error={q.error}
+          code={q.errorStatus}
+          reload={q.reload}
+        />
       ) : !q.data ? (
         <Loading />
       ) : q.data.mode === 'local' ? (

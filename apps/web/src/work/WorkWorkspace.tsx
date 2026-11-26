@@ -4,6 +4,7 @@ import { message, useQuery } from '../shared/api';
 import { type Actor } from '../accounts/model';
 import { Back, Dialog, ErrorBox, GoLink, Loading } from '../shared/ui';
 import { finalized } from '../wallet/transactions';
+import { WalletReadError } from '../wallet/WalletReadError';
 import { useWalletAttempts, WalletAttempts } from '../wallet/WalletAttempts';
 import { CaseActions, Opening } from './Disputes';
 import { Settlements } from './Settlements';
@@ -45,7 +46,13 @@ export function WorkWorkspace({ actor, id }: { actor: Actor; id: string }) {
         <h1>Work and review</h1>
       </header>
       {q.error ? (
-        <ErrorBox retry={q.reload}>{q.error}</ErrorBox>
+        <WalletReadError
+          proposal={id}
+          actor={actor.id}
+          error={q.error}
+          code={q.errorStatus}
+          reload={q.reload}
+        />
       ) : !q.data ? (
         <Loading />
       ) : !q.data.supported ? (

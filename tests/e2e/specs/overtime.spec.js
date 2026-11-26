@@ -389,3 +389,40 @@ test('the confirmed booking links to work only when that specific request has a 
     else await expect(link).toHaveCount(0);
   }
 });
+
+test('booking and work show saved wallet activity during a node outage', async ({ page }) => {
+  const hash = 'ae'.repeat(32);
+  const attempts = [{
+    id: 'c50e7d29-5525-462f-b40e-41e51c4ad728',
+    receiveName: 'marketplace.confirmRequest',
+    status: 'rejected',
+    hash,
+    reason: 'Contract rejection -15',
+  }];
+  const { booking } = await pending(page, attempts);
+  const reads = [];
+  await page.route('**/wallet-attempts', async route => {
+    const req = route.request();
+    reads.push(req.method());
+    expect(req.headers()['x-csh-actor']).toBe('wallet:testnet:' + booking.review.specialist);
+    await route.fulfill({ json: attempts });
+  });
+  let code = 503;
+  const unavailable = route => route.fulfill({ status: code, json: {error: 'Live booking unavailable.'} });
+  await page.route('**/api' + path + '/booking', unavailable);
+  await page.route('**/api' + path + '/work', unavailable);
+  for (const route of [path, path + '/work']) {
+    await page.goto(route);
+    const history = page.getByRole('region', {name:'Last recorded wallet activity'});
+    await expect(history).toContainText('Rejected');
+    await expect(history).toContainText(hash);
+    await expect(history).toContainText('Contract rejection -15');
+    await expect(history.getByRole('button')).toHaveCount(0);
+    await expect(page.getByRole('button',{name:/in Wallet|Check finalized result/})).toHaveCount(0);
+  }
+  code = 403;
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('Live booking unavailable.');
+  await expect(page.getByRole('region',{name:'Last recorded wallet activity'})).toHaveCount(0);
+  expect(reads).toEqual(['GET','GET']);
+});
