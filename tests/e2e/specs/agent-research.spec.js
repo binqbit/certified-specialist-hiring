@@ -494,12 +494,14 @@ test('a specialist researches the task and its sourced gaps without enabling neg
           json: { error: 'The configured research model changed.' },
         });
       }
-      status = 'completed';
+      status = calls === 2 ? 'failed' : 'completed';
       return r.fulfill({ json: { jobId: 'run-one' } });
     }
     return r.fulfill({
       json: {
         status,
+        ...(status === 'failed' && { reason: 'invalidEvidence', inputsChanged: true }),
+        ...(status === 'unavailable' && { reason: 'eligibilityUnavailable' }),
         proposalRevision: 1,
         availableModel,
         jobId: status === 'idle' ? null : 'run-one',
@@ -551,17 +553,30 @@ test('a specialist researches the task and its sourced gaps without enabling neg
   ).toBeVisible();
   expect(calls).toBe(1);
   await page.getByRole('button', { name: 'Compare evidence with AI' }).click();
+  await expect(page.getByRole('alert')).toContainText('references could not be matched');
+  await expect(page.getByRole('alert')).toContainText('proposal context also changed');
+  expect(calls).toBe(2);
+  await page.getByRole('button', { name: 'Run comparison again' }).click();
   await expect(
     page.getByText('Who provides the identifier glossary?', { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole('link', { name: /Sample dataset description/ }),
   ).toHaveAttribute('href', 'https://example.org/dataset');
-  expect(calls).toBe(2);
+  expect(calls).toBe(3);
   await expect(page.getByText('Scope offered by the specialist', { exact: true })).toBeVisible();
   await expect(page.getByText('Provide a downloadable CSV report.', { exact: true })).toBeVisible();
+  status = 'unavailable';
+  await page.reload();
+  await page.getByText('Research this proposal with AI', { exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Run comparison again' })).toHaveCount(0);
+  await expect(page.getByText('Who provides the identifier glossary?', {exact: true})).toHaveCount(0);
+  status = 'completed';
+  await page.getByRole('button', { name: 'Recheck saved comparison' }).click();
+  await expect(page.getByText('Who provides the identifier glossary?', {exact: true})).toBeVisible();
+  expect(calls).toBe(3);
   expect(writes).toEqual(
-    Array(2).fill(
+    Array(3).fill(
       expect.stringMatching(
         /^POST .*\/api\/proposals\/invitation\/agent\/research$/,
       ),

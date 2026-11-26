@@ -39,6 +39,10 @@ A private invitation research report is tied to the proposal revision, shared ev
 
 A human specialist's published quote records their approval of that revision. An agent can publish a nonbinding quote or counteroffer under its owner's mandate. Both owners then approve precisely the same quote before agreement and before the price counts against the brief's budget. Changed quotes require fresh approval. Agreement and wallet funding are separate steps. [Consent handler](../apps/backend/src/market/proposals/decisions.rs)
 
+Opening a completed proposal comparison rechecks the booking window in local mode and the finalized eligibility in wallet mode. A closed booking window makes the old comparison stale.
+
+Migration 0025 preserves a completed proposal comparison when its first read confirms that its previous inputs still match. The worker performs the same upgrade when it completes an older queued request. Changes to negotiation permissions alone then preserve the report. An older comparison whose inputs already differ has only the previous digest available and requires a new request from its owner.
+
 ## HTTP interface
 
 The paths in this table are relative to `/api/proposals/{id}/agent`. Use the existing participant session, actor and origin headers. Writes accept one idempotency key per intent. [Session and mutation headers](workspace.md#api)
@@ -46,7 +50,7 @@ The paths in this table are relative to `/api/proposals/{id}/agent`. Use the exi
 | Operation | Inputs and result |
 | --- | --- |
 | `GET /assessment` | Review private findings and the recommended next step for the signed-in party. |
-| `GET /research`, `POST /research` | Read or request a private AI comparison of a proposal’s scope and sources. Send the current `expectedModel`, `expectedProposalRevision` and an idempotency key. |
+| `GET /research`, `POST /research` | Read or request a private AI comparison of a proposal’s scope and sources. A failed comparison returns a participant-safe `reason`. The `inputsChanged` flag identifies later changes. A stale comparison requires a new request. An unavailable eligibility recheck (`eligibilityUnavailable`) can be repeated with GET to recover the saved report. Send the current `expectedModel`, `expectedProposalRevision` and an idempotency key. |
 | `POST /clarifications` | Ask the other participant a question on the current revision. Supply `expectedProposalRevision` and `topic`. A participant can include `questionText` when asking about a specific requirement or work sample. Questions with custom wording need a participant’s reply. |
 | `POST /clarifications/{questionId}/answer` | The recipient supplies `expectedProposalRevision` and `answer` (`confirmed`, `needsRevision` or `notKnown`). They can share a short `note` and an optional HTTPS `sourceUrl` with that note. |
 | `GET /context` | Read the shared snapshot, participant role, private state, owner reviews, permissions and available finalized booking observation. |

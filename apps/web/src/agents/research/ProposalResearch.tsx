@@ -23,6 +23,8 @@ interface Research {
   availableModel: string | null;
   jobId: string | null;
   model?: string | null;
+  reason?: string | null;
+  inputsChanged?: boolean;
   checkedAt?: string | null;
   report?: {
     role: 'client' | 'specialist';
@@ -31,6 +33,16 @@ interface Research {
     unansweredBriefPoints: string[];
   };
 }
+
+const failureMessages: Record<string, string> = {
+  providerRejected: 'The model service declined this request. Check model access before trying again.',
+  invalidModelOutput: 'The model did not return a decision in the expected format. No comparison was published.',
+  invalidEvidence: 'The model’s references could not be matched consistently to the supplied evidence. No comparison was published.',
+  providerUnavailable: 'The model service was unreachable or busy through the final attempt. You can try again later.',
+  contextUnavailable: 'The worker could not finish checking the proposal before the retry limit. You can try again later.',
+  workerInterrupted: 'The worker stopped before completing the comparison. You can submit a new request.',
+  inputTooLarge: 'The scope and evidence exceed the comparison limit. Review the evidence manually or narrow the materials for a new proposal.',
+};
 
 const processing = (r: Research) =>
   r.status === 'pending' || r.status === 'running';
@@ -118,25 +130,38 @@ function Results({
       )}
       {data.status === 'stale' && (
         <p role="status">
-          The terms or evidence changed. Run a new comparison to use the current
-          information.
+          {data.reason === 'eligibilityChanged'
+            ? 'The booking window, availability, or qualification checks changed.'
+            : 'The proposal, evidence, budget, or workload changed.'}{' '}
+          Run a new comparison to use the current information.
         </p>
       )}
       {data.status === 'failed' && (
         <p role="alert">
-          The comparison could not be completed. You can retry.
+          {failureMessages[data.reason ?? ''] ?? 'The comparison could not be completed. You can retry.'}
+          {data.inputsChanged && ' The proposal context also changed since this request.'}
         </p>
       )}
-      {data.status === 'unavailable' && data.availableModel && (
+      {data.status === 'unavailable' && data.availableModel &&
+        data.reason !== 'eligibilityUnavailable' && (
         <p role="status">
           The selected model was unavailable for the previous request.
         </p>
       )}
-      {working ? (
+      {data.reason === 'eligibilityUnavailable' ? (
         <p role="status">
-          {data.availableModel
-            ? 'Comparing the project and its evidence…'
-            : 'Waiting for the research worker…'}
+          The latest booking or qualification checks are temporarily unavailable.{' '}
+          <button type="button" className="text-link" onClick={state.reload}>
+            Recheck saved comparison
+          </button>
+        </p>
+      ) : working ? (
+        <p role="status">
+          {data.status === 'pending' && data.reason
+            ? 'The worker will retry this comparison after a temporary interruption.'
+            : data.availableModel
+              ? 'Comparing the project and its evidence…'
+              : 'Waiting for the research worker…'}
         </p>
       ) : data.availableModel ? (
         <>

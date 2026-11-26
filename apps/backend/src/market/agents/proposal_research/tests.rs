@@ -18,6 +18,10 @@ fn only_server_facts_survive_a_research_recommendation() {
         "assessment":{"role":"specialist","recommendation":"renegotiate","summary":"The rate exceeds your policy.",
         "findings":[{"state":"blocker","topic":"terms","detail":"The private limit is 987654321."}],"sources":[source]}});
     let report = report::Report::new(&ctx);
+    let schema = report.schema();
+    let pair = &schema["properties"]["alignments"]["items"]["properties"];
+    assert_eq!(pair["source"]["maximum"], 0);
+    assert_eq!(pair["point"]["maximum"], 3);
     let prompt = report.input().to_string();
     assert!(prompt.contains("Prepared print proofs") && prompt.contains("Three test prints"));
     assert!(prompt.contains("Four trims were corrected."));
@@ -54,7 +58,7 @@ fn only_server_facts_survive_a_research_recommendation() {
     ] {
         let mut v = answer();
         v[field] = invalid;
-        assert!(report.resolve(v).is_none());
+        assert!(report.resolve(v).is_err());
     }
 }
 
@@ -146,7 +150,25 @@ async fn private_proposal_research_does_not_authorize_negotiation() {
     assert!(worker::next(&pool, Mode::Local, Some(&client))
         .await
         .unwrap());
+    // An existing completed comparison is upgraded on its first matching read.
+    let owner = crate::identity::stored_actor(Mode::Local, "local:client").unwrap();
+    let current = version(&mut pool.acquire().await.unwrap(), &owner, id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE public.proposal_research SET snapshot=$2 WHERE id=$1::text::uuid")
+        .bind(started.1["jobId"].as_str().unwrap())
+        .bind(&current.legacy_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
     let client_report = api(&path, &buyer, None).await.1;
+    let upgraded: Vec<u8> =
+        sqlx::query_scalar("SELECT snapshot FROM public.proposal_research WHERE id=$1::text::uuid")
+            .bind(started.1["jobId"].as_str().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(upgraded, current.hash);
     assert_eq!(client_report["status"], "completed", "{client_report}");
     assert_eq!(
         client_report["report"]["alignments"][0]["source"]["url"],
@@ -157,13 +179,30 @@ async fn private_proposal_research_does_not_authorize_negotiation() {
         "requestClarification"
     );
     assert_eq!(api(&path, &seller, None).await.1["status"], "idle");
-    assert_eq!(
-        api(&path, &seller, Some((&tag, &input))).await.0,
-        HttpStatus::OK
-    );
+    let seller_request = api(&path, &seller, Some((&tag, &input))).await;
+    assert_eq!(seller_request.0, HttpStatus::OK);
+    let specialist = crate::identity::stored_actor(Mode::Local, "local:specialist").unwrap();
+    let prior = version(&mut pool.acquire().await.unwrap(), &specialist, id)
+        .await
+        .unwrap();
+    let seller_job = seller_request.1["jobId"].as_str().unwrap();
+    sqlx::query("UPDATE public.proposal_research SET snapshot=$2 WHERE id=$1::text::uuid")
+        .bind(seller_job)
+        .bind(prior.legacy_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert!(worker::next(&pool, Mode::Local, Some(&client))
         .await
         .unwrap());
+    // Successful completion of a pre-upgrade job writes the current hash before any GET.
+    let completed_hash: Vec<u8> =
+        sqlx::query_scalar("SELECT snapshot FROM public.proposal_research WHERE id=$1::text::uuid")
+            .bind(seller_job)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(completed_hash, prior.hash);
     let seller_report = api(&path, &seller, None).await.1;
     assert_eq!(seller_report["report"]["role"], "specialist");
     assert_ne!(client_report["jobId"], seller_report["jobId"]);
@@ -177,6 +216,7 @@ async fn private_proposal_research_does_not_authorize_negotiation() {
         .unwrap();
     let stale = api(&path, &buyer, None).await.1;
     assert_eq!(stale["status"], "stale");
+    assert_eq!(stale["reason"], "inputsChanged");
     assert!(stale.get("report").is_none());
     assert_eq!(api(&path, &seller, None).await.1["status"], "completed");
     let mutations:i64=sqlx::query_scalar("SELECT (SELECT count(*) FROM public.agent_jobs WHERE proposal_id=$1)+
@@ -211,6 +251,101 @@ async fn private_proposal_research_does_not_authorize_negotiation() {
     assert_eq!(concurrent["status"], "stale", "{concurrent}");
     assert!(concurrent["report"].is_null());
     assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(concurrent["reason"], "inputsChanged");
+
+    let responses = serve(Router::new()
+        .route("/declined", post(|| async { HttpStatus::FORBIDDEN }))
+        .route("/busy", post(|| async { HttpStatus::SERVICE_UNAVAILABLE }))
+        .route("/malformed", post(|| async { Json(json!({"status":"completed","output":[]})) }))
+        .route("/unfounded", post(|| async {
+            let mut invalid = answer();
+            invalid["alignments"] = json!([{"point":0,"source":9999}]);
+            Json(json!({"status":"completed","output":[{"type":"message","role":"assistant","status":"completed",
+                "content":[{"type":"output_text","text":invalid.to_string()}]}]}))
+        }))).await;
+    for (route, reason, attempts) in [
+        ("declined", "providerRejected", 1),
+        ("malformed", "invalidModelOutput", 1),
+        ("busy", "providerUnavailable", 3),
+        ("unfounded", "invalidEvidence", 1),
+    ] {
+        let started = api(&path, &buyer, Some((&format!("{tag}-{route}"), &input))).await;
+        assert_eq!(started.0, HttpStatus::OK, "{}", started.1);
+        let controlled = provider::Client::for_test(format!("{responses}/{route}"));
+        for n in 1..=attempts {
+            assert!(worker::next(&pool, Mode::Local, Some(&controlled))
+                .await
+                .unwrap());
+            let outcome = api(&path, &buyer, None).await.1;
+            assert_eq!(outcome["jobId"], started.1["jobId"]);
+            assert_eq!(
+                outcome["status"],
+                if n == attempts { "failed" } else { "pending" }
+            );
+            assert_eq!(outcome["reason"], reason);
+            assert!(outcome["report"].is_null());
+            if n < attempts {
+                sqlx::query("UPDATE public.proposal_research SET available_at=clock_timestamp() WHERE id=$1::text::uuid")
+                    .bind(started.1["jobId"].as_str().unwrap()).execute(&pool).await.unwrap();
+            }
+        }
+    }
+    // Later edits do not erase the reason that a comparison was refused.
+    sqlx::query("UPDATE public.market_briefs SET budget_micro_ccd=budget_micro_ccd-1 WHERE id=$1")
+        .bind(brief.1["id"].as_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let preserved = api(&path, &buyer, None).await.1;
+    assert_eq!(preserved["status"], "failed");
+    assert_eq!(preserved["reason"], "invalidEvidence");
+    assert_eq!(preserved["inputsChanged"], true);
+    assert!(!worker::next(&pool, Mode::Local, Some(&client))
+        .await
+        .unwrap());
+    // Recreate a report reviewed while its unchanged deadline was still in
+    // the booking window, then read it after that date. Both gates come from
+    // the real local matcher; the proposal, role, budget and workload match.
+    let in_window = assessment::assessed_context(&pool, &specialist, id, None)
+        .await
+        .unwrap();
+    // Give the same service a separate open invitation that just crossed its deadline.
+    let expired_id: String = sqlx::query_scalar("WITH prior AS (
+        INSERT INTO public.market_briefs(owner_id,title,description,criteria,budget_micro_ccd,deadline)
+        SELECT owner_id,title,description,criteria,budget_micro_ccd,(now() AT TIME ZONE 'UTC')::date-1
+        FROM public.market_briefs WHERE id=$2 RETURNING id,deadline)
+        INSERT INTO public.market_proposals
+        (client_id,specialist_id,offer_id,offer_revision,offer_title,specialist_name,qualifications,
+         required_qualification,brief_id,brief_revision,title,description,criteria,deadline,status)
+        SELECT client_id,specialist_id,offer_id,offer_revision,offer_title,specialist_name,qualifications,
+            required_qualification,prior.id,brief_revision,title,description,criteria,
+            prior.deadline,'invited' FROM public.market_proposals p CROSS JOIN prior WHERE p.id=$1 RETURNING id")
+        .bind(id).bind(brief.1["id"].as_str().unwrap()).fetch_one(&pool).await.unwrap();
+    let expired_path = format!("{origin}/api/proposals/{expired_id}/agent/research");
+    let mut expired = assessment::assessed_context(&pool, &specialist, &expired_id, None)
+        .await
+        .unwrap();
+    assert!(expired["eligibility"]["blockers"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("outsideBookingWindow")));
+    let snapshot = fingerprint(&expired, &expired["workHistory"]);
+    expired["eligibility"] = in_window["eligibility"].clone();
+    sqlx::query("INSERT INTO public.proposal_research(proposal_id,owner_id,model,snapshot,status,gate_hash,report,checked_at)
+        VALUES($1,$2,$3,$4,'completed',$5,$6,now()-interval '2 days')")
+        .bind(&expired_id).bind(&specialist.id).bind(client.name()).bind(snapshot).bind(gate_hash(&expired))
+        .bind(&expired["assessment"]).execute(&pool).await.unwrap();
+    let before_read = calls.load(Ordering::SeqCst);
+    for _ in 0..2 {
+        let outcome = api(&expired_path, &seller, None).await.1;
+        assert_eq!(outcome["status"], "stale");
+        assert_eq!(outcome["reason"], "eligibilityChanged");
+        assert!(outcome["report"].is_null());
+    }
+    assert!(!worker::next(&pool, Mode::Local, Some(&client))
+        .await
+        .unwrap());
+    assert_eq!(calls.load(Ordering::SeqCst), before_read);
 }
 
 #[test]
@@ -230,4 +365,54 @@ fn live_gate_ignores_new_blocks_but_invalidates_changed_capacity_or_qualificatio
         later["eligibility"] = json!({"status":status,"blockers":blockers,"unknowns":unknowns});
         assert_ne!(gate_hash(&later), digest);
     }
+}
+
+#[test]
+fn read_only_snapshot_uses_material_inputs_independently_of_mandates() {
+    let mut ctx = json!({"revision":1,"role":"specialist","shared":{"offer":{"id":"sample"}},
+        "settings":{"maxMinutes":120,"canClarify":false,"expiresAt":null},
+        "workHistory":{"workload":[2,120]}});
+    let saved = fingerprint(&ctx, &ctx["workHistory"]);
+    let legacy = legacy_fingerprint(&ctx, &ctx["workHistory"]);
+    assert_eq!(verified_material_hash(&ctx, &legacy), Some(saved.clone()));
+    ctx["settings"]["canClarify"] = json!(true);
+    ctx["settings"]["expiresAt"] = json!("2026-12-26T12:00:00Z");
+    ctx["settings"]["mandateRevision"] = json!(4);
+    ctx["finalizedBooking"] = json!({"state":{"request":{"status":"Pending"},"observedAt":99}});
+    assert_eq!(verified_material_hash(&ctx, &saved), Some(saved.clone()));
+    for (field, next) in [
+        ("workHistory", json!({"workload":[3,240]})),
+        ("settings", json!({"maxMinutes":121})),
+        ("private", json!({"remainingBudgetMicroCcd":1})),
+        (
+            "finalizedBooking",
+            json!({"state":{"request":{"status":"Confirmed"}}}),
+        ),
+    ] {
+        let mut changed = ctx.clone();
+        changed[field] = next;
+        assert!(
+            verified_material_hash(&changed, &saved).is_none(),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn a_partial_chain_read_can_be_rechecked_without_discarding_a_report() {
+    for codes in [
+        json!(["registryUnavailable"]),
+        json!(["offerNotChecked"]),
+        json!(["capacityUnknown"]),
+    ] {
+        let ctx = json!({"assessment":{"finalizedBlock":"block"},"eligibility":{"unknowns":codes}});
+        assert!(eligibility_read_incomplete(&ctx));
+    }
+    assert!(eligibility_read_incomplete(
+        &json!({"assessment":{"finalizedBlock":null}})
+    ));
+    assert!(!eligibility_read_incomplete(
+        &json!({"assessment":{"finalizedBlock":"block"},
+        "eligibility":{"blockers":["insufficientCapacity"],"unknowns":["effortNeeded"]}})
+    ));
 }
