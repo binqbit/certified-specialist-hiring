@@ -2,6 +2,8 @@
 
 One client hired the same specialist for two separate briefs. Both proposals went from discovery to final withdrawals. The API and worker ran against disposable PostgreSQL. GPT-6 Luna answered the draft, search, research and negotiation requests. Scripted participants used the authenticated owner endpoints. The specialist’s offer was a CSV review of 100 records, due 11 December, with a private client budget of 65 CCD.
 
+The original observations below include failures. The [follow-up verification](#follow-up-verification) records which failures could be reproduced, what changed and where a public wallet is still needed.
+
 ## Search and dialogue
 
 Three specialists published new offers alongside their three existing catalogue entries. The client requested the synthetic Data QA V1 programme and asked for each empty ID and every repeated nonempty ID after its first occurrence, with the source line and issue type. The client shared a checked CSV format reference. Olena’s dated work sample described her own contribution. The sample was a specialist declaration.
@@ -60,3 +62,38 @@ python3 tests/backend/hiring_replay.py --weed /absolute/path/to/weed --output .l
 ```
 
 The normal request ID was `5fc51a36b8ace41b09ddaedb9e3130db96df764a513c1407d883faf9095c14f0`. The disputed request ID was `bd0a2b243cbf798118f41b24fb6049065b2d527cc219daa778a7a2e3f8919d37` and its audit case was `9b4a84db28da6880a750d7c927af394b93505cce799f710c188cffe18bb76306`.
+
+## Follow-up verification
+
+### Agent negotiation
+
+The original specialist turn combined permission to publish a price with diagnostics for later booking. In a live reproduction the model calculated 80 CCD for a one-hour session, then asked its owner to act because the synthetic invitation lacked a booking credential. Clarifying the wording alone still produced unnecessary handoffs on fully specified work. The worker now supplies the actions authorized for this role and revision. The specialist supplies effort from the brief and can choose to price it at the published rate. The client can propose a lower authorized bid for the same work. Publishing on Testnet still checks whether the concrete terms are bookable.
+
+| Live provider control | Observed through the API and the real model worker |
+| --- | --- |
+| Two new invitations for a fixed one-hour session | On both, the specialist agent published 80 CCD, the client agent countered at 60 CCD, and the specialist agent sent quote revision 3 to its owner. Scope, minutes and date stayed the same. Neither quote carried an owner approval. The first owner's decision left the proposal quoted. The second owner's decision completed agreement on that revision. |
+| Original four-row offer, brief and quote-only mandate | The specialist agent published the authorized 60 CCD for 60 minutes. The client agent handed the feasible terms to its owner. |
+| Unknown dataset size and acceptance criteria | The specialist agent asked a clarification question. The proposal had no price or quote revision at that point. |
+
+The two bilateral proposal IDs were `b89019c0-3828-4bfb-acaf-e3373c66d274` and `f08a68f0-8215-4be9-a6a3-b347100984bb`. Their client ceiling was 65 CCD. Owner decisions used separate authenticated synthetic participant sessions. Each worker chose its action on the first attempt in these two runs. A separate controlled-provider check sent an effort estimate whose rate-derived price exceeded the mandate. The worker saved a private draft for the owner and left the shared proposal revision unchanged. Different tasks or model responses can still warrant a handoff. The offline work and settlement replay uses the original saved 100-row agreements. [Live provider rehearsal command](agent-integration.md#recovery-and-verification) · [Bilateral rehearsal](../tests/backend/model_rehearsal.py)
+
+### Proposal research
+
+On database schema 24, GPT-6 Luna completed one private report per participant. Giving the client permission to negotiate immediately hid their completed report as stale. The quote revision, price limits, shared facts and underlying evidence were identical. The old fingerprint included the negotiation grant. Separately, a later change could obscure a failed job behind a stale status. The three historical unsuccessful requests retained too little information to attribute each of them to a specific cause.
+
+The same PostgreSQL database was migrated to schema 25 and the migration command was repeated. The specialist kept the original report ID and could still read the report after granting their agent permission. The already stale client digest could no longer be matched to the historical inputs. Both participants then explicitly requested new research. A change confined to the negotiating mandate preserved both results. Publishing a 60 CCD quote advanced the proposal revision and both old reports became stale with reason `inputsChanged`. Each participant requested a new report for that revision. All four post-upgrade reports completed against the real provider.
+
+The worker now records a finite reason when a job fails. The API can report a later change of inputs separately. A controlled-provider test covers a response citing an unavailable source. A temporary failure reading finalized eligibility can be rechecked without sending another model request. [Research lifecycle and diagnostics](agent-integration.md)
+
+### Auditor costs
+
+The Wasm replay recorded the account balance and charged transaction fee for each report and final withdrawal. Both verdict rounds were needed. This example uses a single signature per transaction and a local price of one microCCD per unit of energy.
+
+| Gross credit in CCD | First report fee | Repeat report fee | Withdrawal fee | Total wallet change after all three transactions |
+| ---: | ---: | ---: | ---: | ---: |
+| 0.001350 | 0.002117 | 0.002078 | 0.002044 | −0.004889 CCD |
+| 0.001100 | 0.002036 | 0.002409 | 0.002044 | −0.005389 CCD |
+
+The withdrawal simulation consumed 1,803 energy. The serialized update and its signature added 241, matching the 2,044 charged by the local engine. The wallet review estimates the withdrawal separately and verifies that the simulated transfer matches the displayed credit before opening the signing request. New auditors must enter each tariff explicitly. They can choose zero or account for the cost of each report in their published price. [Wallet workflow](workspace.md#public-registries)
+
+For comparison, a read-only query of public Testnet block **51,333,547** (`b59e8b0d819b8885364bd5287a85c1c8043e18ea7814ed4260847107a0ebadfe`, 26 November 2026 at 20:42:08 UTC) returned EUR/energy of 1/50,000 and microCCD/EUR of 1,559,289,428,212,480,000/3,886,204,641. Repricing the locally measured 2,044 energy at that block gives **16.402573 test CCD**. This is a historical estimate calculated from two observations. A public withdrawal receipt requires a deployed marketplace, a funded participant and a finalized transaction. The separate public wallet acceptance run also requires an issued credential and cooperation from its holder and issuer. [Concordium Testnet endpoint](https://docs.concordium.com/en/mainnet/tutorials/setup-env.html) · [Public acceptance procedure](workspace.md#public-testnet-acceptance)
