@@ -1,12 +1,15 @@
 import { lazy } from 'react';
 import type { Actor } from '../accounts/model';
 import { Empty, GoLink } from '../shared/ui';
-import { BriefForm, BriefView } from '../marketplace/briefs';
-import { EditOffer, OfferForm } from '../marketplace/offers';
-import { Share } from '../marketplace/share';
 import { Workspace } from './workspace';
-import { ProposalView } from '../marketplace/proposals';
+import { workspaceTab } from './navigation';
 
+const BriefForm = lazy(() => import('../marketplace/briefs').then(m => ({ default: m.BriefForm })));
+const BriefView = lazy(() => import('../marketplace/briefs').then(m => ({ default: m.BriefView })));
+const OfferForm = lazy(() => import('../marketplace/offers').then(m => ({ default: m.OfferForm })));
+const EditOffer = lazy(() => import('../marketplace/offers').then(m => ({ default: m.EditOffer })));
+const Share = lazy(() => import('../marketplace/share'));
+const ProposalView = lazy(() => import('../marketplace/proposals'));
 const WorkWorkspace = lazy(() =>
   import('../work/WorkWorkspace').then((module) => ({
     default: module.WorkWorkspace,
@@ -28,27 +31,10 @@ export default function PrivateWorkspace({
   actor: Actor;
   refreshProfile: () => Promise<void>;
 }) {
-  if (
-    group === 'workspace' &&
-    !mode &&
-    (!id ||
-      id === 'briefs' ||
-      id === 'proposals' ||
-      id === 'offers' ||
-      id === 'audits' ||
-      id === 'registry')
-  )
-    return (
-      <Workspace
-        actor={actor}
-        refreshProfile={refreshProfile}
-        tab={
-          id === 'proposals' || id === 'offers' || id === 'registry' || id === 'audits'
-            ? id
-            : 'briefs'
-        }
-      />
-    );
+  if (group === 'workspace' && !mode) {
+    const tab = workspaceTab(id ?? 'briefs');
+    if (tab) return <Workspace actor={actor} refreshProfile={refreshProfile} tab={tab.id} />;
+  }
   if (group === 'briefs' && id === 'new' && !mode)
     return <BriefForm actor={actor} offer={args.get('offer') || undefined} />;
   if (group === 'briefs' && id && (!mode || mode === 'edit'))

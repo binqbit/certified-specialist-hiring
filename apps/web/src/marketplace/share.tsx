@@ -18,7 +18,7 @@ import { ProjectSources } from '../evidence/EvidenceList';
 import { Back, Empty, ErrorBox, GoLink, Loading } from '../shared/ui';
 import { ccd, dateLabel, today } from '../shared/format';
 
-export function Share({
+export default function Share({
   actor,
   id,
   briefId,

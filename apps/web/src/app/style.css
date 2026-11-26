@@ -121,6 +121,15 @@ p {
 svg {
   flex: none;
 }
+.wallet-address {
+  overflow-wrap: anywhere;
+}
+.participant-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  overflow-wrap: anywhere;
+}
 .muted,
 .quiet,
 .field small,
@@ -1520,20 +1529,6 @@ dialog::backdrop {
 }
 .handoff-section .form-actions {
   flex-wrap: wrap;
-}
-.brief-context {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-  background: var(--raised);
-  padding: 12px 15px;
-  border-radius: 8px;
-  margin-top: 13px;
-  font-size: 14px;
-}
-.brief-context a {
-  margin-left: auto;
 }
 .form-panel fieldset {
   min-width: 0;

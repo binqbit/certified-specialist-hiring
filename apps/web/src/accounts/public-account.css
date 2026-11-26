@@ -26,9 +26,6 @@ main:has(> .public-account) {
   overflow-wrap: anywhere;
   user-select: all;
 }
-.wallet-address {
-  overflow-wrap: anywhere;
-}
 .public-account-address button {
   min-height: 40px;
 }
@@ -36,11 +33,5 @@ main:has(> .public-account) {
   margin-top: 24px;
 }
 .public-account .rows strong {
-  overflow-wrap: anywhere;
-}
-.participant-link {
-  color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
   overflow-wrap: anywhere;
 }

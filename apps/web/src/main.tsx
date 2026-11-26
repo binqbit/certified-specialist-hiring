@@ -1,34 +1,28 @@
-import { Fragment, lazy, StrictMode, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import './app/style.css';
 import { Header } from './app/header';
-import { Directory, OfferDetail } from './marketplace/directory';
+import { Directory } from './marketplace/directory';
 import { ProgrammeLinks } from './qualifications/Guide';
 import { AccountDialog, useSession } from './accounts/account';
-import { PublicAccount } from './accounts/PublicAccount';
 import { Empty, ErrorBox, GoLink, Loading } from './shared/ui';
-import { currentRoute, followWorkspaceLink, go, migrateLegacyLink } from './app/navigation';
+import { currentRoute, followWorkspaceLink, go, migrateLegacyLink, workspaceTab } from './app/navigation';
 import type { Session } from './accounts/model';
 
 const PrivateWorkspace = lazy(() => import('./app/PrivateWorkspace'));
+const OfferDetail = lazy(() => import('./marketplace/OfferDetail'));
+const PublicAccount = lazy(() => import('./accounts/PublicAccount'));
 const environmentSlot = document.getElementById('workspace-environment');
-const workspaceTitles = new Map([
-  ['briefs', 'Private briefs'],
-  ['proposals', 'Shared proposals'],
-  ['registry', 'Public registries'],
-  ['audits', 'Assigned audit cases'],
-  ['offers', 'My service offers'],
-]);
 
 function pageTitle(group: string, id?: string, mode?: string) {
   switch (group) {
     case '': return 'Specialist directory';
     case 'guide': return 'Qualification guide';
     case 'accounts': return 'Concordium account';
-    case 'workspace': return workspaceTitles.get(id || '') || 'My workspace';
+    case 'workspace': return workspaceTab(id)?.title ?? 'My workspace';
     case 'share': return 'Share a brief';
     case 'offers':
       if (id === 'new') return 'Create an offer';
@@ -194,16 +188,14 @@ function App() {
     );
   else
     page = (
-      <Suspense fallback={<Loading />}>
-        <PrivateWorkspace
-          group={group}
-          id={id}
-          mode={mode}
-          args={args}
-          actor={actor}
-          refreshProfile={auth.refreshProfile}
-        />
-      </Suspense>
+      <PrivateWorkspace
+        group={group}
+        id={id}
+        mode={mode}
+        args={args}
+        actor={actor}
+        refreshProfile={auth.refreshProfile}
+      />
     );
   return (
     <>
@@ -228,7 +220,9 @@ function App() {
           }}
         />
         <main ref={contentRef} id="content" tabIndex={-1}>
-          <Fragment key={path + '|' + (actor?.id || 'guest')}>{page}</Fragment>
+          <Suspense key={path + '|' + (actor?.id || 'guest')} fallback={<Loading />}>
+            {page}
+          </Suspense>
         </main>
         {environment && environmentSlot && createPortal(
           <span className="environment"><span className="env-dot" />{environment}</span>,

@@ -1,5 +1,19 @@
 import { isWorkspacePath } from '../../site/workspace-routes.ts';
 
+export const workspaceTabs = [
+  { id: 'briefs', label: 'Briefs', title: 'Private briefs', walletOnly: false },
+  { id: 'proposals', label: 'Proposals', title: 'Shared proposals', walletOnly: false },
+  { id: 'offers', label: 'My offers', title: 'My service offers', walletOnly: false },
+  { id: 'audits', label: 'Audit cases', title: 'Assigned audit cases', walletOnly: true },
+  { id: 'registry', label: 'Public registries', title: 'Public registries', walletOnly: true },
+] as const;
+
+export type WorkspaceTab = (typeof workspaceTabs)[number]['id'];
+
+export function workspaceTab(id: string | undefined) {
+  return workspaceTabs.find((tab) => tab.id === id);
+}
+
 export const currentRoute = () => location.pathname + location.search;
 
 export function go(path: string, { replace = false } = {}) {

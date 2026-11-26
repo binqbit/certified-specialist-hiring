@@ -8,7 +8,9 @@ import {
   Store,
   BookOpen,
   Scale,
+  type LucideIcon,
 } from 'lucide-react';
+import { workspaceTabs, type WorkspaceTab } from './navigation';
 import { useQuery } from '../shared/api';
 import type { Actor } from '../accounts/model';
 import type { Brief, Offer, Proposal } from '../marketplace/model';
@@ -19,6 +21,13 @@ import { statusLabel } from '../marketplace/labels';
 import { AuditAssignments } from '../work/AuditAssignments';
 
 const RegistryWorkspace = lazy(() => import('../registry/RegistryWorkspace'));
+const tabIcons: Record<WorkspaceTab, LucideIcon> = {
+  briefs: FileText,
+  proposals: Handshake,
+  offers: Store,
+  audits: Scale,
+  registry: BookOpen,
+};
 const SpecialistSetup = lazy(() =>
   import('../booking/SpecialistSetup').then((module) => ({
     default: module.SpecialistSetup,
@@ -31,37 +40,29 @@ export function Workspace({
   refreshProfile,
 }: {
   actor: Actor;
-  tab: 'briefs' | 'proposals' | 'offers' | 'audits' | 'registry';
+  tab: WorkspaceTab;
   refreshProfile: () => Promise<void>;
 }) {
   const wallet = actor.id.startsWith('wallet:testnet:');
-  const tabs = [
-    { id: 'briefs', label: 'Briefs', icon: FileText },
-    { id: 'proposals', label: 'Proposals', icon: Handshake },
-    { id: 'offers', label: 'My offers', icon: Store },
-    ...(wallet
-      ? [
-          { id: 'audits', label: 'Audit cases', icon: Scale },
-          { id: 'registry', label: 'Public registries', icon: BookOpen },
-        ]
-      : []),
-  ];
   return (
     <div className="workspace-home">
       <div className="page-title">
         <h1>My workspace</h1>
       </div>
       <nav className="tabs" aria-label="Workspace">
-        {tabs.map((t) => (
-          <a
-            key={t.id}
-            href={'/workspace/' + t.id}
-            aria-current={tab === t.id ? 'page' : undefined}
-          >
-            <t.icon size={16} />
-            {t.label}
-          </a>
-        ))}
+        {workspaceTabs.filter((t) => wallet || !t.walletOnly).map((t) => {
+          const Icon = tabIcons[t.id];
+          return (
+            <a
+              key={t.id}
+              href={'/workspace/' + t.id}
+              aria-current={tab === t.id ? 'page' : undefined}
+            >
+              <Icon size={16} />
+              {t.label}
+            </a>
+          );
+        })}
       </nav>
       {tab === 'briefs' ? (
         <BriefList actor={actor} />

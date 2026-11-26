@@ -518,7 +518,7 @@ function Review({
   );
 }
 
-export function ProposalView({
+export default function ProposalView({
   actor,
   id,
   quote,

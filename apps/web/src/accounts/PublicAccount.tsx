@@ -71,7 +71,7 @@ function ProfileView({ profile }: { profile: AccountProfile }) {
   );
 }
 
-export function PublicAccount({ address }: { address: string }) {
+export default function PublicAccount({ address }: { address: string }) {
   const profile = useQuery<AccountProfile>(accountPath(address));
   const canonical = profile.data?.address;
   const unavailable = profile.errorStatus === 404;
