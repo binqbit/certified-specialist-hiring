@@ -114,7 +114,7 @@ async function wallet(page, account, genesisHash, marketplaceModule) {
   );
 }
 
-async function pending(page) {
+async function pending(page, attempts = []) {
   const review = structuredClone(source.review);
   const account = review.specialist,
     clientId = 'wallet:testnet:' + review.buyer,
@@ -237,6 +237,30 @@ async function pending(page) {
   await wallet(page, account, genesisHash, marketplaceModule);
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
+    const journal = '/api' + path + '/wallet-attempts';
+    if (url.pathname === journal) {
+      const req = route.request();
+      if (req.method() === 'GET') return route.fulfill({json: attempts});
+      expect(req.headers()['x-csh-actor']).toBe(specialistId);
+      const intent = req.postDataJSON();
+      expect(intent.targetModule).toBe(marketplaceModule);
+      expect(intent.receiveName).toBe('marketplace.confirmRequest');
+      expect(intent.parameter.startsWith(baseBytes)).toBe(true);
+      const encoded=Buffer.from(intent.parameter.slice(baseBytes.length),'hex');
+      const overtime=Array.from({length:encoded.readUInt32LE(0)},(_,i)=>({
+        day:encoded.readUInt32LE(4+i*8),minutes:encoded.readUInt32LE(8+i*8),
+      }));
+      attempts.unshift({id:intent.id,receiveName:intent.receiveName,amount:intent.amount,overtime,status:'awaiting',
+        hash:null,block:null,transactionIndex:null,reason:null});
+      return route.fulfill({json:{id:intent.id,created:true}});
+    }
+    if (url.pathname.startsWith(journal+'/')) {
+      const input=route.request().postDataJSON();
+      expect(input.action).toBe('recover');
+      expect(input.hash).toBe('88'.repeat(32));
+      Object.assign(attempts[0],{status:'rejected',hash:input.hash,block:'ef'.repeat(32),transactionIndex:0,reason:'Contract rejection -15'});
+      return route.fulfill({json:attempts});
+    }
     const values = {
       '/api/session': {
         actor: { id: specialistId, name: 'Specialist' },
@@ -245,7 +269,7 @@ async function pending(page) {
       },
       '/api/chain': { genesisHash },
       ['/api' + path]: p,
-      ['/api' + path + '/booking']: booking,
+      ['/api' + path + '/booking']: { ...booking, walletAttempts:attempts },
       ['/api' + path + '/eligibility']: { eligible: null },
       '/api/chain/challenges': challenge,
       '/api/chain/presentations': {
@@ -264,9 +288,10 @@ async function pending(page) {
   return { booking, baseBytes };
 }
 test('specialist reviews dated overtime before disclosure, then the wallet receives the exact approved capacity and deposit', async ({
-  page,
+  page, browser, baseURL,
 }) => {
-  const { booking, baseBytes } = await pending(page);
+  const attempts = [];
+  const { booking, baseBytes } = await pending(page, attempts);
   await page.goto(path);
   await expect(page.getByRole('link', { name: 'Client account' })).toHaveAttribute('href', '/accounts/' + booking.review.buyer);
   await expect(page.getByRole('link', { name: 'Specialist account' })).toHaveAttribute('href', '/accounts/' + booking.review.specialist);
@@ -332,6 +357,19 @@ test('specialist reviews dated overtime before disclosure, then the wallet recei
   await expect(
     page.getByRole('button', { name: 'Check finalized result' }),
   ).toBeVisible();
+  const second = await browser.newContext({baseURL});
+  try {
+    const device = await second.newPage();
+    await pending(device, attempts);
+    await device.goto(path);
+    await expect(device.getByText(date(bookedDay)+' · 15 minutes')).toBeVisible();
+    await device.getByLabel('Transaction hash from Wallet (if available)').fill('88'.repeat(32));
+    await device.getByRole('button',{name:'Check finalized result'}).click();
+    await device.getByText('Recent wallet activity · Rejected').click();
+    await expect(device.getByText(/Contract rejection -15/)).toBeVisible();
+    expect(await device.evaluate(()=>window.walletUpdates.length)).toBe(0);
+  } finally { await second.close(); }
+
 });
 
 test('the confirmed booking links to work only when that specific request has a finalized work record', async ({

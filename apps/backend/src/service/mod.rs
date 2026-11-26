@@ -74,6 +74,7 @@ pub async fn serve(role: Role, address: SocketAddr, pool: PgPool) -> Result<()> 
             result?;
             anyhow::bail!("agent queues stopped");
         },
+        () = booking::attempts::run(&pool,mode), if role==Role::Worker => anyhow::bail!("wallet reconciliation stopped"),
         () = booking::index::run(&pool,mode), if role==Role::Worker => anyhow::bail!("booking reconciliation stopped"),
     }
     if time::timeout(Duration::from_secs(3), pool.close())

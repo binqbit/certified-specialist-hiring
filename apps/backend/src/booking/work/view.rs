@@ -64,6 +64,8 @@ pub(super) async fn read(
         "buyer":work.request.buyer.to_string(),"specialist":work.request.terms.specialist.to_string(),"bookingStatus":format!("{:?}",work.request.status),
         "agreement":hex::encode(r.agreement),"phase":format!("{:?}",r.phase),"version":r.version,"minutes":r.minutes,
         "firstDay":r.first_day,"lastDay":r.last_day,"deadline":terms::timestamp(r.deadline),"price":amount(r.price),"completedMinutes":r.completed_minutes});
+    result["walletAttempts"] =
+        crate::booking::attempts::history(&w.pool, &id, &s.key, &actor.id).await?;
     let execution = json!({
         "invoiceSequence":r.invoice_sequence,"invoiceHash":r.pending_invoice.map(hex::encode),"invoice":invoice,
         "settlementSequence":r.settlement_sequence,"directSettlement":r.direct_settlement.as_ref().map(|v|Ok::<_,Error>(json!({

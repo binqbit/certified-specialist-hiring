@@ -1,3 +1,4 @@
+import type { WalletAttempt } from '../wallet/WalletAttempts';
 import { AccountAddress } from '@concordium/web-sdk/types';
 import type schemas from './schemas.json';
 import type { DeploymentPin } from '../wallet/transactions';
@@ -72,6 +73,7 @@ export interface Invoice {
   overtime: { day: number; minutes: number }[];
 }
 export interface Work extends DeploymentPin {
+  walletAttempts?: WalletAttempt[];
   supported: true;
   mode: 'testnet';
   role: 'buyer' | 'specialist' | 'panel' | 'fallback';

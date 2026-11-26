@@ -16,6 +16,11 @@ import type { Booking, Prepared, Review } from './model';
 import { checkAgreement } from './agreement';
 import { confirmFunded, prove, submit } from './transaction';
 import { finalized } from '../wallet/transactions';
+import {
+  useWalletAttempts,
+  WalletAttempts,
+  type WalletCall,
+} from '../wallet/WalletAttempts';
 import { ConfirmBooking } from './ConfirmBooking';
 
 function ReviewTerms({ r }: { r: Review }) {
@@ -312,6 +317,7 @@ export default function WalletBooking({
     else localStorage.removeItem(key);
     if (active.current) setMarker(m);
   };
+  const journal = useWalletAttempts(p.id, actor.id, s, s.walletAttempts);
   const client = p.clientId === actor.id;
   async function act(f: () => Promise<void>) {
     if (lock.current) return;
@@ -387,26 +393,14 @@ export default function WalletBooking({
       );
   }
   async function send(
-    action: string,
-    f: () => Promise<string>,
-    confirmation?: Marker['confirmation'],
+    sign: (reserve: (update: WalletCall) => Promise<void>) => Promise<string>,
   ) {
-    const r = plan?.review || s.review;
-    if (!r) throw Error('Review the current terms first.');
-    const m: Marker = {
-      hash: null,
-      action,
-      id: r.requestId,
-      digest: r.termsDigest,
-      confirmation,
-    };
-    save(m);
-    const hash = await f();
-    m.hash = hash;
-    save(m);
-    if (active.current)
-      setNotice('Submitted. Waiting for the finalized result.');
-    await reconcile(m, true);
+    let id: string | undefined;
+    const hash = await sign(async (update) => {
+      id = await journal.begin(s, update);
+    });
+    if (!id) throw Error('The wallet action was not prepared.');
+    await journal.attach(id, hash);
   }
   const r = s.request;
   return (
@@ -435,7 +429,8 @@ export default function WalletBooking({
           )}
         </>
       )}
-      {marker ? (
+      <WalletAttempts journal={journal} reload={reload} signing={busy} />
+      {journal.pending ? null : marker ? (
         <div className="stack compact">
           <p role="status">
             An earlier wallet action needs checking. Request {marker.id}
@@ -511,12 +506,13 @@ export default function WalletBooking({
                     disabled={busy}
                     onClick={() =>
                       act(() =>
-                        send('fund', () =>
+                        send((reserve) =>
                           submit(
                             s,
                             actor,
                             plan.method ?? 'submitAuditableRequest',
                             plan,
+                            reserve,
                           ),
                         ),
                       )
@@ -560,7 +556,9 @@ export default function WalletBooking({
                 disabled={busy}
                 onClick={() =>
                   act(() =>
-                    send('expire', () => submit(s, actor, 'expireRequest')),
+                    send((reserve) =>
+                      submit(s, actor, 'expireRequest', undefined, reserve),
+                    ),
                   )
                 }
               >
@@ -572,7 +570,9 @@ export default function WalletBooking({
                 disabled={busy}
                 onClick={() =>
                   act(() =>
-                    send('withdraw', () => submit(s, actor, 'withdrawRequest')),
+                    send((reserve) =>
+                      submit(s, actor, 'withdrawRequest', undefined, reserve),
+                    ),
                   )
                 }
               >
@@ -592,14 +592,16 @@ export default function WalletBooking({
                         s.confirmSchema,
                         days,
                       );
-                      await send(
-                        'confirm',
-                        () => confirmFunded(s, actor, proof, days),
-                        {
-                          amount: proof.auth.specialistDeposit,
-                          parameter: Parameter.toHexString(reviewed.parameter),
-                          days,
-                        },
+                      await send((reserve) =>
+                        confirmFunded(s, actor, proof, days, () =>
+                          reserve({
+                            receiveName: 'marketplace.confirmRequest',
+                            amount: proof.auth.specialistDeposit,
+                            parameter: Parameter.toHexString(
+                              reviewed.parameter,
+                            ),
+                          }),
+                        ),
                       );
                     } else {
                       setProof(await prove(s, p, actor));

@@ -1,7 +1,6 @@
 //! Display the current booking and the funding choices available at the finalized block.
 use super::{
-    amount, bad, index, schema, terms, unavailable, AccessError, ApiResult, Reply, Snapshot,
-    Workspace,
+    amount, bad, index, schema, terms, unavailable, ApiResult, Reply, Snapshot, Workspace,
 };
 use crate::{identity::Actor, market};
 use auditor_interface::{AuditorList, AuditorQuote, PanelQuote};
@@ -60,10 +59,11 @@ pub(super) async fn read(
     if actor.id.starts_with("local:") {
         return Ok(Json(json!({"mode":"local"})));
     }
-    read_live(&w, &id, &p, &actor)
-        .await
-        .map(Json)
-        .map_err(AccessError::Booking)
+    let mut result = read_live(&w, &id, &p, &actor).await?;
+    result["walletAttempts"] =
+        super::attempts::history(&w.pool, &id, &super::attempts::deployment_key()?, &actor.id)
+            .await?;
+    Ok(Json(result))
 }
 async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResult<Value> {
     let mut s = Snapshot::finalized().await.map_err(unavailable)?;

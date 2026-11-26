@@ -1,3 +1,4 @@
+import type { WalletAttempt } from '../wallet/WalletAttempts';
 import type { Challenge } from 'qualified-booking-wallet/src/booking.ts';
 import type { DeploymentPin } from '../wallet/transactions';
 export type Address = Challenge['marketplace'];
@@ -51,6 +52,7 @@ export interface Prepared {
   review: Review;
 }
 export interface Booking extends DeploymentPin {
+  walletAttempts?: WalletAttempt[];
   mode: 'testnet';
   block: string;
   confirmSchema: string;

@@ -45,6 +45,7 @@ def main():
             for scenario in ("identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
                              "market::accounts::tests::account_aliases_show_only_the_same_public_material_in_postgres",
                              "booking::index::tests::cursor_preserves_latest_finalized_state_after_delayed_reads",
+                             "booking::attempts::worker::tests::interrupted_wallet_attempts_are_owned_idempotent_and_reconciled_in_postgres",
                              "market::agents::brief_draft::tests::private_draft_stays_a_suggestion_in_postgres",
                              "market::evidence::tests::checked_sources_cannot_be_forged_or_borrowed",
                              "market::agents::candidate_analysis::tests::private_match_analysis_uses_checked_offers_in_postgres",

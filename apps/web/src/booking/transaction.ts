@@ -6,6 +6,7 @@ import {
 import { fundingParameters, reviewedPolicyHash } from 'qualified-booking-wallet/src/funding.ts';
 import { connection, sendUpdate, type DeploymentPin } from '../wallet/transactions';
 import { api } from '../shared/api';
+import type { WalletCall } from '../wallet/WalletAttempts';
 import { checkAgreement } from './agreement';
 import type { Actor } from '../accounts/model';
 import type { Proposal } from '../marketplace/model';
@@ -20,6 +21,7 @@ export async function submit(
     | 'withdrawRequest'
     | 'expireRequest',
   prepared?: Prepared,
+  beforeSign?: (update: WalletCall) => Promise<void>,
 ) {
   if (prepared) {
     const expected = state.workFunding
@@ -59,6 +61,8 @@ export async function submit(
     parameter,
     args as SmartContractParameters,
     amount,
+    'marketplace',
+    () => beforeSign?.({ receiveName: 'marketplace.' + method, parameter: Parameter.toHexString(parameter), amount: String(amount.microCcdAmount) }),
   );
 }
 
@@ -138,6 +142,7 @@ export async function confirmFunded(
   actor: Actor,
   proof: Awaited<ReturnType<typeof prove>>,
   overtime: readonly Overtime[] = [],
+  beforeSign?: () => Promise<void>,
 ) {
   const { wallet } = await connection(state, actor);
   await checkWallet(wallet, proof.challenge);
@@ -147,5 +152,6 @@ export async function confirmFunded(
     proof.auth,
     state.confirmSchema,
     overtime,
+    beforeSign,
   );
 }

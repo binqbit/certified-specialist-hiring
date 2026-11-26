@@ -143,7 +143,7 @@ export async function sign(
   work: Work,
   actor: Actor,
   action: Action,
-  beforeSign: (update: WorkUpdate) => void,
+  beforeSign: (update: WorkUpdate) => void | Promise<void>,
 ) {
   const type = schema(work, action.method);
   const encoded = Parameter.fromBase64SchemaType(type, action.args);

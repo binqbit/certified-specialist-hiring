@@ -56,7 +56,7 @@ export async function sendUpdate(
   args: SmartContractParameters,
   amount: CcdAmount.Type,
   contractName: 'marketplace' | 'auditor_registry' = 'marketplace',
-  beforeSign?: () => void,
+  beforeSign?: () => void | Promise<void>,
 ) {
   const { client, account, address, methods } = await connection(state, actor);
   if (
@@ -79,10 +79,10 @@ export async function sendUpdate(
   });
   if (sim.tag !== 'success')
     throw Error(
-      'The contract rejected the preview. Refresh the booking and review capacity, the selected policy and panel rates.',
+      'The contract rejected this preview. Refresh its finalized state and review the parameters before signing.',
     );
+  await beforeSign?.();
   const { wallet, account: signer } = await connection(state, actor);
-  beforeSign?.();
   return wallet.sendTransaction(
     signer,
     AccountTransactionType.Update,

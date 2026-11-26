@@ -98,7 +98,7 @@ export function specialistConfirmation(challenge: Challenge, auth: Authorization
 }
 
 export async function confirm(wallet: WalletApi, challenge: Challenge, auth: Authorization, schema: string,
-  overtime: readonly Overtime[] = []) {
+  overtime: readonly Overtime[] = [], beforeSign?: () => Promise<void>) {
   const signer = await checkWallet(wallet, challenge);
   const { args, parameter } = specialistConfirmation(challenge, auth, schema, overtime);
   const address = contract(challenge.marketplace);
@@ -110,6 +110,7 @@ export async function confirm(wallet: WalletApi, challenge: Challenge, auth: Aut
     parameter,
   });
   if (estimate.tag !== 'success') throw Error('The contract would reject this confirmation. Review the booking again.');
+  await beforeSign?.();
   await checkWallet(wallet, challenge);
   return wallet.sendTransaction(signer, AccountTransactionType.Update, {
     address, amount, receiveName,

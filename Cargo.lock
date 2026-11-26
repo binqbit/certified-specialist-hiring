@@ -474,6 +474,7 @@ dependencies = [
  "concordium-std",
  "ed25519-dalek",
  "encoding_rs",
+ "futures-util",
  "hex",
  "image",
  "marketplace",

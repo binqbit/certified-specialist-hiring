@@ -72,6 +72,7 @@ export const documents = {
         text: [
           'To sign in with a wallet, you share your account address and sign a short-lived challenge. The service checks the signature against your public account keys. Your private keys and recovery phrase stay with you.',
           'If you choose to prove a qualification, your wallet shows the disclosure request. The configured Web3 ID verifier receives the presentation, including the qualification code and the account-binding attributes, and checks it using issuer and chain data. The marketplace checks the registered credential status when confirming the booking.',
+          'For a booking or work transaction, the service keeps an account-scoped record of the action, amount, parameter digest, any requested overtime and the transaction result when known. You can return to this record from another device after signing in with the same account.',
           'Submitting a transaction publishes its parameters and result on Concordium. Account addresses, booking commitments, amounts and credential holder or registry identifiers can be visible and can link activity across bookings. A public blockchain keeps its finalized history.',
         ],
       },
@@ -87,7 +88,7 @@ export const documents = {
         id: 'browser', title: 'Cookies and browser storage',
         text: [
           'An essential, HTTP-only cookie identifies your signed-in session for up to eight hours. Wallet sign-in also uses a cookie with a five-minute lifetime to bind the challenge to your browser. Signing out revokes the current session.',
-          'During wallet operations your browser can store a pending transaction reference and action details so you can check the result after an interruption. Clearing this site’s browser data removes that recovery information. It cannot cancel a submitted transaction.',
+          'During wallet operations your browser can store a pending transaction reference and action details so you can check the result after an interruption. Clearing browser storage removes the local copy. A transaction hash that has reached the server remains in your booking history, and a submitted transaction continues on Concordium.',
           'This application does not use advertising cookies, Google Analytics or Google sign-in. Links to issuers and other external services open sites covered by their own privacy policies.',
         ],
       },

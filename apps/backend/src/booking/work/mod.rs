@@ -180,3 +180,20 @@ impl Work {
         self.record.dispute.map(|d| hex::encode(d.key.id))
     }
 }
+
+/// Resolve the authorized work resource and the exact on-chain target for an
+/// owner or currently assigned reviewer before reserving a wallet operation.
+pub(super) async fn wallet_resource(
+    w: &Workspace,
+    actor: &Actor,
+    proposal: &str,
+    audit: bool,
+) -> ApiResult<(Snapshot, Vec<u8>)> {
+    let work = resolve(w, actor, proposal).await?.ok_or_else(hidden)?;
+    let prefix = if audit {
+        to_bytes(&work.record.dispute.ok_or_else(hidden)?.key)
+    } else {
+        work.id.to_vec()
+    };
+    Ok((work.snapshot, prefix))
+}

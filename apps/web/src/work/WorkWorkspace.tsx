@@ -4,6 +4,7 @@ import { message, useQuery } from '../shared/api';
 import { type Actor } from '../accounts/model';
 import { Back, Dialog, ErrorBox, GoLink, Loading } from '../shared/ui';
 import { finalized } from '../wallet/transactions';
+import { useWalletAttempts, WalletAttempts } from '../wallet/WalletAttempts';
 import { CaseActions, Opening } from './Disputes';
 import { Settlements } from './Settlements';
 import { Changes } from './Amendments';
@@ -156,24 +157,18 @@ function WorkBody({
     }
     reload();
   }
+  const journal = useWalletAttempts(id, actor.id, w, w.walletAttempts);
   async function send() {
-    if (!action || pending) return;
-    const submitted = action;
-    let prepared: WorkUpdate | undefined;
-    const hash = await sign(w, actor, submitted, (update) => {
+    if (!action || pending || journal.pending) return;
+    let attempt: string | undefined;
+    const hash = await sign(w, actor, action, async (update) => {
       if (stored())
-        throw Error(
-          'A transaction is already pending for this booking. Check Wallet before continuing.',
-        );
-      prepared = update;
-      persist({ ...update, hash: null });
+        throw Error('Check the earlier wallet action before continuing.');
+      attempt = await journal.begin(target(w, action.method), update);
       setAction(null);
     });
-    if (!prepared)
-      throw Error('The wallet did not receive the reviewed parameters.');
-    const item = { ...prepared, hash };
-    persist(item);
-    await check(item);
+    if (!attempt) throw Error('The wallet action was not prepared.');
+    await journal.attach(attempt, hash);
   }
   const panel = {
     id,
@@ -228,6 +223,7 @@ function WorkBody({
           Refresh finalized state
         </button>
       </section>
+      <WalletAttempts journal={journal} reload={reload} signing={busy} />
       {pending && (
         <section className="record-actions stack compact">
           <h2>Check your wallet transaction</h2>
@@ -268,7 +264,7 @@ function WorkBody({
       )}
       {error && <ErrorBox>{error}</ErrorBox>}
       <Materials actor={actor} id={id} items={w.materials} />
-      {!pending && (
+      {!pending && !journal.pending && (
         <>
           <DeliveryActions {...panel} />
           <Changes {...panel} />
