@@ -33,6 +33,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY apps/backend/ apps/backend/
 COPY apps/web/site/routes.json apps/web/site/
 COPY apps/web/src/work/schemas.json apps/web/src/work/
+COPY apps/web/src/registry/schemas.json apps/web/src/registry/
 COPY crates/ crates/
 COPY contracts/ contracts/
 COPY services/ services/

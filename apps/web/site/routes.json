@@ -6,6 +6,7 @@
     "/workspace",
     "/workspace/briefs",
     "/workspace/offers",
+    "/workspace/registry",
     "/workspace/proposals",
     "/offers/:id",
     "/offers/:id/edit",

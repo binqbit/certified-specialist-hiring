@@ -53,7 +53,9 @@ The private presentation travels between the holder's browser and the verifier. 
 
 ## Publish and select a policy
 
-From the repository root, use the generated `target/concordium/marketplace.schema.bin` matching the deployed instance. For a testnet centre using the sample schema above, set `REGISTRY_INDEX`, `REGISTRY_SUBINDEX`, `REGISTRY_MODULE` and `ISSUER_KEY` to its verified registry coordinates and lowercase 32-byte hex values. This example generates the public contract parameter on the local machine.
+In the Testnet workspace, open **Public registries → Publish a certification programme**. Enter the registry index, subindex, module reference, issuer public key, credential type, schema SHA-256 and qualification code from the centre. Approve the publication in Wallet. After finalization, copy the policy ID into **My qualification portfolio** to publish a claim under your account. The specialist proves possession separately when confirming a booking. [Wallet workspace](workspace.md#public-registries)
+
+For CLI publication, use the generated `target/concordium/marketplace.schema.bin` matching the deployed instance. For a testnet centre using the sample schema above, set `REGISTRY_INDEX`, `REGISTRY_SUBINDEX`, `REGISTRY_MODULE` and `ISSUER_KEY` to its verified registry coordinates and lowercase 32-byte hex values. This example generates the public contract parameter on the local machine.
 
 ```sh
 python3 - <<'PYTHON' > qualification.json

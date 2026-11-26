@@ -5,7 +5,7 @@ import { getUpdateContractParameterSchema } from '@concordium/web-sdk/schema';
 import { AccountAddress, CcdAmount, ContractAddress, ContractName, EntrypointName, Parameter, ReceiveName, TransactionHash } from '@concordium/web-sdk/types';
 import { matchesDirectUpdate } from '../src/booking.ts';
 
-const auditMethods = new Set(['respondCase','submitReview','submitFallback','agreeReplacement','withdrawReplacement','withdrawSettlement']);
+const auditMethods = new Set(['setAuditor','publishList','respondCase','submitReview','submitFallback','agreeReplacement','withdrawReplacement','withdrawSettlement']);
 const schemaFrom = (path) => Uint8Array.from(readFileSync(new URL(path, import.meta.url))).buffer;
 
 test('each wallet work or audit parameter schema matches its compiled Wasm export', () => {
@@ -13,7 +13,8 @@ test('each wallet work or audit parameter schema matches its compiled Wasm expor
     marketplace: schemaFrom('../../../target/concordium/marketplace.schema.bin'),
     auditor_registry: schemaFrom('../../../target/concordium/audit.schema.bin'),
   };
-  const pinned = JSON.parse(readFileSync(new URL('../../../apps/web/src/work/schemas.json', import.meta.url)));
+  const readSchemas = (feature) => JSON.parse(readFileSync(new URL('../../../apps/web/src/'+feature+'/schemas.json', import.meta.url)));
+  const pinned = { ...readSchemas('work'), ...readSchemas('registry') };
   for (const [method,schema] of Object.entries(pinned)) {
     const contract = auditMethods.has(method) ? 'auditor_registry':'marketplace';
     const abi = getUpdateContractParameterSchema(files[contract],ContractName.fromString(contract),EntrypointName.fromString(method));

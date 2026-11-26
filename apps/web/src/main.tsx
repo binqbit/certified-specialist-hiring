@@ -19,6 +19,7 @@ const pageTitles = new Map([
   ['accounts', 'Concordium account'],
   ['briefs', 'Private briefs'],
   ['proposals', 'Shared proposals'],
+  ['registry', 'Public registries'],
   ['offers', 'My service offers'],
 ]);
 migrateLegacyLink();

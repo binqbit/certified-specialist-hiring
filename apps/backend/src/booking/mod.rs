@@ -1,6 +1,7 @@
 pub(crate) mod attempts;
 mod funding;
 pub(crate) mod index;
+mod registry;
 mod snapshot;
 mod specialist;
 mod terms;
@@ -80,6 +81,7 @@ pub fn router(pool: PgPool, mode: Mode) -> Router {
         .route("/api/proposals/:id/booking/finalized", get(view::finalized))
         .route("/api/proposals/:id/booking/prepare", post(funding::prepare))
         .merge(specialist::routes())
+        .merge(registry::routes())
         .merge(work::routes())
         .merge(attempts::routes())
         .with_state(Workspace { pool, mode })

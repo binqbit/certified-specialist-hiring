@@ -1,3 +1,4 @@
+import { ListDirectory } from '../registry/ListDirectory';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, message, useQuery } from '../shared/api';
@@ -384,6 +385,11 @@ function WalletSetup({ actor }: { actor: Actor }) {
         </ErrorBox>
       )}
       {notice && <p role="status">{notice}</p>}
+      {!tracked && !preview && (
+        <ListDirectory actor={actor} choose={(list) => setEdited({
+          ...fields, publisher: list.publisher, listId: list.id, listRevision: list.revision
+        })}/>
+      )}
       {tracked ? (
         <div className="stack compact">
           <h3>Submitted transaction</h3>

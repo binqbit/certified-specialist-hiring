@@ -8,11 +8,18 @@ import { Workspace } from './workspace';
 import { ProposalView } from '../marketplace/proposals';
 
 const WorkWorkspace = lazy(() =>
-  import('../work/WorkWorkspace').then((module) => ({ default: module.WorkWorkspace })),
+  import('../work/WorkWorkspace').then((module) => ({
+    default: module.WorkWorkspace,
+  })),
 );
 
 export default function PrivateWorkspace({
-  group, id, mode, args, actor, refreshProfile,
+  group,
+  id,
+  mode,
+  args,
+  actor,
+  refreshProfile,
 }: {
   group: string;
   id?: string;
@@ -24,13 +31,21 @@ export default function PrivateWorkspace({
   if (
     group === 'workspace' &&
     !mode &&
-    (!id || id === 'briefs' || id === 'proposals' || id === 'offers')
+    (!id ||
+      id === 'briefs' ||
+      id === 'proposals' ||
+      id === 'offers' ||
+      id === 'registry')
   )
     return (
       <Workspace
         actor={actor}
         refreshProfile={refreshProfile}
-        tab={id === 'proposals' || id === 'offers' ? id : 'briefs'}
+        tab={
+          id === 'proposals' || id === 'offers' || id === 'registry'
+            ? id
+            : 'briefs'
+        }
       />
     );
   if (group === 'briefs' && id === 'new' && !mode)
@@ -49,5 +64,10 @@ export default function PrivateWorkspace({
     return <WorkWorkspace id={id} actor={actor} />;
   if (group === 'proposals' && id && (!mode || mode === 'quote'))
     return <ProposalView actor={actor} id={id} quote={mode === 'quote'} />;
-  return <Empty title="Page unavailable" action={<GoLink to="/">Browse directory</GoLink>} />;
+  return (
+    <Empty
+      title="Page unavailable"
+      action={<GoLink to="/">Browse directory</GoLink>}
+    />
+  );
 }

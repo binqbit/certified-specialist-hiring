@@ -1,7 +1,13 @@
 import { lazy, Suspense } from 'react';
 import './workspace.css';
 import type { ReactNode } from 'react';
-import { ChevronRight, FileText, Handshake, Store } from 'lucide-react';
+import {
+  ChevronRight,
+  FileText,
+  Handshake,
+  Store,
+  BookOpen,
+} from 'lucide-react';
 import { useQuery } from '../shared/api';
 import type { Actor } from '../accounts/model';
 import type { Brief, Offer, Proposal } from '../marketplace/model';
@@ -10,8 +16,11 @@ import { ccd, dateLabel } from '../shared/format';
 import { Empty, ErrorBox, GoLink, Loading } from '../shared/ui';
 import { Status } from '../marketplace/labels';
 
+const RegistryWorkspace = lazy(() => import('../registry/RegistryWorkspace'));
 const WorkAssignments = lazy(() =>
-  import('../work/WorkWorkspace').then((module) => ({ default: module.WorkAssignments })),
+  import('../work/WorkWorkspace').then((module) => ({
+    default: module.WorkAssignments,
+  })),
 );
 const SpecialistSetup = lazy(() =>
   import('../booking/SpecialistSetup').then((module) => ({
@@ -25,13 +34,16 @@ export function Workspace({
   refreshProfile,
 }: {
   actor: Actor;
-  tab: 'briefs' | 'proposals' | 'offers';
+  tab: 'briefs' | 'proposals' | 'offers' | 'registry';
   refreshProfile: () => Promise<void>;
 }) {
   const tabs = [
     { id: 'briefs', label: 'Briefs', icon: FileText },
     { id: 'proposals', label: 'Proposals', icon: Handshake },
     { id: 'offers', label: 'My offers', icon: Store },
+    ...(actor.id.startsWith('wallet:testnet:')
+      ? [{ id: 'registry', label: 'Public registries', icon: BookOpen }]
+      : []),
   ];
   return (
     <div className="workspace-home">
@@ -55,6 +67,14 @@ export function Workspace({
       </nav>
       {tab === 'briefs' ? (
         <BriefList actor={actor} />
+      ) : tab === 'registry' ? (
+        actor.id.startsWith('wallet:testnet:') ? (
+          <Suspense fallback={<Loading />}>
+            <RegistryWorkspace key={actor.id} actor={actor} />
+          </Suspense>
+        ) : (
+          <Empty title="Sign in with a Testnet wallet to manage public registries." />
+        )
       ) : tab === 'proposals' ? (
         <>
           <ProposalList actor={actor} />
