@@ -1,0 +1,55 @@
+{
+  "briefId": "2cfe83f9-6bdd-4337-8271-615d7c74ed0f",
+  "briefRevision": 1,
+  "clientId": "local:client",
+  "criteria": "Include the source row number and issue type for every empty ID and every occurrence of a duplicate ID after its first occurrence. Return the findings as CSV with columns row_number and issue_type.",
+  "deadline": "2026-12-11",
+  "description": "Review a synthetic CSV of 100 records containing id and email fields in 60 minutes and return a row-level CSV findings report.",
+  "id": "803ccfcb-1a2c-40c8-bae8-da5b9842c9c6",
+  "offerId": "14744d90-9257-455f-8719-a907496392f2",
+  "offerRevision": 1,
+  "offerTitle": "CSV duplicate and missing ID audit",
+  "qualifications": [
+    {
+      "issuer": "Synthetic CIS-4 issuer",
+      "policyId": "628ee73c7952e13d538233cd29648ce40bb0dbc52a7b1abdc1d0fc7ea58160e5",
+      "title": "Data QA V1",
+      "url": "https://example.test/credentials/data-qa-v1"
+    }
+  ],
+  "requiredQualification": {
+    "issuer": "Synthetic CIS-4 issuer",
+    "policyId": "628ee73c7952e13d538233cd29648ce40bb0dbc52a7b1abdc1d0fc7ea58160e5",
+    "title": "Data QA V1",
+    "url": "https://example.test/credentials/data-qa-v1"
+  },
+  "revision": 4,
+  "specialistId": "local:specialist",
+  "specialistName": "Olena Kovalenko",
+  "status": "agreed",
+  "title": "CSV duplicate ID review (dispute)",
+  "versions": [
+    {
+      "clientApproved": false,
+      "criteria": "Include the source row number and issue type for every empty ID and every occurrence of a duplicate ID after its first occurrence. Return the findings as CSV with columns row_number and issue_type.",
+      "deadline": "2026-12-11",
+      "minutes": 60,
+      "priceMicroCcd": 80000000,
+      "proposedBy": "specialist",
+      "revision": 2,
+      "scope": "Review a synthetic CSV of 100 records containing id and email fields in 60 minutes and return a row-level CSV findings report.",
+      "specialistApproved": true
+    },
+    {
+      "clientApproved": true,
+      "criteria": "Include the source row number and issue type for every empty ID and every occurrence of a duplicate ID after its first occurrence. Return the findings as CSV with columns row_number and issue_type.",
+      "deadline": "2026-12-11",
+      "minutes": 60,
+      "priceMicroCcd": 60000000,
+      "proposedBy": "specialist",
+      "revision": 3,
+      "scope": "Review a synthetic CSV of 100 records containing id and email fields in 60 minutes and return a row-level CSV findings report.",
+      "specialistApproved": true
+    }
+  ]
+}

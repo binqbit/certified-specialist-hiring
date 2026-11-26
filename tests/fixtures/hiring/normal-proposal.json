@@ -1,0 +1,44 @@
+{
+  "briefId": "0e188999-fa2a-4b24-bb8a-e804ff165159",
+  "briefRevision": 1,
+  "clientId": "local:client",
+  "criteria": "Include the source row number and issue type for every empty ID and every occurrence of a duplicate ID after its first occurrence. Return the findings as CSV with columns row_number and issue_type.",
+  "deadline": "2026-12-11",
+  "description": "Review a synthetic CSV of 100 records containing id and email fields in 60 minutes and return a row-level CSV findings report.",
+  "id": "f1bfdf5c-3ba7-441d-939b-0a56af24ac9e",
+  "offerId": "14744d90-9257-455f-8719-a907496392f2",
+  "offerRevision": 1,
+  "offerTitle": "CSV duplicate and missing ID audit",
+  "qualifications": [
+    {
+      "issuer": "Synthetic CIS-4 issuer",
+      "policyId": "628ee73c7952e13d538233cd29648ce40bb0dbc52a7b1abdc1d0fc7ea58160e5",
+      "title": "Data QA V1",
+      "url": "https://example.test/credentials/data-qa-v1"
+    }
+  ],
+  "requiredQualification": {
+    "issuer": "Synthetic CIS-4 issuer",
+    "policyId": "628ee73c7952e13d538233cd29648ce40bb0dbc52a7b1abdc1d0fc7ea58160e5",
+    "title": "Data QA V1",
+    "url": "https://example.test/credentials/data-qa-v1"
+  },
+  "revision": 3,
+  "specialistId": "local:specialist",
+  "specialistName": "Olena Kovalenko",
+  "status": "agreed",
+  "title": "CSV duplicate ID review (normal)",
+  "versions": [
+    {
+      "clientApproved": true,
+      "criteria": "Include the source row number and issue type for every empty ID and every occurrence of a duplicate ID after its first occurrence. Return the findings as CSV with columns row_number and issue_type.",
+      "deadline": "2026-12-11",
+      "minutes": 60,
+      "priceMicroCcd": 60000000,
+      "proposedBy": "specialist",
+      "revision": 2,
+      "scope": "Review a synthetic CSV of 100 records containing id and email fields in 60 minutes and return a row-level CSV findings report.",
+      "specialistApproved": true
+    }
+  ]
+}

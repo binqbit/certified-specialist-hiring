@@ -235,3 +235,7 @@ pub(crate) async fn run(pool: &PgPool) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../rehearsal.rs"]
+mod rehearsal;

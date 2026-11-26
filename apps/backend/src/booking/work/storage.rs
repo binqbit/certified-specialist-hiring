@@ -15,6 +15,7 @@ use tokio::sync::OnceCell;
 use url::Url;
 
 pub(super) const MAX_BYTES: usize = 16 * 1024 * 1024;
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct Store {
     client: Client,
     endpoint: Url,
@@ -83,6 +84,23 @@ pub(super) async fn configured() -> Result<&'static Store> {
             })
         })
         .await
+}
+
+/// Exercise API writes and signer reads with their own S3 credentials in a single test process.
+#[cfg(test)]
+pub(super) async fn rehearsal_writer() -> Result<Store> {
+    let signer = configured().await?;
+    let credentials = Credentials::new(
+        secret("CSH_REHEARSAL_S3_WRITER_ID_FILE")?,
+        secret("CSH_REHEARSAL_S3_WRITER_SECRET_FILE")?,
+        None,
+        None,
+        "rehearsal-api",
+    );
+    Ok(Store {
+        credentials,
+        ..signer.clone()
+    })
 }
 
 pub(super) fn object_key(
