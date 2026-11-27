@@ -41,18 +41,27 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           persist-credentials: false
       - name: Check deployment settings and isolation
+        id: settings
         run: python3 tests/backend/compose_modes.py
+      # Browser and deployment checks share a build cache and can report failures independently.
       - name: Install browser test dependencies
+        id: browser
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         working-directory: tests/e2e
         run: |
           npm ci --no-audit --no-fund
           npx --no-install playwright install --with-deps --only-shell chromium
       - name: Exercise the workspace, updates and recovery
+        if: ${{ !cancelled() && steps.browser.outcome == 'success' }}
         run: python3 tests/backend/check.py --browser
       - name: Start production, resume its database and check offline signer readiness
+        id: production
+        if: ${{ !cancelled() && steps.settings.outcome == 'success' }}
         run: python3 tests/backend/compose_production.py
       - name: Start private delivery and restore a checkpoint
+        if: ${{ !cancelled() && steps.production.outcome == 'success' }}
         run: python3 tests/backend/compose_delivery.py
