@@ -127,9 +127,23 @@ def running():
                    stdout=subprocess.PIPE, text=True).stdout.split()
 
 
-def checkpoint(profile, restart):
+def check_database_without_objects():
+    # The grants job creates this role when delivery is enabled. It survives
+    # container removal and identifies delivery databases from earlier releases.
+    result = compose("exec", "-T", "postgres", "psql", "-XAtqw", "-v", "ON_ERROR_STOP=1",
+                     "-U", "postgres", "-d", "csh", "-c",
+                     "SELECT to_regrole('csh_delivery') IS NOT NULL",
+                     stdout=subprocess.PIPE, text=True)
+    if result.stdout.strip() != "f":
+        raise SystemExit("The delivery database requires its matching object volume. "
+                         "Recover the complete checkpoint in a fresh project.")
+
+
+def checkpoint(profile, restart, has_objects):
     # Quiesce every writer first, then stop the store to snapshot its metadata
     # and objects together. Track the actual running services for failure recovery.
+    if not has_objects:
+        check_database_without_objects()
     active = running()
     groups = [["api", "worker", "delivery-signer"], ["objects", "objects-store"]]
     paused = []
@@ -140,7 +154,7 @@ def checkpoint(profile, restart):
                 paused.append(services)
                 compose("stop", *services)
         if DELIVERY:
-            return delivery_ops.archive(compose, backup_directory(), backup, retained_volume("objects"), profile)
+            return delivery_ops.archive(compose, backup_directory(), backup, has_objects, profile)
         return backup()
     except BaseException:
         restart = True
@@ -155,6 +169,9 @@ def checkpoint(profile, restart):
 
 
 def update(profile):
+    # Compose may allocate volumes as it prepares containers. Only archive an
+    # object volume that was part of the deployment before this release.
+    has_objects = DELIVERY and retained_volume("objects")
     compose("build")
     # A retained volume can outlive its container. Start the existing database
     # for the preflight and backup without replacing it with the new release.
@@ -163,7 +180,7 @@ def update(profile):
     compose("run", "--rm", "--no-deps", "bootstrap", "--check")
     if DELIVERY:
         compose("run", "--rm", "--no-deps", "delivery-grants", "--check")
-    archive = checkpoint(profile, restart=False)
+    archive = checkpoint(profile, restart=False, has_objects=has_objects)
     try:
         compose("up", "--no-build", "--wait", "--wait-timeout", "240")
     except (subprocess.CalledProcessError, KeyboardInterrupt):
@@ -306,6 +323,9 @@ def main():
     os.umask(0o077)
     if DELIVERY:
         COMPOSE_FLAGS.extend(["-f", "compose.delivery.yaml"])
+        if args.action in {"up", "update", "backup"} and not retained_volume("pgdata") and retained_volume("objects"):
+            raise SystemExit("The private object volume requires its matching PostgreSQL volume. "
+                             "Recover the complete checkpoint in a fresh project.")
     if args.action == "update" and not retained_volume("pgdata"):
         raise SystemExit("No existing PostgreSQL volume to update. Start this project with up first.")
     if args.action in {"init", "up"}:
@@ -337,8 +357,9 @@ def main():
             update(profile)
         elif args.action == "backup":
             if DELIVERY:
-                checkpoint(profile, restart=True)
+                checkpoint(profile, restart=True, has_objects=retained_volume("objects"))
             else:
+                check_database_without_objects()
                 backup()
         elif args.action == "restore":
             restore(args.archive.resolve(), profile)

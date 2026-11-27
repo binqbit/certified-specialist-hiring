@@ -120,4 +120,4 @@ export CSH_BACKEND_BACKUP_DIR=/absolute/path/to/recovery-backups
 curl --fail http://127.0.0.1:28080/readyz
 ```
 
-Confirm a known booking record and read a known private file through its authorized account. The automated rehearsal checks the restored bytes, signer read access, overwrite refusal and a second restore into a populated project. [Run the deployment checks](development.md#run-the-backend-and-browser-checks)
+Confirm a known booking record and read a known private file through its authorized account. If a restore stops after volume creation, keep the checkpoint, inspect the failed operation and retry in another fresh project. The automated rehearsal checks the restored bytes, signer read access, overwrite refusal and a second restore into a populated project. [Run the deployment checks](development.md#run-the-backend-and-browser-checks)

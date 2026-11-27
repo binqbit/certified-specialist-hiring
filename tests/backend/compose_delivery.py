@@ -110,6 +110,14 @@ def check_interrupted_start(stack):
     assert set(manifest["sha256"]) == {"postgres.dump"}
 
 
+def remove_test_volume(stack, key):
+    stack.compose("down")
+    config = json.loads(stack.compose("config", "--format", "json", capture_output=True).stdout)
+    volume = config["volumes"][key]["name"]
+    assert volume == f"{stack.env['COMPOSE_PROJECT_NAME']}_{key}"
+    subprocess.run(["docker", "volume", "rm", volume], env=stack.env, check=True)
+
+
 def exercise(source, restored):
     fresh = source.manage("update", capture_output=True, check=False)
     assert fresh.returncode and "Start this project with up first" in fresh.stderr
@@ -146,6 +154,31 @@ def exercise(source, restored):
     collision = restored.manage("restore", str(archive), capture_output=True, check=False)
     assert collision.returncode and "fresh PostgreSQL and object volumes" in collision.stderr
     assert_recovered(restored, newer, marker)
+
+    # Each surviving volume belongs to a previously working pair. Neither a
+    # fresh database nor a database-only backup can recover these private bytes.
+    remove_test_volume(source, "pgdata")
+    source.delivery = False
+    try:
+        rejected = source.manage("up", capture_output=True, check=False)
+    finally:
+        source.delivery = True
+    assert rejected.returncode and "matching PostgreSQL volume" in rejected.stderr
+    assert not source.compose("ps", "--all", "--quiet", capture_output=True).stdout.strip()
+
+    remove_test_volume(restored, "objects")
+    restored.delivery = False
+    try:
+        restored.compose("up", "--no-deps", "--no-build", "--wait", "postgres")
+        rejected = restored.manage("backup", capture_output=True, check=False)
+        assert rejected.returncode and "matching object volume" in rejected.stderr
+        assert not Path(restored.env["CSH_BACKEND_BACKUP_DIR"]).exists()
+    finally:
+        restored.delivery = True
+    rejected = restored.manage("up", capture_output=True, check=False)
+    assert rejected.returncode and "matching object volume" in rejected.stderr
+    assert restored.sql("SELECT value FROM public.restore_check") == newer
+    assert not restored.compose("ps", "--all", "--quiet", "objects-store", capture_output=True).stdout.strip()
 
 
 def main():
