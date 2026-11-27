@@ -5,6 +5,8 @@ test('two owner agents exchange a quote and a counteroffer through the worker, l
   browser,
   baseURL,
 }) => {
+  // Each owner can wait up to 20 seconds for a separate worker decision.
+  test.setTimeout(60_000);
   const buyer = 'local:client',
     specialist = 'local:specialist';
   const due = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);

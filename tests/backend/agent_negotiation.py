@@ -9,6 +9,8 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
+REQUEST_TIMEOUT_SECONDS = 10
+
 
 def check_agent_negotiation(api_url):
     origin = api_url.rstrip("/")
@@ -26,7 +28,7 @@ def check_agent_negotiation(api_url):
         request = Request(origin + "/api" + path, method=method, headers=headers,
                           data=json.dumps(body).encode() if body is not None else None)
         try:
-            response = urlopen(request, timeout=10)
+            response = urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS)
         except HTTPError as error:
             response = error
         with response:
@@ -204,8 +206,10 @@ def check_agent_negotiation(api_url):
     call("POST", intents, specialist, {**quote, **before_policy_change}, expected=409)
     verify_outcome(call("POST", intents, specialist, {**quote, **revisions(specialist)}), "draft", "quoteMandateRequired")
 
-    short_expiry = datetime.now(timezone.utc) + timedelta(seconds=2)
-    call("PUT", mandate, specialist, {**revisions(specialist), "allowProposeQuote": True,
+    current_revisions = revisions(specialist)
+    # The grant must remain valid while the request reaches PostgreSQL.
+    short_expiry = datetime.now(timezone.utc) + timedelta(seconds=REQUEST_TIMEOUT_SECONDS + 1)
+    call("PUT", mandate, specialist, {**current_revisions, "allowProposeQuote": True,
                                      "expiresAt": short_expiry.isoformat()})
     expiring = revisions(specialist)
     time.sleep(max(0, (short_expiry - datetime.now(timezone.utc)).total_seconds()) + 0.15)
