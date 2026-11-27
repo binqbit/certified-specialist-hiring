@@ -1,10 +1,10 @@
 # Booking wallet
 
-The marketplace web app imports the booking and funding adapters from `src/`. The standalone verifier page in `verifier/` uses the same booking adapter. Tests compare transaction parameters against the compiled contract schemas.
+The marketplace uses this package to review funding, encode confirmation transactions and estimate withdrawal fees. The standalone verifier page lets a specialist prove a qualification and confirm one funded booking using the same wallet adapter.
 
 ## Verify a qualification in the Concordium Wallet for Web
 
-Build the marketplace and audit Wasm modules and their schemas first. The wallet tests compare each supported entrypoint with its compiled schema. The browser build extracts the `marketplace.confirmRequest` parameter schema from `target/concordium/marketplace.schema.bin`. Use this client with the corresponding module. Install Node.js 24 and run the following commands in this directory. [Contract build instructions](../../contracts/marketplace/README.md)
+Build the marketplace and audit Wasm modules and their schemas first. The wallet tests compare each supported entrypoint with its compiled schema. The browser build extracts the `marketplace.confirmRequest` parameter schema from `target/concordium/marketplace.schema.bin`. Use this client with the corresponding module. Install Node.js 24 and run the following commands in this directory. [Build the Wasm modules and schemas](../../contracts/marketplace/README.md#build-and-test-locally)
 
 ```sh
 npm ci
@@ -22,8 +22,4 @@ Open the local URL printed by Vite in a browser with Concordium Wallet for Web. 
 
 The adapter tests exercise the wallet request shape, account and network checks and contract parameter encoding. They run without an extension. A wallet consent and finalized testnet transaction require a connected holder with an issued credential. [Official wallet API](https://docs.concordium.com/en/mainnet/tutorials/using-ID-in-dApps/wallet-connectors-tutorial.html)
 
-After installing the wallet dependencies, run the following interoperability test from the repository root. The Node process uses the wallet client's attribute statements and the official JS SDK prover with a fresh synthetic credential. The Rust verifier checks the resulting presentation bytes, issuer signature, holder proof and booking policy.
-
-```sh
-cargo test --locked -p web3id-verifier --test proof -- --include-ignored
-```
+To exercise wallet-to-verifier proof interoperability in the offline Compose environment, run the contract suite. [Local contract tests](../../docs/development.md#run-the-contract-suite)
