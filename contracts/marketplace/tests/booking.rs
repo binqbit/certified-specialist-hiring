@@ -253,35 +253,6 @@ fn confirms_a_full_year_of_capacity_and_dated_overtime() {
 }
 
 #[test]
-fn revoked_credential_denies_new_booking_even_with_a_fresh_attestation() {
-    let mut fixture = Fixture::new();
-    fixture.set_day(FIRST_DAY, 120);
-    let terms = fixture.terms(FIRST_DAY, 60);
-    let first = fixture.submit(BUYER, 1, terms);
-    let second = fixture.submit(OTHER_BUYER, 1, terms);
-    let first_input = fixture.confirm_params(first, 1);
-    let second_input = fixture.confirm_params(second, 2);
-
-    fixture.confirm(&first_input);
-    let booked = fixture.request(first);
-    fixture.revoke();
-    let pending = fixture.request(second);
-    let day = fixture.day(FIRST_DAY);
-    let balance = fixture.balance();
-
-    assert_eq!(day.free_minutes, 60);
-    assert_confirm_rejected(
-        &mut fixture,
-        &second_input,
-        ContractError::CredentialInactive,
-    );
-    assert_eq!(fixture.request(first), booked);
-    assert_eq!(fixture.request(second), pending);
-    assert_eq!(fixture.day(FIRST_DAY), day);
-    assert_eq!(fixture.balance(), balance);
-}
-
-#[test]
 fn rejects_wrong_native_ccd_amounts_and_fees_do_not_hide_a_deposit() {
     let mut fixture = Fixture::new();
     fixture.set_day(FIRST_DAY, 120);

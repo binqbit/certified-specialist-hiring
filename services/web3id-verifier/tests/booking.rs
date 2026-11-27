@@ -129,33 +129,41 @@ fn local_credential_booking_and_audit() {
 fn wallet_proof_funds_a_booking_and_live_cis4_revocation_blocks_the_next_confirmation() {
     let mut fixture = Fixture::new();
     let global = GlobalContext::generate_size("synthetic booking parameters".into(), 1);
-    fixture.set_day(FIRST_DAY, 180);
+    fixture.set_day(FIRST_DAY, 120);
     let terms = fixture.terms(FIRST_DAY, 60);
     let first = fixture.submit(BUYER, 1, terms);
-    let second = fixture.submit(BUYER, 2, terms);
+    let repeat = fixture.submit(BUYER, 2, terms);
+    let other = fixture.submit(market::OTHER_BUYER, 1, terms);
     let first_confirmation = verified_confirmation(&fixture, &global, first, 1);
-    let second_confirmation = verified_confirmation(&fixture, &global, second, 2);
+    let pending = [repeat, other].map(|id| fixture.request(id));
+    let confirmations = [
+        verified_confirmation(&fixture, &global, repeat, 2),
+        fixture.confirm_params(other, 3),
+    ];
     fixture.confirm(&first_confirmation);
     let booked = fixture.request(first);
     assert_eq!(booked.status, RequestStatus::Confirmed);
     assert_eq!(booked.reserves.specialist, SPECIALIST_DEPOSIT);
-    let pending = fixture.request(second);
     let hours = fixture.day(FIRST_DAY);
+    assert_eq!(hours.free_minutes, 60);
     let balance = fixture.balance();
     fixture.revoke();
-    let rejected = fixture
-        .call(
-            SPECIALIST,
-            "confirmRequest",
-            SPECIALIST_DEPOSIT,
-            &second_confirmation,
-        )
-        .unwrap_err();
-    market::assert_rejected(rejected, ContractError::CredentialInactive);
-    assert_eq!(fixture.request(first), booked);
-    assert_eq!(fixture.request(second), pending);
-    assert_eq!(fixture.day(FIRST_DAY), hours);
-    assert_eq!(fixture.balance(), balance);
+
+    for confirmation in confirmations {
+        let rejected = fixture
+            .call(
+                SPECIALIST,
+                "confirmRequest",
+                SPECIALIST_DEPOSIT,
+                &confirmation,
+            )
+            .unwrap_err();
+        market::assert_rejected(rejected, ContractError::CredentialInactive);
+        assert_eq!(fixture.request(first), booked);
+        assert_eq!([repeat, other].map(|id| fixture.request(id)), pending);
+        assert_eq!(fixture.day(FIRST_DAY), hours);
+        assert_eq!(fixture.balance(), balance);
+    }
 }
 
 struct FinalizedNodeFixture {
