@@ -297,8 +297,11 @@ test('a specialist can opt into model turns, see a private result and stop futur
     jobs = [],
     toggles = [];
   await page.route('**' + routePath, (r) => r.fulfill({ json: proposal }));
-  await page.route('**' + agent + '/context', (r) =>
-    r.fulfill({
+  let contextUnavailable = false;
+  await page.route('**' + agent + '/context', (r) => {
+    if (contextUnavailable)
+      return r.fulfill({ status: 503, json: { error: 'Proposal context unavailable.' } });
+    return r.fulfill({
       json: {
         role: 'specialist',
         status: 'invited',
@@ -317,8 +320,8 @@ test('a specialist can opt into model turns, see a private result and stop futur
           authorizedModel,
         },
       },
-    }),
-  );
+    });
+  });
   await page.route('**' + agent + '/intents', (r) =>
     r.fulfill({ json: { items: [] } }),
   );
@@ -359,9 +362,19 @@ test('a specialist can opt into model turns, see a private result and stop futur
   await expect(
     panel.getByText(/AI negotiation is currently unavailable/),
   ).toBeVisible();
-  availableModel = model;
+  const queueHeading = page.getByRole('heading', { name: 'Background turns' });
+  await expect(queueHeading).toBeVisible();
+  contextUnavailable = true;
   await panel.getByRole('button', { name: 'Check availability' }).click();
+  const offline = page.getByRole('alert').filter({ hasText: 'Proposal context unavailable.' });
+  await expect(offline).toBeVisible();
+  await expect(queueHeading).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your agent activity' })).toBeVisible();
+  contextUnavailable = false;
+  availableModel = model;
+  await offline.getByRole('button', { name: 'Try again' }).click();
   await expect(panel.getByText(/fixture-model/)).toBeVisible();
+  await expect(queueHeading).toBeVisible();
   expect(toggles).toEqual([]);
   await panel.getByRole('button', { name: 'Start AI negotiation' }).click();
   const history = page.getByRole('list', { name: 'Your background turns' });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import {
   LockKeyhole,
@@ -203,15 +203,16 @@ export function AgentNegotiation({
               stale={stale}
             />
           )}
-          {ctx && (
-            <AgentQueue
-              key={activityVersion}
-              actor={actor}
-              proposalId={proposal.id}
-              enabled={!!ctx.modelNegotiation?.enabled}
-            />
-          )}
-          <AgentActivity key={activityVersion} path={path} actor={actor} />
+          <Fragment key={activityVersion}>
+            {ctx && (
+              <AgentQueue
+                actor={actor}
+                proposalId={proposal.id}
+                enabled={!!ctx.modelNegotiation?.enabled}
+              />
+            )}
+            <AgentActivity path={path} actor={actor} />
+          </Fragment>
         </div>
       </NegotiationPanel>
     </>
