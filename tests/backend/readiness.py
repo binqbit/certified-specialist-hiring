@@ -8,7 +8,7 @@ import urllib.error
 import urllib.request
 
 
-def integration_readiness(root, directory, env):
+def integration_readiness(api, root, directory, env):
     directory = Path(directory)
     for name in ("postgres_password", "delivery_password"):
         (directory / name).write_text("disposable-socket-only", encoding="ascii")
@@ -38,11 +38,6 @@ def integration_readiness(root, directory, env):
                     "CSH_S3_ACCESS_KEY_FILE": str(directory / "delivery_password"),
                     "CSH_S3_SECRET_KEY_FILE": str(directory / "delivery_password"),
                     "CSH_DELIVERY_PUBLIC_KEY": public_key}
-        # Use Cargo's executable path even when builds use a custom target directory.
-        build = subprocess.check_output(["cargo", "build", "--locked", "-p", "backend", "--bin", "api",
-                                         "--message-format=json"], cwd=root, env=env, text=True)
-        api = next(event["executable"] for line in build.splitlines()
-                   if (event := json.loads(line)).get("executable") and event["target"]["name"] == "api")
         with (directory / "readiness.log").open("w") as log:
             proc = subprocess.Popen([api], env=settings, cwd=root, stdout=log, stderr=log)
             try:

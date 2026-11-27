@@ -4,20 +4,18 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from delivery_storage import check_storage
+from delivery_storage import check_access, private_store
 from hiring_replay import replay
-from rust_tests import run_ignored_backend_test
+from rust_tests import FUNDING, run_ignored_backend_test
 
 
 def main():
-    # The image builds this package last. Run all its scenarios together before
-    # switching Cargo back to the feature set of the rest of the workspace.
-    subprocess.run(["cargo", "test", "--offline", "--locked", "-p", "backend", "--lib"], check=True)
-    run_ignored_backend_test("booking::tests::agreed_workspace_quote_funds_the_real_contract_once")
-    weed = Path("/usr/local/bin/weed")
-    check_storage(weed, wasm=True)
-    with tempfile.TemporaryDirectory(prefix="csh-hiring-receipts-") as output:
-        replay(weed, Path(output))
+    run_ignored_backend_test(FUNDING)
+    with tempfile.TemporaryDirectory(prefix="csh-contract-store-") as tmp:
+        root = Path(tmp)
+        with private_store(Path("/usr/local/bin/weed"), root) as (keys, endpoint):
+            check_access(root, keys, endpoint, wasm=True)
+            replay(root / "receipts", keys, endpoint)
     subprocess.run(["cargo", "test", "--offline", "--locked", "--workspace", "--exclude", "backend",
                     "--", "--include-ignored"], check=True)
     subprocess.run(["npm", "--prefix", "packages/booking-wallet", "test"], check=True)

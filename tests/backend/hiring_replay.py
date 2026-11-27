@@ -11,8 +11,8 @@ from pathlib import Path
 import shutil
 import tempfile
 
-from delivery_storage import ROOT, node, storage_credentials
-from rust_tests import run_ignored_backend_test
+from delivery_storage import ROOT, private_store
+from rust_tests import HIRING_REPLAY, run_ignored_backend_test
 
 
 def verify_auditor_fees(outcome):
@@ -91,7 +91,7 @@ def verify_findings(output):
     verify_auditor_fees(disputed)
 
 
-def replay(weed, output):
+def replay(output, keys, endpoint):
     output.mkdir(parents=True, exist_ok=True)
     if any(output.iterdir()):
         raise ValueError("Choose an empty output directory for this run")
@@ -101,23 +101,19 @@ def replay(weed, output):
         name = f"{branch}-proposal.json"
         shutil.copyfile(ROOT / "tests/fixtures/hiring" / name, agents / name)
 
-    with tempfile.TemporaryDirectory(prefix="csh-hiring-") as tmp:
-        root = Path(tmp)
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("CSH_", "OPENAI_"))}
-        keys = storage_credentials(root / "secrets")
-        with node(weed, root / "store", keys / "s3_identities") as endpoint:
-            env.update(
-                CSH_S3_ENDPOINT=endpoint,
-                CSH_S3_BUCKET="csh-delivery",
-                CSH_S3_REGION="us-east-1",
-                CSH_S3_ACCESS_KEY_FILE=str(keys / "s3_signer_id"),
-                CSH_S3_SECRET_KEY_FILE=str(keys / "s3_signer_secret"),
-                CSH_REHEARSAL_S3_WRITER_ID_FILE=str(keys / "s3_api_id"),
-                CSH_REHEARSAL_S3_WRITER_SECRET_FILE=str(keys / "s3_api_secret"),
-                CSH_REHEARSAL_DIR=str(output),
-                CSH_REHEARSAL_DAY="2026-11-26",
-            )
-            run_ignored_backend_test("booking::work::signing::rehearsal::replay_agreed_proposals_to_withdrawal", env)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CSH_", "OPENAI_"))}
+    env.update(
+        CSH_S3_ENDPOINT=endpoint,
+        CSH_S3_BUCKET="csh-delivery",
+        CSH_S3_REGION="us-east-1",
+        CSH_S3_ACCESS_KEY_FILE=str(keys / "s3_signer_id"),
+        CSH_S3_SECRET_KEY_FILE=str(keys / "s3_signer_secret"),
+        CSH_REHEARSAL_S3_WRITER_ID_FILE=str(keys / "s3_api_id"),
+        CSH_REHEARSAL_S3_WRITER_SECRET_FILE=str(keys / "s3_api_secret"),
+        CSH_REHEARSAL_DIR=str(output),
+        CSH_REHEARSAL_DAY="2026-11-26",
+    )
+    run_ignored_backend_test(HIRING_REPLAY, env)
 
     # Require fresh receipts linking both contract executions to the approved inputs.
     for branch in ("normal", "dispute"):
@@ -135,4 +131,6 @@ if __name__ == "__main__":
     parser.add_argument("--weed", type=Path, required=True, help="Local SeaweedFS binary")
     parser.add_argument("--output", type=Path, required=True, help="Empty directory for receipts")
     args = parser.parse_args()
-    replay(args.weed.resolve(strict=True), args.output.resolve())
+    with tempfile.TemporaryDirectory(prefix="csh-hiring-") as tmp:
+        with private_store(args.weed.resolve(strict=True), Path(tmp)) as (keys, endpoint):
+            replay(args.output.resolve(), keys, endpoint)

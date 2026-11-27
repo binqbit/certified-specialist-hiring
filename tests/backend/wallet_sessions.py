@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise wallet, marketplace and model-worker scenarios on private PostgreSQL."""
 
+import json
 import os
 from pathlib import Path
 import shlex
@@ -10,7 +11,7 @@ import tempfile
 from urllib.parse import urlencode
 
 from readiness import integration_readiness
-from rust_tests import run_ignored_backend_test
+from rust_tests import run_postgres_tests
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -43,21 +44,14 @@ def main():
             env.update(POSTGRES_HOST=tmp, POSTGRES_PORT="5432", POSTGRES_USER="postgres",
                        POSTGRES_DB="postgres", POSTGRES_PASSWORD_FILE=str(password),
                        CSH_LOCAL_PERSONAS="false")
-            run(["cargo", "run", "--locked", "-p", "backend", "--bin", "api", "--", "migrate"])
-            integration_readiness(ROOT, tmp, env)
+            build = run(["cargo", "build", "--locked", "-p", "backend", "--bin", "api",
+                         "--message-format=json-render-diagnostics"], stdout=subprocess.PIPE, text=True)
+            api, = (event["executable"] for line in build.stdout.splitlines()
+                    if (event := json.loads(line)).get("executable") and event["target"]["name"] == "api")
+            run([api, "migrate"])
+            integration_readiness(api, ROOT, tmp, env)
             env["CSH_TEST_DATABASE_URL"] = "postgresql://csh_app@localhost/postgres?" + urlencode({"host": tmp})
-            for scenario in ("identity::wallet::tests::wallet_challenge_consumption_and_session_rotation_in_postgres",
-                             "market::accounts::tests::account_aliases_show_only_the_same_public_material_in_postgres",
-                             "booking::index::tests::cursor_preserves_latest_finalized_state_after_delayed_reads",
-                             "booking::registry::tests::published_lists_preserve_latest_revision_and_page_within_deployment",
-                             "booking::attempts::worker::tests::interrupted_wallet_attempts_are_owned_idempotent_and_reconciled_in_postgres",
-                             "market::agents::brief_draft::tests::private_draft_stays_a_suggestion_in_postgres",
-                             "market::evidence::tests::checked_sources_cannot_be_forged_or_borrowed",
-                             "market::agents::candidate_analysis::tests::private_match_analysis_uses_checked_offers_in_postgres",
-                             "market::agents::negotiation::jobs::tests::model_negotiates_with_two_owners_and_stops_after_revocation",
-                             "market::agents::context::assessment::tests::private_assessments_and_participant_replies_in_postgres",
-                             "market::agents::proposal_research::tests::private_proposal_research_does_not_authorize_negotiation"):
-                run_ignored_backend_test(scenario, env)
+            run_postgres_tests(env)
         finally:
             run(["pg_ctl", "-D", data, "-w", "-m", "fast", "stop"])
 

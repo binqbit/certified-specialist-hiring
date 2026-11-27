@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from rust_tests import run_ignored_backend_test
+from rust_tests import PRIVATE_DELIVERY, run_ignored_backend_test
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "infra/backend"))
@@ -77,42 +77,48 @@ def request(root, endpoint, role, method, expected, path, body=b""):
     return response.read_bytes()
 
 
-def storage_credentials(directory):
-    directory.mkdir(mode=0o700)
-    delivery_ops.credentials(directory, create=True)
-    return directory / "delivery"
+@contextmanager
+def private_store(binary, root):
+    secrets = root / "secrets"
+    secrets.mkdir(mode=0o700)
+    delivery_ops.credentials(secrets, create=True)
+    keys = secrets / "delivery"
+    with node(binary, root / "store", keys / "s3_identities") as endpoint:
+        yield keys, endpoint
+
+
+def check_access(root, keys, endpoint, *, wasm):
+    original_key = (keys.parent / "delivery_public_key").read_text().strip()
+    assert delivery_ops.credentials(keys.parent, create=True) == original_key
+    material = b"private delivery bytes"
+    request(root, endpoint, None, "GET", 403, "work/example")
+    request(root, endpoint, "api", "PUT", 200, "work/example", material)
+    request(root, endpoint, "api", "PUT", 412, "work/example", b"other bytes")
+    assert request(root, endpoint, "signer", "GET", 200, "work/example") == material
+    request(root, endpoint, "signer", "PUT", 403, "work/other", b"other bytes")
+    request(root, endpoint, "signer", "DELETE", 403, "work/example")
+    request(root, endpoint, "api", "PUT", 403, "outside", b"other bytes")
+    assert request(root, endpoint, "api", "GET", 200, "work/example") == material
+    if wasm:
+        store_env = {**os.environ, "CSH_S3_ENDPOINT": endpoint, "CSH_S3_BUCKET": "csh-delivery",
+                     "CSH_S3_REGION": "us-east-1", "CSH_S3_ACCESS_KEY_FILE": str(keys / "s3_api_id"),
+                     "CSH_S3_SECRET_KEY_FILE": str(keys / "s3_api_secret")}
+        run_ignored_backend_test(PRIVATE_DELIVERY, store_env)
+    return material
 
 
 def check_storage(binary, *, wasm):
     with tempfile.TemporaryDirectory(prefix="csh-delivery-test-") as tmp:
         root = Path(tmp)
-        keys = storage_credentials(root / "secrets")
-        original_key = (keys.parent / "delivery_public_key").read_text().strip()
-        assert delivery_ops.credentials(keys.parent, create=True) == original_key
-        identities = keys / "s3_identities"
-        material = b"private delivery bytes"
-        with node(binary, root / "store", identities) as endpoint:
-            request(root, endpoint, None, "GET", 403, "work/example")
-            request(root, endpoint, "api", "PUT", 200, "work/example", material)
-            request(root, endpoint, "api", "PUT", 412, "work/example", b"other bytes")
-            assert request(root, endpoint, "signer", "GET", 200, "work/example") == material
-            request(root, endpoint, "signer", "PUT", 403, "work/other", b"other bytes")
-            request(root, endpoint, "signer", "DELETE", 403, "work/example")
-            request(root, endpoint, "api", "PUT", 403, "outside", b"other bytes")
-            assert request(root, endpoint, "api", "GET", 200, "work/example") == material
-            if wasm:
-                store_env = {**os.environ, "CSH_S3_ENDPOINT": endpoint, "CSH_S3_BUCKET": "csh-delivery",
-                             "CSH_S3_REGION": "us-east-1", "CSH_S3_ACCESS_KEY_FILE": str(keys / "s3_api_id"),
-                             "CSH_S3_SECRET_KEY_FILE": str(keys / "s3_api_secret")}
-                test = "booking::work::signing::tests::downloadable_object_starts_review_and_enables_withdrawal"
-                run_ignored_backend_test(test, store_env)
+        with private_store(binary, root) as (keys, endpoint):
+            material = check_access(root, keys, endpoint, wasm=wasm)
         archive = root / "objects.tar.gz"
         subprocess.run(["tar", "-C", root / "store", "-czf", archive, "."], check=True)
         delivery_ops.validate_tar(archive)
         restored = root / "restored"
         restored.mkdir()
         subprocess.run(["tar", "-C", restored, "-xzf", archive], check=True)
-        with node(binary, restored, identities) as endpoint:
+        with node(binary, restored, keys / "s3_identities") as endpoint:
             assert request(root, endpoint, "signer", "GET", 200, "work/example") == material
             request(root, endpoint, "api", "PUT", 412, "work/example", b"other bytes")
         print("Private signed object access, conditional writes and cold recovery passed.")
