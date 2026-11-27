@@ -8,7 +8,7 @@ Run the commands from the repository root with Docker Compose and Python 3.11 or
 
 | Environment | Command | Expected result |
 | --- | --- | --- |
-| Contract TEST | `docker compose up --build --exit-code-from test test` | Builds the Wasm modules, then runs the offline contract, backend and wallet checks to completion. |
+| Contract TEST | `docker compose up --build --exit-code-from test test` | Builds the Wasm modules and runs the offline contract, wallet and private delivery integrations. |
 | Local demo | `./infra/backend/manage up` | Directory on `127.0.0.1:8080`, five selectable local accounts, three initial offers and Prometheus on port 9090. |
 | Production | `./infra/backend/manage --production up` | Directory on `127.0.0.1:18080`, its own database and credentials, and Prometheus on port 19090. The directory is read-only until wallet sign-in is configured. |
 | Private material storage | `./infra/backend/manage --production --delivery up` | Adds the private bucket to production. Use `./infra/backend/manage --delivery up` for the demo. [Private delivery](#private-delivery) |

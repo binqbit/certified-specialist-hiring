@@ -102,13 +102,25 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 
 ## Verification
 
+Push and pull-request CI assign the checks to three jobs.
+
+| Job | Checks |
+| --- | --- |
+| `backend` | Rust formatting and Clippy, ordinary backend tests, database integration tests and signer readiness on a disposable PostgreSQL instance. |
+| `workspace` | Compose configuration, API and browser journeys, production startup, monitoring and backup recovery. Each deployment scenario has its own projects and volumes. They share the runner's Docker build cache. |
+| `test` (Local contract tests) | Compiled Wasm contracts, Web3 ID proofs, wallet and wire-format interoperability, private delivery and withdrawals. |
+
+Run the workspace and browser journeys locally with the following commands.
+
 ```sh
 npm --prefix tests/e2e ci
 (cd tests/e2e && npx --no-install playwright install --only-shell chromium)
 python3 tests/backend/check.py --browser
 ```
 
-The suite starts disposable Compose projects, tests concurrent writes and access checks, restores the database, and opens Chromium in separate client, specialist and observer sessions. Set `CSH_CHROMIUM_PATH` to use an existing Chromium executable. For frontend development, run `npm --prefix apps/web ci`, then `npm --prefix apps/web run dev` against the default local backend at port 8080. Set `CSH_DEV_API_ORIGIN` to target another local API. The dev proxy preserves the browser’s Host header for same-origin session and upload checks. The app shell owns the base theme. Feature directories own their responsive layouts. [App shell and theme](../apps/web/src/app)
+The suite starts disposable Compose projects, tests concurrent writes and access checks, restores the database, and opens Chromium in separate client, specialist and observer sessions. For a single browser scenario, set `CSH_WEB_BASE_URL` to the origin of an already running disposable demo and run, for example, `npm --prefix tests/e2e test -- specs/agent-turns.spec.js`. Set `CSH_CHROMIUM_PATH` to use an existing Chromium executable.
+
+For frontend development, run `npm --prefix apps/web ci`, then `npm --prefix apps/web run dev` against the default local backend at port 8080. Set `CSH_DEV_API_ORIGIN` to target another local API. The dev proxy preserves the browser’s Host header for same-origin session and upload checks. The app shell owns the base theme. Feature directories own their responsive layouts. [App shell and theme](../apps/web/src/app)
 
 The local contract profile executes the workspace funding payload against the marketplace, audit and CIS-4 Wasm modules and checks Web3 ID proof interoperability. Public Testnet confirmation requires a separate run with an issued credential, wallet consent and funded accounts. [Run the local contract environment](../README.md#run-the-local-contract-environment)
 

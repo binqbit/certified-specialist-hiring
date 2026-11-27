@@ -28,7 +28,7 @@ jobs:
           cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test backend runtime
         run: cargo test --locked -p backend
-      - name: Exercise wallet authentication and concurrent replay on PostgreSQL
+      - name: Test PostgreSQL integrations and dependency readiness
         run: |
           if ! command -v initdb >/dev/null && ! test -x "$(pg_config --bindir)/initdb"; then
             sudo apt-get update
@@ -43,6 +43,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check deployment settings and isolation
+        run: python3 tests/backend/compose_modes.py
       - name: Install browser test dependencies
         working-directory: tests/e2e
         run: |
@@ -50,16 +52,6 @@ jobs:
           npx --no-install playwright install --with-deps --only-shell chromium
       - name: Exercise the workspace, updates and recovery
         run: python3 tests/backend/check.py --browser
-
-  deployment-modes:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check deployment settings and isolation
-        run: python3 tests/backend/compose_modes.py
       - name: Start production, resume its database and check offline signer readiness
         run: python3 tests/backend/compose_production.py
       - name: Start private delivery and restore a checkpoint
