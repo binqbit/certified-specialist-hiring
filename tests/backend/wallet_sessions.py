@@ -10,6 +10,7 @@ import tempfile
 from urllib.parse import urlencode
 
 from readiness import integration_readiness
+from rust_tests import run_ignored_backend_test
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,7 +27,7 @@ def main():
                "PGHOST": tmp, "PGUSER": "postgres", "PGDATABASE": "postgres", "PGPORT": "5432"}
 
         def run(args, **kwargs):
-            return subprocess.run(args, cwd=ROOT, env=env, check=kwargs.pop("check", True), **kwargs)
+            return subprocess.run(args, cwd=ROOT, env=env, check=True, **kwargs)
 
         # Trust applies only to this OS user's private socket directory. TCP is disabled.
         run(["initdb", "-D", data, "-U", "postgres", "--auth-local=trust", "--auth-host=reject",
@@ -56,13 +57,7 @@ def main():
                              "market::agents::negotiation::jobs::tests::model_negotiates_with_two_owners_and_stops_after_revocation",
                              "market::agents::context::assessment::tests::private_assessments_and_participant_replies_in_postgres",
                              "market::agents::proposal_research::tests::private_proposal_research_does_not_authorize_negotiation"):
-                result = run(["cargo", "test", "--locked", "-p", "backend", "--lib", scenario,
-                              "--", "--exact", "--ignored", "--format", "pretty"],
-                             stdout=subprocess.PIPE, text=True, check=False)
-                print(result.stdout, flush=True)
-                result.check_returncode()
-                if f"test {scenario} ... ok" not in result.stdout.splitlines():
-                    raise RuntimeError(f"PostgreSQL scenario did not run: {scenario}")
+                run_ignored_backend_test(scenario, env)
         finally:
             run(["pg_ctl", "-D", data, "-w", "-m", "fast", "stop"])
 

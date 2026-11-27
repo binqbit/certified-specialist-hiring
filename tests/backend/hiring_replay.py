@@ -9,10 +9,10 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 
-from delivery_storage import ROOT, node
+from delivery_storage import ROOT, node, storage_credentials
+from rust_tests import run_ignored_backend_test
 
 
 def verify_auditor_fees(outcome):
@@ -103,12 +103,8 @@ def replay(weed, output):
 
     with tempfile.TemporaryDirectory(prefix="csh-hiring-") as tmp:
         root = Path(tmp)
-        secrets = root / "secrets"
         env = {k: v for k, v in os.environ.items() if not k.startswith(("CSH_", "OPENAI_"))}
-        env["CSH_BACKEND_SECRETS_DIR"] = str(secrets)
-        subprocess.run([ROOT / "infra/backend/manage", "--delivery", "init"],
-                       cwd=ROOT, env=env, check=True)
-        keys = secrets / "delivery"
+        keys = storage_credentials(root / "secrets")
         with node(weed, root / "store", keys / "s3_identities") as endpoint:
             env.update(
                 CSH_S3_ENDPOINT=endpoint,
@@ -121,14 +117,9 @@ def replay(weed, output):
                 CSH_REHEARSAL_DIR=str(output),
                 CSH_REHEARSAL_DAY="2026-11-26",
             )
-            subprocess.run([
-                "cargo", "test", "--locked", "-p", "backend", "--lib",
-                "booking::work::signing::rehearsal::replay_agreed_proposals_to_withdrawal",
-                "--", "--exact", "--ignored",
-            ], cwd=ROOT, env=env, check=True)
+            run_ignored_backend_test("booking::work::signing::rehearsal::replay_agreed_proposals_to_withdrawal", env)
 
-    # Cargo also succeeds if its filter matches zero tests. Require fresh receipts
-    # linking both contract executions to the approved inputs.
+    # Require fresh receipts linking both contract executions to the approved inputs.
     for branch in ("normal", "dispute"):
         proposal = json.loads((agents / f"{branch}-proposal.json").read_text())
         path = output / branch / "chain-receipt.json"

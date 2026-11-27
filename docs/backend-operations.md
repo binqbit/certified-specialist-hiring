@@ -165,7 +165,7 @@ To exercise the delivery stack locally, run `python3 tests/backend/compose_deliv
 
 ### Verify without a Docker daemon
 
-With the SeaweedFS 4.55 `weed` binary, Docker Compose CLI and curl with AWS SigV4 support, run the storage check below. It creates a disposable store and fresh credentials, checks denied anonymous and read-only writes, tests a failed overwrite, and recovers private bytes from a cold backup. `--wasm` also exercises the real Rust storage client against that bucket, signs the downloaded content, starts review on the compiled contracts and checks the final withdrawal. Build the modules with the repository’s local contract workflow before selecting this option. [SeaweedFS 4.55 release](https://github.com/seaweedfs/seaweedfs/releases/tag/4.55)
+With the SeaweedFS 4.55 `weed` binary, Python 3.11+, OpenSSL, gzip and curl with AWS SigV4 support, run the storage check below. It creates a disposable store and fresh credentials, checks denied anonymous and read-only writes, tests a failed overwrite, and recovers private bytes from a cold backup. `--wasm` also exercises the real Rust storage client against that bucket, signs the downloaded content, starts review on the compiled contracts and checks the final withdrawal. Build the modules with the repository’s local contract workflow before selecting this option. [SeaweedFS 4.55 release](https://github.com/seaweedfs/seaweedfs/releases/tag/4.55)
 
 ```sh
 python3 tests/backend/delivery_storage.py --weed /absolute/path/to/weed --wasm

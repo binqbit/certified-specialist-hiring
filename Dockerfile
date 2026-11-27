@@ -3,6 +3,8 @@ WORKDIR /workspace/packages/booking-wallet
 COPY packages/booking-wallet/package.json packages/booking-wallet/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
+FROM chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9 AS private-store
+
 FROM rust:1.99.1-bookworm@sha256:e6f2cff35d0f309acf8433b4f05878ed77092602c5065cc81801177da0bb3a9c AS contract-tests
 WORKDIR /workspace
 COPY rust-toolchain.toml ./
@@ -51,5 +53,8 @@ RUN echo 'dc66a89dff11d9335e85fa3c2788dcbca843e26a99a4aa13065c765422c3264f  test
 COPY packages/booking-wallet/ packages/booking-wallet/
 COPY --from=wallet-deps /workspace/packages/booking-wallet/node_modules packages/booking-wallet/node_modules
 RUN npm --prefix packages/booking-wallet run build
+COPY --from=private-store /usr/bin/weed /usr/local/bin/weed
+COPY infra/backend/delivery_ops.py infra/backend/
+COPY tests/backend/contract_suite.py tests/backend/delivery_storage.py tests/backend/hiring_replay.py tests/backend/rust_tests.py tests/backend/
 ENV CARGO_NET_OFFLINE=true
-CMD ["sh", "-ec", "cargo test --offline --locked --workspace --exclude backend -- --include-ignored && cargo test --offline --locked -p backend --lib && cargo test --offline --locked -p backend --lib agreed_workspace_quote_funds_the_real_contract_once -- --ignored && npm --prefix packages/booking-wallet test && node --test crates/marketplace-chain/catalog/recommendations.test.mjs"]
+CMD ["python3", "-u", "tests/backend/contract_suite.py"]

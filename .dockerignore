@@ -9,6 +9,7 @@
 !apps/web/**
 !infra/
 !infra/backend/
+!infra/backend/delivery_ops.py
 !infra/backend/postgres/
 !infra/backend/postgres/bootstrap.sh
 !infra/backend/postgres/delivery.sh
@@ -29,6 +30,12 @@
 tests/**
 !tests/fixtures/
 !tests/fixtures/**
+!tests/backend/
+tests/backend/**
+!tests/backend/contract_suite.py
+!tests/backend/delivery_storage.py
+!tests/backend/hiring_replay.py
+!tests/backend/rust_tests.py
 **/target
 **/node_modules
 **/dist

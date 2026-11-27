@@ -12,6 +12,8 @@ import sys
 import tempfile
 import time
 
+from rust_tests import run_ignored_backend_test
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "infra/backend"))
 import delivery_ops  # noqa: E402
@@ -75,19 +77,19 @@ def request(root, endpoint, role, method, expected, path, body=b""):
     return response.read_bytes()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--weed", type=Path, required=True)
-    parser.add_argument("--wasm", action="store_true", help="verify Rust object access through a funded Wasm booking")
-    args = parser.parse_args()
-    binary = args.weed.resolve()
+def storage_credentials(directory):
+    directory.mkdir(mode=0o700)
+    delivery_ops.credentials(directory, create=True)
+    return directory / "delivery"
+
+
+def check_storage(binary, *, wasm):
     with tempfile.TemporaryDirectory(prefix="csh-delivery-test-") as tmp:
         root = Path(tmp)
-        secrets = root / "secrets"
-        env = {**os.environ, "CSH_BACKEND_SECRETS_DIR": str(secrets)}
-        for _ in range(2):
-            subprocess.run([ROOT / "infra/backend/manage", "--delivery", "init"], env=env, check=True)
-        identities = secrets / "delivery/s3_identities"
+        keys = storage_credentials(root / "secrets")
+        original_key = (keys.parent / "delivery_public_key").read_text().strip()
+        assert delivery_ops.credentials(keys.parent, create=True) == original_key
+        identities = keys / "s3_identities"
         material = b"private delivery bytes"
         with node(binary, root / "store", identities) as endpoint:
             request(root, endpoint, None, "GET", 403, "work/example")
@@ -98,17 +100,12 @@ def main():
             request(root, endpoint, "signer", "DELETE", 403, "work/example")
             request(root, endpoint, "api", "PUT", 403, "outside", b"other bytes")
             assert request(root, endpoint, "api", "GET", 200, "work/example") == material
-            if args.wasm:
+            if wasm:
                 store_env = {**os.environ, "CSH_S3_ENDPOINT": endpoint, "CSH_S3_BUCKET": "csh-delivery",
-                             "CSH_S3_REGION": "us-east-1", "CSH_S3_ACCESS_KEY_FILE": str(secrets / "delivery/s3_api_id"),
-                             "CSH_S3_SECRET_KEY_FILE": str(secrets / "delivery/s3_api_secret")}
+                             "CSH_S3_REGION": "us-east-1", "CSH_S3_ACCESS_KEY_FILE": str(keys / "s3_api_id"),
+                             "CSH_S3_SECRET_KEY_FILE": str(keys / "s3_api_secret")}
                 test = "booking::work::signing::tests::downloadable_object_starts_review_and_enables_withdrawal"
-                result = subprocess.run(["cargo", "test", "--locked", "-p", "backend", "--lib",
-                                         test, "--", "--exact", "--ignored"], cwd=ROOT, env=store_env,
-                                        check=True, stdout=subprocess.PIPE, text=True)
-                print(result.stdout, end="")
-                if "1 passed" not in result.stdout:
-                    raise RuntimeError("Expected one matching storage-to-Wasm test")
+                run_ignored_backend_test(test, store_env)
         archive = root / "objects.tar.gz"
         subprocess.run(["tar", "-C", root / "store", "-czf", archive, "."], check=True)
         delivery_ops.validate_tar(archive)
@@ -122,4 +119,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--weed", type=Path, required=True)
+    parser.add_argument("--wasm", action="store_true", help="verify Rust object access through a funded Wasm booking")
+    args = parser.parse_args()
+    check_storage(args.weed.resolve(strict=True), wasm=args.wasm)
