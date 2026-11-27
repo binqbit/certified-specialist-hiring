@@ -1,5 +1,8 @@
 name: certified-hiring-backend
 
+# Resolved by Compose for the host-side backup helper.
+x-backup-directory: ${CSH_BACKEND_BACKUP_DIR:-./.local/backend/backups}
+
 x-logging: &logging
   driver: local
   options:
@@ -19,6 +22,7 @@ x-database-connection: &database-connection
   POSTGRES_PORT: "5432"
   POSTGRES_DB: csh
   CSH_LOCAL_PERSONAS: ${CSH_LOCAL_PERSONAS:-true}
+  CSH_NETWORK:
   CSH_TESTNET_NODE:
   CSH_PUBLIC_ORIGIN:
 

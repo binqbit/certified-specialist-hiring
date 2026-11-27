@@ -4,14 +4,17 @@
 import argparse
 import contextlib
 import fcntl
+import ipaddress
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import delivery_ops
 
@@ -69,7 +72,7 @@ def init_secrets():
 
 
 def backup_directory():
-    return ROOT / os.environ.get("CSH_BACKEND_BACKUP_DIR", ".local/backend/backups")
+    return ROOT / compose_config()["x-backup-directory"]
 
 
 def backup(dest=None):
@@ -121,10 +124,10 @@ def retained_volume(name):
 
 def running():
     return compose("ps", "--status", "running", "--services",
-                   stdout=subprocess.PIPE, text=True).stdout.splitlines()
+                   stdout=subprocess.PIPE, text=True).stdout.split()
 
 
-def checkpoint(restart):
+def checkpoint(profile, restart):
     # Quiesce every writer first, then stop the store to snapshot its metadata
     # and objects together. Track the actual running services for failure recovery.
     active = running()
@@ -137,7 +140,7 @@ def checkpoint(restart):
                 paused.append(services)
                 compose("stop", *services)
         if DELIVERY:
-            return delivery_ops.archive(compose, backup_directory(), backup, retained_volume("objects"))
+            return delivery_ops.archive(compose, backup_directory(), backup, retained_volume("objects"), profile)
         return backup()
     except BaseException:
         restart = True
@@ -145,17 +148,22 @@ def checkpoint(restart):
     finally:
         if restart:
             for services in reversed(paused):
-                compose("start", "--wait", "--wait-timeout", "120", *services)
+                # Compose start also runs completed dependency jobs, including
+                # migrations. Resume exactly the paused containers.
+                compose("up", "--no-deps", "--no-build", "--no-recreate",
+                        "--wait", "--wait-timeout", "120", *services)
 
 
-def update():
+def update(profile):
     compose("build")
-    if DELIVERY:
-        compose("up", "--no-deps", "--wait", "postgres")
+    # A retained volume can outlive its container. Start the existing database
+    # for the preflight and backup without replacing it with the new release.
+    compose("up", "--no-deps", "--no-build", "--no-recreate", "--wait",
+            "--wait-timeout", "120", "postgres")
     compose("run", "--rm", "--no-deps", "bootstrap", "--check")
     if DELIVERY:
         compose("run", "--rm", "--no-deps", "delivery-grants", "--check")
-    archive = checkpoint(restart=False)
+    archive = checkpoint(profile, restart=False)
     try:
         compose("up", "--no-build", "--wait", "--wait-timeout", "240")
     except (subprocess.CalledProcessError, KeyboardInterrupt):
@@ -164,11 +172,11 @@ def update():
         raise
 
 
-def restore(directory):
+def restore(directory, profile):
     # Only a fresh project can be restored. Old volumes may survive Compose down.
     if any(retained_volume(name) for name in ("pgdata", "objects")) or running():
         raise SystemExit("Restore requires an empty project with fresh PostgreSQL and object volumes.")
-    files = delivery_ops.verified_set(directory)
+    files = delivery_ops.verified_set(directory, profile)
     compose("build")
     compose("up", "--no-deps", "--wait", "postgres")
     compose("run", "--rm", "--no-deps", "bootstrap")
@@ -185,18 +193,110 @@ def restore(directory):
     compose("up", "--no-build", "--wait", "--wait-timeout", "240")
 
 
+def production_flags():
+    defaults = ROOT / "infra/backend/production.env"
+    overrides = ROOT / ".env.production"
+    flags = ["--env-file", str(defaults)]
+    if os.environ.get("COMPOSE_DISABLE_ENV_FILE", "").lower() not in {"true", "1"} and overrides.exists():
+        flags += ["--env-file", str(overrides)]
+    return [*flags, "-f", "compose.production.yaml"]
+
+
+def check_production_target(config):
+    if config["services"]["api"]["environment"]["CSH_LOCAL_PERSONAS"] != "false":
+        raise SystemExit("Production requires CSH_LOCAL_PERSONAS=false")
+    if config["name"] == "certified-hiring-backend":
+        raise SystemExit("Choose a production project separate from the default demo project")
+    directory = Path(config["secrets"]["runtime_password"]["file"]).resolve().parent
+    if directory == (ROOT / ".local/backend/secrets").resolve():
+        raise SystemExit("Choose production credentials separate from the default demo credentials")
+
+
+def check_configuration(config):
+    env = config["services"]["api"]["environment"]
+    local = env["CSH_LOCAL_PERSONAS"]
+    if local not in {"true", "false"}:
+        raise SystemExit("CSH_LOCAL_PERSONAS must be true or false")
+    node = bool(env.get("CSH_TESTNET_NODE"))
+    origin = bool(env.get("CSH_PUBLIC_ORIGIN"))
+    if node != origin or (local == "true" and node):
+        raise SystemExit("Wallet mode requires CSH_LOCAL_PERSONAS=false and both CSH_TESTNET_NODE and CSH_PUBLIC_ORIGIN")
+    for key in ("CSH_TESTNET_NODE", "CSH_PUBLIC_ORIGIN", "CSH_VERIFIER_URL"):
+        if env.get(key):
+            check_origin(key, env[key])
+    if env.get("CSH_NETWORK") not in (None, "testnet"):
+        raise SystemExit("The marketplace integration supports Concordium Testnet")
+    pins = ("CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE")
+    if any(env.get(key) is not None for key in (*pins, "CSH_VERIFIER_URL")):
+        if not node or not all(env.get(key) for key in (*pins, "CSH_VERIFIER_URL")):
+            raise SystemExit("Booking requires wallet mode, all three marketplace pins and CSH_VERIFIER_URL")
+        if not re.fullmatch("[0-9a-fA-F]{64}", env[pins[2]]) or not all(
+            re.fullmatch("[0-9]{1,20}", env[key]) and int(env[key]) < 2**64 for key in pins[:2]
+        ):
+            raise SystemExit("Set unsigned 64-bit marketplace coordinates and a 64-digit hexadecimal module reference")
+
+
+def check_origin(key, value):
+    try:
+        url = urlsplit(value)
+        host = url.hostname
+        # Reading the port also validates its range.
+        url.port
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = host == "localhost"
+        if (host and not any(c.isspace() for c in value) and url.username is None
+                and url.path in {"", "/"} and not any(c in value for c in "?#")
+                and (url.scheme == "https" or (url.scheme == "http" and loopback))):
+            return
+    except ValueError:
+        pass
+    raise SystemExit(f"{key} requires an HTTPS origin, or HTTP on loopback, with an optional port")
+
+
+def check_volume_mode(config, production):
+    """Volumes can outlive all containers. Confirm their original role before a mode change."""
+    name = config["volumes"]["pgdata"]["name"]
+    labels = '{{.Name}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "io.binqbit.certified.local-personas"}}'
+    rows = subprocess.check_output(["docker", "volume", "ls", "--filter", f"name={name}",
+                                    "--format", labels], text=True)
+    for row in rows.splitlines():
+        volume, owner, personas = row.split("\t")
+        if volume != name:
+            continue
+        if production and (owner != config["name"] or personas != "false"):
+            raise SystemExit("Production requires a fresh project or a volume initialized without demo personas")
+        if not production and personas == "false":
+            raise SystemExit("Use --production to manage this production database.")
+        return
+
+
 def main():
     global DELIVERY
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--production", action="store_true",
+                        help="use isolated production defaults and optional .env.production overrides")
     parser.add_argument("--delivery", action="store_true", help="include private object storage and signing")
     parser.add_argument("action", choices=["init", "up", "backup", "update", "restore"])
     parser.add_argument("archive", type=Path, nargs="?", help="delivery recovery set to restore")
     args = parser.parse_args()
     DELIVERY = args.delivery
+    if args.production:
+        COMPOSE_FLAGS.extend(production_flags())
+    config = compose_config()
+    if args.production:
+        check_production_target(config)
+    if args.action != "backup":
+        check_configuration(config)
+    if args.action in {"up", "update", "backup"}:
+        check_volume_mode(config, args.production)
+    if args.action == "up" and not secrets_directory().exists() and retained_volume("pgdata"):
+        raise SystemExit("Restore the original database credentials for the retained PostgreSQL volume")
     # A conventional update or backup must still cover private material once
     # this project has a delivery volume. An init-only key bundle is harmless.
     if not DELIVERY and args.action in {"up", "update", "backup"}:
-        project = compose_config()["name"]
+        project = config["name"]
         volumes = subprocess.check_output(
             ["docker", "volume", "ls", "--quiet", "--filter", f"label=com.docker.compose.project={project}",
              "--filter", "label=com.docker.compose.volume=objects"], text=True)
@@ -206,37 +306,42 @@ def main():
     os.umask(0o077)
     if DELIVERY:
         COMPOSE_FLAGS.extend(["-f", "compose.delivery.yaml"])
+    if args.action == "update" and not retained_volume("pgdata"):
+        raise SystemExit("No existing PostgreSQL volume to update. Start this project with up first.")
     if args.action in {"init", "up"}:
         init_secrets()
     if DELIVERY:
         directory = secrets_directory()
         if args.action in {"up", "update"} and not (directory / "delivery").is_dir() and retained_volume("objects"):
             raise SystemExit("Restore the original delivery credentials for the retained object volume")
-        os.environ["CSH_DELIVERY_PUBLIC_KEY"] = delivery_ops.credentials(
-            directory, create=args.action in {"init", "up", "update"})
-        env = compose_config()["services"]["api"]["environment"]
+        services = compose_config()["services"]
+        env = services["api"]["environment"]
         pins = ("CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE")
-        if any(env.get(p) is not None for p in pins):
+        if "delivery-signer" in services or any(env.get(p) is not None for p in pins):
             if not all(env.get(p) for p in (*pins, "CSH_TESTNET_NODE")):
                 parser.error("Set all three marketplace pins and CSH_TESTNET_NODE to enable signing")
             COMPOSE_FLAGS.extend(["--profile", "signing"])
+        os.environ["CSH_DELIVERY_PUBLIC_KEY"] = delivery_ops.credentials(
+            directory, create=args.action in {"init", "up", "update"},
+            configured_key=env.get("CSH_DELIVERY_PUBLIC_KEY"))
     if args.action == "init":
         return
+    profile = "production" if args.production else "base"
     with operation_lock():
         if args.action == "up":
             if retained_volume("pgdata"):
-                update()
+                update(profile)
             else:
                 compose("up", "--build", "--wait", "--wait-timeout", "240")
         elif args.action == "update":
-            update()
+            update(profile)
         elif args.action == "backup":
             if DELIVERY:
-                checkpoint(restart=True)
+                checkpoint(profile, restart=True)
             else:
                 backup()
         elif args.action == "restore":
-            restore(args.archive.resolve())
+            restore(args.archive.resolve(), profile)
 
 
 if __name__ == "__main__":

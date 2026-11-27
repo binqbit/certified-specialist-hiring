@@ -1,0 +1,6 @@
+# Only newly initialized production volumes get this marker. Keep the base
+# volume definition stable so Compose never suggests recreating a legacy database.
+volumes:
+  pgdata:
+    labels:
+      io.binqbit.certified.local-personas: "${CSH_LOCAL_PERSONAS:-true}"

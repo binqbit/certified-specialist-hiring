@@ -26,8 +26,18 @@ if [[ $# -eq 1 ]]; then
         fi
     }
     check_login postgres
-    PGPASSWORD=$CSH_MIGRATOR_PASSWORD check_login csh_migrator
-    PGPASSWORD=$CSH_RUNTIME_PASSWORD check_login csh_app
+    # A first startup can stop between initdb and the role transaction. Check
+    # every existing password before the checkpoint. Bootstrap creates absent
+    # roles afterwards using the same saved credentials.
+    roles=$(psql -XAtqw --host="${PGHOST:-postgres}" --username=postgres --set=ON_ERROR_STOP=1 \
+        --command="SELECT rolname FROM pg_roles WHERE rolname IN ('csh_migrator','csh_app')")
+    for role in $roles; do
+        if [[ $role == csh_migrator ]]; then
+            PGPASSWORD=$CSH_MIGRATOR_PASSWORD check_login "$role"
+        else
+            PGPASSWORD=$CSH_RUNTIME_PASSWORD check_login "$role"
+        fi
+    done
     exit 0
 fi
 

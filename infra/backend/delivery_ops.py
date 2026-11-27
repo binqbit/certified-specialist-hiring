@@ -33,7 +33,7 @@ def identities(directory):
     } for role, actions in (("api", ["Read", "Write"]), ("signer", ["Read"]))]}
 
 
-def credentials(directory, create):
+def credentials(directory, create, configured_key=None):
     dest = directory / "delivery"
     names = ("s3_api_id", "s3_api_secret", "s3_signer_id",
              "s3_signer_secret", "delivery_password", "delivery_seed")
@@ -86,7 +86,7 @@ def credentials(directory, create):
                 pass
     if anchor.is_symlink() or anchor.read_text().strip() != key:
         raise SystemExit(f"Delivery key does not match the original key recorded at {anchor}")
-    if os.environ.get("CSH_DELIVERY_PUBLIC_KEY", key) != key:
+    if configured_key and configured_key != key:
         raise SystemExit("Configured CSH_DELIVERY_PUBLIC_KEY differs from the saved delivery seed")
     return key
 
@@ -96,7 +96,22 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def archive(compose, dest, database_backup, has_objects):
+class PristineObjectVolume(ValueError):
+    """Only the empty filer directory shipped in the storage image is present."""
+
+
+def empty_database_dump(compose, path):
+    # pg_restore omits its internal format entries from the selected TOC.
+    # A pristine initdb dump has only comment lines. Even an ACL or one empty
+    # application table produces an entry, requiring a complete object archive.
+    with path.open("rb") as stream:
+        listing = compose("exec", "-T", "postgres", "pg_restore", "--list",
+                          stdin=stream, stdout=subprocess.PIPE).stdout
+    _, header, entries = listing.partition(b"; Selected TOC Entries:\n")
+    return bool(header) and all(line.startswith(b";") or not line.strip() for line in entries.splitlines())
+
+
+def archive(compose, dest, database_backup, has_objects, profile):
     dest.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Publish the manifest and both archives as a single directory rename.
     staged = Path(tempfile.mkdtemp(prefix=".partial-", dir=dest))
@@ -108,9 +123,16 @@ def archive(compose, dest, database_backup, has_objects):
             obj = staged / "objects.tar.gz"
             with obj.open("xb") as output:
                 compose("run", "--rm", "--no-deps", "-T", "objects-archive", stdout=output)
-            validate_tar(obj)
-            files.append(obj.name)
-        manifest = {"version": 1, "delivery_public_key": os.environ["CSH_DELIVERY_PUBLIC_KEY"],
+            try:
+                validate_tar(obj)
+            except PristineObjectVolume:
+                if not empty_database_dump(compose, staged / "postgres.dump"):
+                    raise
+                obj.unlink()
+            else:
+                files.append(obj.name)
+        manifest = {"version": 2, "profile": profile,
+                    "delivery_public_key": os.environ["CSH_DELIVERY_PUBLIC_KEY"],
                     "sha256": {name: digest(staged / name) for name in files}}
         (staged / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         # Each file and its directory entry must be durable before reporting a backup.
@@ -138,23 +160,37 @@ def validate_tar(path):
     # byte-for-byte hashes and gzip CRC cover the complete stream. Restore only
     # simple data files and directories below the fresh unprivileged volume.
     subprocess.run(["gzip", "-t", path], check=True)
-    roots = set()
+    has_filer = False
+    has_options = False
+    pristine = True
     with tarfile.open(path, "r|gz") as tar:
         for item in tar:
             name = PurePosixPath(item.name)
             if name.is_absolute() or ".." in name.parts or not (item.isfile() or item.isdir()):
                 raise ValueError("Unexpected entry in object backup")
-            if name.parts:
-                roots.add(name.parts[0])
-    if not {"filerldb2", "mini.options"}.issubset(roots):
+            if name.parts == ("filerldb2",) and item.isdir():
+                has_filer = True
+            if name.parts == ("mini.options",) and item.isfile():
+                has_options = True
+            pristine = pristine and item.isdir() and name.parts in ((), ("filerldb2",))
+    if pristine and has_filer:
+        raise PristineObjectVolume("Object volume contains only the pristine filer directory. "
+                                   "An existing database requires its matching object backup.")
+    if not (has_filer and has_options):
         raise ValueError("Object backup must contain both filer metadata and the retained store")
 
 
-def verified_set(directory):
+def verified_set(directory, profile):
     manifest = json.loads((directory / "manifest.json").read_text())
     files = manifest["sha256"]
-    if manifest["version"] != 1 or set(files) not in ({"postgres.dump"}, {"postgres.dump", "objects.tar.gz"}):
+    if manifest["version"] not in (1, 2) or set(files) not in ({"postgres.dump"}, {"postgres.dump", "objects.tar.gz"}):
         raise ValueError("Unsupported recovery manifest")
+    if manifest["version"] == 2:
+        original = manifest.get("profile")
+        if original not in ("base", "production"):
+            raise ValueError("Unknown archive profile")
+        if original != profile:
+            raise ValueError(f"Restore this archive using its original managed profile ({original})")
     if manifest["delivery_public_key"] != os.environ["CSH_DELIVERY_PUBLIC_KEY"]:
         raise ValueError("Restore the original delivery credentials before restoring this archive")
     for name, expected in files.items():
