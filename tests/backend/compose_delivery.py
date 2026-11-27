@@ -8,11 +8,11 @@ import subprocess
 import tempfile
 from uuid import uuid4
 
-from check import Stack, fetch
+from compose_stack import Stack, fetch
 
 
-def object_request(stack, method, body="", *, conditional=False):
-    # Read the mounted Compose secrets inside the API container. Only the status
+def object_request(stack, method, body="", *, conditional=False, signer=False):
+    # Read the mounted Compose secrets inside the selected service. Only the status
     # and the synthetic object body travel back through the test runner.
     checksum = hashlib.sha256(body.encode("ascii")).hexdigest()
     script = r"""
@@ -27,23 +27,30 @@ def object_request(stack, method, body="", *, conditional=False):
         printf 'user = "%s:%s"\n' "$(cat "$CSH_S3_ACCESS_KEY_FILE")" "$(cat "$CSH_S3_SECRET_KEY_FILE")" |
           curl "$@" -w '\n%{http_code}' "$CSH_S3_ENDPOINT/$CSH_S3_BUCKET/work/compose-recovery"
     """
-    result = stack.compose("exec", "-T", "api", "sh", "-ec", script, "probe", method,
+    # The local delivery profile keeps the signing worker disabled. Run only
+    # its S3 client with the signer's actual secrets and network.
+    if signer:
+        command = ("--profile", "signing", "run", "--rm", "--no-deps", "-T", "--entrypoint", "sh", "delivery-signer")
+    else:
+        command = ("exec", "-T", "api", "sh")
+    result = stack.compose(*command, "-ec", script, "probe", method,
                            body, checksum, "yes" if conditional else "no",
                            stdout=subprocess.PIPE)
     payload, status = result.stdout.rsplit("\n", 1)
     return int(status), payload
 
 
-def assert_recovered(stack, marker):
+def assert_recovered(stack, database_marker, object_marker):
     code, readiness = fetch(stack.url("api", 8080) + "/readyz")
     assert code == 200 and readiness["status"] == "ready", readiness
     assert readiness["dependencies"]["storage"] == "ready", readiness
-    assert stack.sql("SELECT value FROM public.restore_check") == marker
-    assert stack.sql("""
+    state = stack.sql("""
+        SELECT value FROM public.restore_check;
         SELECT has_table_privilege('csh_delivery','public.delivery_receipts','INSERT')
-           AND NOT has_table_privilege('csh_app','public.delivery_receipts','INSERT');
-    """) == "t"
-    assert object_request(stack, "GET") == (200, marker)
+            AND NOT has_table_privilege('csh_app','public.delivery_receipts','INSERT');
+    """).splitlines()
+    assert state == [database_marker, "t"], state
+    assert object_request(stack, "GET") == (200, object_marker)
 
 
 def check_signer_settings(stack, directory):
@@ -114,7 +121,7 @@ def exercise(source, restored):
     assert object_request(source, "PUT", marker, conditional=True)[0] == 200
     assert object_request(source, "PUT", "replacement", conditional=True)[0] == 412
     assert object_request(source, "PUT", "replacement")[0] == 403
-    assert_recovered(source, marker)
+    assert object_request(source, "GET") == (200, marker)
 
     before = bootstrap_start_times(source)
     archive = Path(source.manage("backup", stdout=subprocess.PIPE).stdout.strip())
@@ -122,7 +129,7 @@ def exercise(source, restored):
     manifest = json.loads((archive / "manifest.json").read_text())
     assert manifest["version"] == 2 and manifest["profile"] == "base"
     assert set(manifest["sha256"]) == {"postgres.dump", "objects.tar.gz"}
-    assert_recovered(source, marker)
+    assert_recovered(source, marker, marker)
     restored.env["CSH_BACKEND_SECRETS_DIR"] = source.env["CSH_BACKEND_SECRETS_DIR"]
     wrong_mode = Stack(archive.parent / "production", delivery=True, production=True)
     wrong_mode.env["CSH_BACKEND_SECRETS_DIR"] = source.env["CSH_BACKEND_SECRETS_DIR"]
@@ -130,10 +137,15 @@ def exercise(source, restored):
     assert rejected.returncode and "original managed profile" in rejected.stderr
     assert not wrong_mode.compose("volumes", "--quiet", capture_output=True).stdout.strip()
     restored.manage("restore", str(archive))
-    assert_recovered(restored, marker)
+    assert object_request(restored, "GET", signer=True) == (200, marker)
+    assert object_request(restored, "PUT", "replacement", conditional=True)[0] == 412
+    # A second restore must preserve writes made after the checkpoint.
+    newer = uuid4().hex
+    assert restored.sql(f"UPDATE public.restore_check SET value='{newer}' "
+                        f"WHERE value='{marker}' RETURNING value") == newer
     collision = restored.manage("restore", str(archive), capture_output=True, check=False)
     assert collision.returncode and "fresh PostgreSQL and object volumes" in collision.stderr
-    assert_recovered(restored, marker)
+    assert_recovered(restored, newer, marker)
 
 
 def main():

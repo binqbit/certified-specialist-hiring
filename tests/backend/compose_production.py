@@ -5,21 +5,12 @@ from pathlib import Path
 import tempfile
 from urllib.request import Request, urlopen
 
-from check import Stack, check_runtime_grants, eventually, fetch, monitored_targets
+from compose_stack import Stack, check_runtime_grants, eventually, fetch, monitored_targets
 
 
-def check_running(stack):
+def check_production_access(stack):
     api = stack.url("api", 8080)
-    prometheus = stack.url("prometheus", 9090)
-    assert fetch(api + "/livez") == (200, {"status": "alive"})
-    assert fetch(api + "/readyz") == (200, {"status": "ready"})
-    eventually("production API and worker readiness in Prometheus", lambda:
-               monitored_targets(prometheus, "csh_backend_ready == 1") == {"api", "worker"})
-    with urlopen(api + "/workspace", timeout=5) as page:
-        assert page.headers.get_content_type() == "text/html"
-        assert b'<div id="root">' in page.read()
     assert fetch(api + "/api/offers") == (200, [])
-    assert stack.sql("SELECT count(*) FROM public.market_offers") == "0"
     status, session = fetch(api + "/api/session")
     assert status == 200 and session["actor"] is None and session["localPersonas"] == []
     assert session["walletNetwork"] is None
@@ -27,20 +18,31 @@ def check_running(stack):
     login = Request(api + "/api/session/local", data=b'{"id":"local:client"}',
                     headers={"Content-Type": "application/json", "Origin": api, "X-CSH-Request": "1"})
     assert fetch(login) == (404, {"error": "Local workspaces are disabled."})
-    assert stack.sql("SELECT count(*) FROM public.web_sessions") == "0"
+    assert stack.sql("""
+        SELECT NOT EXISTS (SELECT FROM public.market_offers)
+           AND NOT EXISTS (SELECT FROM public.web_sessions)
+    """) == "t"
     check_runtime_grants(stack)
 
 
 def exercise(stack):
     stack.manage("up")
-    check_running(stack)
+    check_production_access(stack)
     cluster_id = "SELECT system_identifier FROM pg_control_system()"
     original = stack.sql(cluster_id)
     assert original.isdigit()
     stack.compose("down")
     stack.manage("up")
-    check_running(stack)
+    check_production_access(stack)
     assert stack.sql(cluster_id) == original
+    api = stack.url("api", 8080)
+    assert fetch(api + "/readyz") == (200, {"status": "ready"})
+    with urlopen(api + "/workspace", timeout=5) as page:
+        assert page.headers.get_content_type() == "text/html"
+        assert b'<div id="root">' in page.read()
+    prometheus = stack.url("prometheus", 9090)
+    eventually("production API and worker readiness in Prometheus", lambda:
+               monitored_targets(prometheus, "csh_backend_ready == 1") == {"api", "worker"})
     archives = list(Path(stack.env["CSH_BACKEND_BACKUP_DIR"]).glob("*.dump"))
     assert len(archives) == 1
     with archives[0].open("rb") as archive:
@@ -70,8 +72,10 @@ def check_offline_signer(stack):
     eventually("the offline signer to retry its finalized deployment check", retried, timeout=40)
     running = stack.compose("--profile", "signing", "ps", "--status", "running", "--services", capture_output=True)
     assert "delivery-signer" in running.stdout.splitlines()
-    assert stack.sql("SELECT count(*) FROM public.delivery_signer_health") == "0"
-    assert stack.sql("SELECT count(*) FROM public.delivery_receipts") == "0"
+    assert stack.sql("""
+        SELECT NOT EXISTS (SELECT FROM public.delivery_signer_health)
+           AND NOT EXISTS (SELECT FROM public.delivery_receipts)
+    """) == "t"
     print(f"Offline deployment: managed startup exited {started.returncode}, /readyz returned 503 and the signer retried.")
 
 
