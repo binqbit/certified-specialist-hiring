@@ -1,15 +1,17 @@
-# Product documentation
+# Documentation
 
-| Document | What it covers |
+| If you want to… | Read |
 | --- | --- |
-| [Concept](concept.md) | Who the marketplace is for, why qualification matters, and what clients and specialists can delegate. |
-| [How It Works](how-it-works.md) | Registration, agent negotiation, credential verification, booking, funding, delivery, changes, and disputes. |
-| [Architecture](architecture.md) | Code ownership, runtime processes, the finalized booking index and the records used for decisions. |
-| [Workspace and HTTP API](workspace.md) | Browser entry points, authentication, wallet configuration and local verification. |
-| [Internal agents](agent-integration.md) | Evidence, matching, private research, delegated negotiation and worker queues. |
-| [Backend operations](backend-operations.md) | Compose services, migrations, monitoring, managed upgrades, backup and restore. |
-| [Professional qualifications](web3-id-credentials.md) | Existing awards, issuer onboarding and the Web3 ID credential format. |
+| Understand the problem and the participants | [Product concept](concept.md) |
+| Follow a hire from first contact through payment | [How hiring works](how-it-works.md) |
+| Understand service responsibilities and trust decisions | [Architecture](architecture.md) |
+| Try the demo or use a wallet for a real Testnet booking | [Workspace guide](workspace.md) |
+| Choose an issuer, list an award or publish a programme | [Professional qualifications](web3-id-credentials.md) |
+| Configure agents, research evidence or delegate negotiation | [Marketplace agents](agent-integration.md) |
+| Find the relevant module, run CI checks or build the contracts | [Development](development.md) |
+| Operate a deployment, update it or restore private materials | [Deployment and recovery](backend-operations.md) |
+| Reproduce the normal and disputed hiring scenarios | [Hiring rehearsal](hiring-rehearsal.md) |
 
-Start with Concept for the product rationale. Read How It Works for the decisions each participant makes and a worked example.
+## Service interfaces
 
-The [marketplace contract](../contracts/marketplace/README.md), [audit contract](../contracts/audit/README.md), [Web3 ID verifier](../services/web3id-verifier/README.md) and [booking wallet](../packages/booking-wallet/README.md) each document their public interface and checks.
+The [workspace API](../apps/backend/README.md) covers sessions, private records and wallet recovery. The [marketplace contract](../contracts/marketplace/README.md) and [audit contract](../contracts/audit/README.md) document their on-chain interfaces. The [Web3 ID verifier](../services/web3id-verifier/README.md) and [booking wallet](../packages/booking-wallet/README.md) document proof and signing integration.

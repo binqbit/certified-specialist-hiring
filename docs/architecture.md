@@ -1,68 +1,50 @@
 # Architecture
 
-A hiring agreement crosses three authority boundaries. PostgreSQL records the private brief and which proposal revision both participants approved. The client funds the request. The specialist’s wallet proves the requested qualification and signs confirmation. The marketplace contract records the funds and capacity for the accepted terms. A separate audit contract decides a disputed case.
-
-## Repository map
-
-| Responsibility | Implementation and ownership |
-| --- | --- |
-| Booking and escrow | [Marketplace contract](../contracts/marketplace/src). Booking and capacity are on-chain. `qualifications/` owns published policies, profiles and credential checks. `work/` owns delivery commitments, amendments, settlement accounting and withdrawals. `audit/` sends typed calls to the pinned audit contract. |
-| Audit proceedings | [Audit contract](../contracts/audit/src) owns auditor registration, priced lists, panel selection, case rounds, replacements and verdicts. Its deployed Concordium contract name is `auditor_registry`. Both contracts share the [audit interface](../crates/auditor-interface/src) for request and result types. |
-| Finalized Concordium reads | [Marketplace chain library](../crates/marketplace-chain/src) pins the network and contract module, reads bookings and checks issuer records at the selected finalized block. The same library supplies the [advisory catalogue](../crates/marketplace-chain/catalog) to the API and verifier. |
-| Credential proof and signing | [Web3 ID verifier](../services/web3id-verifier/src) issues single-use challenges, verifies wallet presentations, checks the holder and signs a short-lived authorization for one booking. |
-| Marketplace API and persistence | [Backend service](../apps/backend/src/service) wires HTTP routes, identity, readiness and metrics. [Market](../apps/backend/src/market) owns offers, briefs, shared proposals and approvals. `matching/` evaluates feasibility. `evidence/` retrieves and pins approved public sources to a revision. [SQL migrations](../apps/backend/migrations) define storage, constraints and role grants. |
-| Internal agents | [Agent workflows](../apps/backend/src/market/agents) own brief drafting, candidate analysis, role-specific proposal research and delegated negotiation. They use the market’s eligibility and mutation rules. `provider/` handles the model API. The worker runs the queues and receives the OpenAI key. |
-| Wallet transaction recovery | [Wallet attempts](../apps/backend/src/booking/attempts) records the participant’s intent before the wallet prompt. The worker compares a finalized signed call with its sender, deployment, parameters and amount, records the result and schedules a fresh booking observation. |
-| Booking index | [Finalized booking index](../apps/backend/src/booking/index) reconciles known workspace request IDs for the pinned deployment. It stores the observed height, hash, time and work state. The projection supports history and locating assigned cases. Booking actions and access to private materials read current finalized state. |
-| Delivery and private materials | [Booking and work](../apps/backend/src/booking) prepare wallet actions and authorize access to work and case files. The API uses private object storage. The independently credentialed delivery signer checks the recipient, committed key, version and content before issuing an access receipt. |
-| Web workspace and wallet | [React workspace](../apps/web/src) groups screens by marketplace, accounts, qualifications, evidence, agents, booking and work. [Booking wallet](../packages/booking-wallet) provides shared transaction adapters and the standalone verifier page. The wallet checks the network, signer and decoded parameters before asking the holder to sign. |
-
-## Runtime and trust boundaries
+A hire has two records that answer different questions. The private workspace records what the participants discussed and which revision they approved. The marketplace contract records what their wallets committed, which hours are reserved and who can withdraw funds. Agreement in the workspace gives the client terms to fund. It does not move money.
 
 ```mermaid
 flowchart LR
-    Browser[React workspace] --> API[Rust API]
-    API --> DB[(PostgreSQL)]
-    Worker[Agent queues] <--> DB
-    Worker --> Model[OpenAI Responses API]
-    Index[Booking index in worker] <--> DB
-    Index --> Chain[Finalized Concordium reads]
-    API --> Chain
-    API --> Storage[(Private object storage)]
-    Wallet[Participant wallet] -->|presentation| Verifier[Web3 ID verifier]
-    Verifier --> Chain
-    Verifier -->|signed authorization| Wallet
-    Wallet -->|signed transactions| Market[Marketplace contract]
-    Market -->|check credential status| Registry[CIS-4 registry]
-    Market -->|open case and read outcome| Audit[Audit contract]
-    Reviewer[Reviewer wallet] -->|report and vote| Audit
-    Signer[Delivery signer] --> Storage
-    Signer --> Chain
-    Signer -->|signed access receipt| DB
+    Client[Client and specialist] --> Workspace[Marketplace workspace]
+    Workspace --> API[Marketplace API]
+    API <--> Private[(Briefs, proposals and approvals)]
+    Agents[Internal agents] <--> Private
+    Agents -->|Authorized research or dialogue| Model[Model provider]
+    Index[Booking index] -->|Reconcile known requests| Market[Marketplace contract]
+    Index --> Private
+    Wallet[Participant wallet] -->|Credential presentation| Verifier[Web3 ID verifier]
+    Verifier -->|Check issuer and booking| Chain[Finalized chain state]
+    Verifier -->|Booking authorization| Wallet
+    Wallet -->|Fund, confirm and settle| Market
+    Market -->|Current credential status| Issuer[Issuer registry]
+    Market -->|Open case and read result| Audit[Audit contract]
+    Reviewers[Assigned reviewers] -->|Vote and report commitment| Audit
+    API -->|Authorized uploads and reads| Store[(Private work and evidence)]
+    Signer[Delivery signer] -->|Read committed bytes| Store
+    Signer -->|Check submission and recipient| Chain
 ```
 
-The API and worker are two binaries from one backend crate. The wallet registry workspace publishes account-owned auditor terms, lists and qualifications. Its [list directory](../apps/backend/src/booking/registry.rs) records references observed on the configured deployment. The booking index runs in the ordinary worker alongside the agent queues. The delivery profile runs `worker delivery` with its own database and storage permissions. The verifier runs separately with its Ed25519 signing key. The main workspace reaches it through the API’s verifier proxy. The standalone booking wallet can use the verifier directly on the same origin. Local-persona mode supports negotiation and evidence review with synthetic accounts. Public wallet operations require the configured network and deployment pins. [Backend operations](backend-operations.md) · [Workspace modes](workspace.md)
+## Search and agreement
 
-## Which record answers each question?
+The client describes the deliverable, acceptance criteria, budget and deadline. Matching compares published offers with that brief. It uses the same finalized observation for the booking settings, capacity and issuer evidence in a comparison. It distinguishes a feasible date, an alternative date, a known blocker and missing evidence. An estimate or a portfolio claim alone cannot establish eligibility to confirm a booking.
 
-| Question | Record to read |
-| --- | --- |
-| What has the specialist published? | The directory offer, qualification profile and sources the specialist chose to share. Publication of an award and a checked source each carry their own provenance. |
-| Who can see or change these terms? | The authenticated party’s brief, pinned proposal revision and both owners’ approvals. Private limits, assessments and model permissions are scoped to their owner. |
-| Can this request be confirmed? | The current on-chain offer, registry, booking and calendar, the fresh wallet proof and the deposits. The marketplace contract enforces confirmation in one transaction. |
-| What happened after funding? | The index records the most recent finalized state the worker has observed. Private file access rechecks the current booking and case assignment before releasing bytes. |
-| Who decides a dispute and who pays? | The audit contract records the decision or agreed closure. The marketplace checks it against the booking and computes the withdrawal credits. |
+Each party has a private agent context. The client can ask for a shortlist with reasons and gaps. The specialist can ask how the work fits their commitments and experience. A participant chooses which sources to share. A checked public page can corroborate a work sample while still leaving its author's identity uncertain.
 
-## What changes state
+An invitation freezes the shared brief and offer. Each quote creates a revision. A time-limited grant allows an agent to clarify or propose terms within its owner's limits. The workspace checks those limits again before publication. A specialist's own quote records their approval. An agent-authored quote requires both owners to approve that revision. Changing the quote opens a new decision for both parties. Private budgets and assessments stay with their owner.
 
-The marketplace publishes specialty recommendations with links to the awarding organizations. Specialists can display Web3 ID programmes or external awards in their own profiles. Buyers and agents can inspect those claims, compare current registry evidence with official issuer information and choose an independent programme. The buyer's funded request fixes that choice. [Qualification discovery](web3-id-credentials.md)
+## Booking and qualification
 
-On submission the contract checks that the chosen issuer registry still matches the agreed module, issuer key, credential type and schema. It then records the full price and the client's dispute deposit as separate reserves. The request remains pending and uses no capacity. On specialist confirmation the contract checks authority, current credential status, available hours, and the specialist's own dispute deposit. One transaction reserves that deposit, allocates the hours, and confirms the booking. If a check fails, the request and its existing reserves stay as they were.
+Anyone can publish a qualification programme, and specialists can list external awards. The marketplace recommends programmes by specialty. The client decides which issuer and programme this booking must accept.
 
-The Rust verifier reads the selected award, issuer and schema at a finalized block. With the specialist's consent it verifies the wallet presentation and signs a short-lived authorization for the exact request. The marketplace reads the CIS-4 issuer, schema, holder entry and status again when confirming. [Web3 ID verification](../services/web3id-verifier/README.md)
+The client funds the full price and a separate dispute reserve against the agreed terms. While the request is pending the specialist's hours remain available. With the specialist's consent, the verifier checks a wallet presentation against the issuer and the exact request and returns a short-lived authorization. At confirmation the marketplace checks that authorization, the credential's current registry status and the calendar. The specialist's deposit and hours are reserved together. A revoked credential bars a new confirmation. A failed attempt preserves the pending request.
 
-The work-enabled funding transaction fixes the independent delivery signer, review period and correction limit. Specialist submission anchors one content digest under the active agreement. A valid access receipt starts review when recorded on chain. The buyer can accept that version or request a correction within the agreed limit. An amendment combines the specialist's proposal with the buyer's approval and exact surcharge, then updates the remaining work and calendar atomically.
+The workspace records wallet attempts so a participant can recover after closing a tab. A background index follows known bookings and records their latest observed finalized state for history and discovery. Actions involving money or private materials consult current finalized records. This matters when a worker has fallen behind or a reviewer assignment has changed.
 
-Explicit acceptance, a bilateral settlement, or application of a final independent verdict determines individual credits. For an unresolved fallback the parties can approve a replacement within the remaining fee budget. A compromise or late acceptance splits incurred audit fees equally, with the specialist paying the odd microCCD. Each payee withdraws their own credit. Historic modules retain their original state and ABI. Module deployment and a funded public Testnet exercise remain separate operator actions. [Execution and compatibility](../contracts/marketplace/README.md#delivery-and-settlement)
+## Delivery, disputes and payment
 
-[Concept](concept.md) · [How It Works](how-it-works.md)
+Private storage holds the work and case files. The specialist commits the version to the booking. An independent delivery signer checks the committed bytes, the intended recipient and the current agreement before issuing a receipt. Recording the receipt on chain starts review. It establishes that access was made available. The client assesses whether the work meets the criteria.
+
+An included correction creates a new version under the current agreement. An amendment changes the agreed work, deadline or price only once the specialist proposes it and the client approves it with any extra payment. A pending proposal leaves the existing agreement in force.
+
+The audit contract owns reviewer registration, lists, voting, fallback decisions and case closure. Each booking fixes its panel, fees, threshold and fallback. Assigned reviewers receive access to the relevant evidence and submit their reports to the audit contract. The marketplace applies the outcome to that booking's reserves. Explicit acceptance, a mutually agreed settlement or a final ruling creates individual withdrawal credits. Each payee signs their own withdrawal.
+
+[Hiring workflow](how-it-works.md) · [Agent permissions](agent-integration.md) · [Repository map and development](development.md)
