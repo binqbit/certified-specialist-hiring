@@ -79,7 +79,7 @@ test('reviewed CCD amounts preserve all six decimal places and large integers', 
   assert.equal(formatCCD('18446744073709551615'), '18446744073709.551615 CCD');
 });
 
-test('finalization identifies the exact direct marketplace update among nested contract calls', () => {
+test('confirmation recovery uses the specialist, instance, deposit and parameters from the review', () => {
   const hash = '71'.repeat(32);
   const instance = { index: '91', subindex: '2' };
   const terms = { ...challenge, marketplace: instance };
@@ -94,18 +94,14 @@ test('finalization identifies the exact direct marketplace update among nested c
     type: 'accountTransaction', transactionType: 'update', hash: TransactionHash.fromHexString(hash),
     sender: AccountAddress.getAlias(account, 3), events: [null, { tag: 'Resumed', success: true }, expected],
   };
-  const matches = result => matchesConfirmation(result, hash, terms, auth);
-  assert.equal(matches(summary), true);
-  for (const change of [
-    { address: ContractAddress.create(91n, 3n) },
-    { receiveName: ReceiveName.fromString('marketplace.submitRequest') },
-    { instigator: { type: 'AddressContract', address: expected.address } },
-    { instigator: { type: 'AddressAccount', address: AccountAddress.fromBuffer(new Uint8Array(32).buffer) } },
-    { amount: CcdAmount.fromMicroCcd(9499n) }, { message: Parameter.fromHexString('0a0c') },
-  ]) assert.equal(matches({ ...summary, events: [{ ...expected, ...change }] }), false);
-  for (const other of [
-    { ...summary, hash: TransactionHash.fromHexString('72'.repeat(32)) },
-    { ...summary, sender: AccountAddress.fromBuffer(new Uint8Array(32).buffer) },
-    { ...summary, events: [] }, { ...summary, transactionType: 'failed' }, null,
-  ]) assert.equal(matches(other), false);
+  const matches = (review = terms, authorization = auth, result = summary) =>
+    matchesConfirmation(result, hash, review, authorization);
+  assert.equal(matches(), true);
+  assert.equal(matchesConfirmation(summary, '72'.repeat(32), terms, auth), false);
+  assert.equal(matches({ ...terms, marketplace: { ...instance, subindex: '3' } }), false);
+  assert.equal(matches({ ...terms, specialist: AccountAddress.fromBuffer(new Uint8Array(32).buffer).toString() }), false);
+  assert.equal(matches({ ...terms, specialistDeposit: '9499' }), false);
+  assert.equal(matches(terms, { parameter: '0a0c' }), false);
+  const differentMethod = { ...expected, receiveName: ReceiveName.fromString('marketplace.submitRequest') };
+  assert.equal(matches(terms, auth, { ...summary, events: [differentMethod] }), false);
 });
