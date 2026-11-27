@@ -210,7 +210,9 @@ def exercise(source, restore):
     assert bytes.fromhex(checksum)
     source.sql(f"UPDATE public._sqlx_migrations SET checksum=decode('{checksum}','hex') WHERE version={int(version)}")
     source.manage("update")
+    # Recreated services can receive new ephemeral host ports.
     api = source.url("api", 8080)
+    prom = source.url("prometheus", 9090)
     assert fetch(api + "/readyz")[0] == 200
 
     source.compose("stop", "postgres")
