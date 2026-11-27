@@ -8,19 +8,25 @@ The [architecture map](docs/architecture.md#repository-map) identifies the owner
 
 To enable OpenAI assistance, copy `.env.example` to `.env` and set `OPENAI_API_KEY`. The worker uses `OPENAI_MODEL=gpt-6-luna` by default. Manual matching and negotiation also work without a key. [Using the internal agents](docs/agent-integration.md)
 
-From the repository root, initialize local credentials once and start the services. You need Docker with the Compose plugin and Python 3 on Linux, macOS or WSL.
+From the repository root, start the demo with Docker Compose and Python 3.11+ on Linux, macOS or WSL. The helper creates credentials on the first run and reuses the project’s database on later runs.
 
 ```sh
-./infra/backend/manage init
-docker compose -f compose.backend.yaml up --build --wait
+./infra/backend/manage up
 curl --fail http://127.0.0.1:8080/readyz
 ```
 
 Open the [specialist directory](http://127.0.0.1:8080). The Rust API serves the React application and stores offers, private briefs and shared proposals in PostgreSQL. In the local profile, select **Sign in → Maya Chen**, open **CSV data quality review** and share a brief with Olena Kovalenko. Open a separate browser profile as Olena to quote, then review the same version as Maya. Local accounts and listings are synthetic. The [workspace guide](docs/workspace.md) covers the user flows, API, and Testnet wallet configuration.
 
-For an existing stack, run `./infra/backend/manage update` to back up the application database, apply migrations and restart the services. The worker and [Prometheus](http://127.0.0.1:9090) report service health. [Backend operations and recovery](docs/backend-operations.md)
+Start a separate production deployment on the same host with the following command.
 
-For the workspace with private file storage, run `./infra/backend/manage --delivery up`. The local bucket starts with the backend. The independent access signer starts when the deployment pins are configured. [Delivery setup, backup and restore](docs/backend-operations.md#private-delivery)
+```sh
+./infra/backend/manage --production up
+curl --fail http://127.0.0.1:18080/readyz
+```
+
+The [production catalogue](http://127.0.0.1:18080) starts with its own database and credentials, with synthetic accounts disabled. To enable wallet sign-in, configure the Testnet node and public origin in `.env.production`. For an internet-facing deployment, route your HTTPS origin to the API’s loopback port. Prometheus is available locally on port 9090 for the demo and 19090 for production. [Deployment settings and managed updates](docs/backend-operations.md#choose-a-deployment)
+
+Add `--delivery` to either command to start the private file store. The independent access signer starts when the deployment pins are configured. [Delivery setup, backup and restore](docs/backend-operations.md#private-delivery)
 
 ## Run the local contract environment
 

@@ -37,3 +37,17 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Exercise the workspace, updates and recovery
         run: python3 tests/backend/check.py --browser
+
+  deployment-modes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check deployment settings and isolation
+        run: python3 tests/backend/compose_modes.py
+      - name: Start production, resume its database and check offline signer readiness
+        run: python3 tests/backend/compose_production.py
+      - name: Start private delivery and restore a checkpoint
+        run: python3 tests/backend/compose_delivery.py

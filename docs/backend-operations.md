@@ -1,6 +1,34 @@
-# Local backend operations
+# Backend operations
 
 The base backend runs an API and a worker from one Rust crate. The optional private delivery profile runs an additional signing worker. The API serves the browser workspace, marketplace API, health checks and metrics over HTTP. The worker records a heartbeat in PostgreSQL so an operator can verify it still has write access. The worker and API share the same release image and embedded migration history. Booking and dispute state remains in the contracts. [Start the backend](../README.md#run-the-marketplace-workspace)
+
+## Choose a deployment
+
+Run the commands from the repository root with Docker Compose and Python 3.11 or newer.
+
+| Environment | Command | Expected result |
+| --- | --- | --- |
+| Contract TEST | `docker compose up --build --exit-code-from test test` | Builds the Wasm modules, then runs the offline contract, backend and wallet checks to completion. |
+| Local demo | `./infra/backend/manage up` | Directory on `127.0.0.1:8080`, five selectable local accounts, three initial offers and Prometheus on port 9090. |
+| Production | `./infra/backend/manage --production up` | Directory on `127.0.0.1:18080`, its own database and credentials, and Prometheus on port 19090. The directory is read-only until wallet sign-in is configured. |
+| Private material storage | `./infra/backend/manage --production --delivery up` | Adds the private bucket to production. Use `./infra/backend/manage --delivery up` for the demo. [Private delivery](#private-delivery) |
+
+The demo reads `.env`. Production loads the defaults in `infra/backend/production.env` and overrides from the optional, Git-ignored `.env.production`. Exported shell settings take precedence. The default production project is `certified-hiring-production`, with credentials and archives under `.local/production/`. Use a fresh production project and keep the same settings for later updates and backups. Production startup checks the retained database volume’s mode before using it.
+
+Put the actual `CSH_PUBLIC_ORIGIN` and `CSH_TESTNET_NODE` in `.env.production` to enable Testnet wallet sign-in. To enable booking, also supply the deployed marketplace coordinates, module reference and matching external Web3 ID verifier URL. Configure a TLS reverse proxy for the public HTTPS origin and preserve the original `Host` when forwarding to the API loopback port. Keep Prometheus on the operator interface. [Wallet settings and public Testnet acceptance](workspace.md#public-testnet-acceptance)
+
+For production updates and backups use `./infra/backend/manage --production update` and `./infra/backend/manage --production backup`. To inspect or stop this deployment, give Compose the same settings. Run this example in Bash, adding the delivery overlay when the deployment uses private storage.
+
+```bash
+settings=(--env-file infra/backend/production.env)
+if test -f .env.production; then settings+=(--env-file .env.production); fi
+files=(-f compose.backend.yaml -f compose.production.yaml)
+# For private storage also run: files+=(-f compose.delivery.yaml --profile signing)
+docker compose "${settings[@]}" "${files[@]}" ps -a
+docker compose "${settings[@]}" "${files[@]}" logs --tail 50 api worker
+```
+
+Use the same arguments with `down` to stop containers while retaining data. Run the original managed `up` command to resume.
 
 ## Services and data
 
@@ -15,7 +43,7 @@ The base backend runs an API and a worker from one Rust crate. The optional priv
 
 `infra/backend/manage init` creates three random credentials under `.local/backend/secrets/`. Rerunning it preserves the secrets. The enclosing directory is private to the host user. The individual file mounts are readable by the non-root container identities. Keep the directory with the retained database volume. Replacing a file alone does not rotate the PostgreSQL role password.
 
-Set `CSH_API_PORT` and `CSH_PROMETHEUS_PORT` to change host ports. Use `CSH_BACKEND_SECRETS_DIR` for an alternative secrets directory, and `CSH_BACKEND_BACKUP_DIR` for archives. Export these variables in the shell used for both the helper and Compose. The defaults resolve relative to the repository root regardless of the caller's directory when using the helper. `COMPOSE_PROJECT_NAME` selects a distinct set of volumes and containers. The default is `certified-hiring-backend`.
+Set `CSH_API_PORT` and `CSH_PROMETHEUS_PORT` to change host ports. Use `CSH_BACKEND_SECRETS_DIR` for an alternative secrets directory and `CSH_BACKEND_BACKUP_DIR` for archives. Set them in the deployment’s environment file or export them in the shell used for the helper and Compose. The helper resolves relative paths from the repository root. `COMPOSE_PROJECT_NAME` selects a distinct set of volumes and containers. The demo default is `certified-hiring-backend`.
 
 ## Check service health
 
@@ -34,7 +62,9 @@ For a configured integration, `/readyz` includes a `dependencies` object. A fail
 
 In Prometheus, inspect `up` for scrape reachability and `csh_backend_ready` for dependency health. `csh_worker_heartbeat_last_success_timestamp_seconds` shows the last successful heartbeat in this process. `BackendUnavailable` fires after a target stays unreachable or unready for one minute. Inspect firing alerts in the local Prometheus interface. The Rust services emit JSON logs and honor `RUST_LOG` (default `info`).
 
-Run `python3 tests/backend/check.py` to repeat the CI lifecycle checks locally. It creates two disposable Compose projects on automatically assigned ports, exercises database outages, alert firing and recovery, failed updates and a restore, and removes its own volumes on exit. It also exercises account changes, private data access, concurrent proposals and safe retries. Pass `--browser` after installing the [browser test dependencies](workspace.md#verification) to exercise the UI against the restored database.
+Run `python3 tests/backend/check.py` to repeat the demo lifecycle checks locally. It creates two disposable Compose projects on automatically assigned ports, exercises database outages, alert firing and recovery, failed updates and a restore, and removes its own volumes on exit. It also exercises account changes, private data access, concurrent proposals and safe retries. Pass `--browser` after installing the [browser test dependencies](workspace.md#verification) to exercise the UI against the restored database.
+
+Run `python3 tests/backend/compose_production.py` to check the clean catalogue, restart with retained data and confirm an unreachable node and verifier make managed startup fail readiness. Run `python3 tests/backend/compose_delivery.py` for private storage and backup recovery. Both checks use disposable deployments.
 
 ## Update the running backend
 
@@ -52,25 +82,39 @@ Add each schema change as a new numbered SQL file under `apps/backend/migrations
 
 `./infra/backend/manage backup` writes a consistent PostgreSQL custom-format archive with ownership, grants, application data and SQLx history. It prints the completed file path. The default directory is `.local/backend/backups/`. Store any backup needed for machine-loss recovery on separate storage. The archive covers the application database. The secrets directory and Prometheus data have separate lifecycles. [PostgreSQL dump format](https://www.postgresql.org/docs/18/app-pgdump.html)
 
-To rehearse recovery, use the source revision appropriate for the archive and a fresh Compose project. The following example creates a separate secrets directory and uses different loopback ports. Run it from the repository root with `DUMP` set to the absolute path of your trusted archive. Run the block in one shell.
+To rehearse database-only recovery, use the source revision appropriate for the archive and a fresh Compose project. Run the following Bash block from the repository root with `DUMP` set to the absolute path of your trusted archive. Set `RECOVERY_MODE` to the source environment, either `production` or `demo`. The restored database gets a separate set of credentials and loopback ports. The rehearsal runs with external integrations disabled.
 
-```sh
+```bash
 (
   set -eu
   : "${DUMP:?set DUMP to the absolute path of the archive}"
+  export COMPOSE_DISABLE_ENV_FILE=1
+  unset COMPOSE_ENV_FILES COMPOSE_PROFILES OPENAI_API_KEY CSH_TESTNET_NODE CSH_PUBLIC_ORIGIN \
+    CSH_NETWORK CSH_MARKET_INDEX CSH_MARKET_SUBINDEX CSH_MARKET_MODULE CSH_VERIFIER_URL
+  case "${RECOVERY_MODE:?set RECOVERY_MODE to production or demo}" in
+    demo) manager=(); settings=(); files=(-f compose.backend.yaml); export CSH_LOCAL_PERSONAS=true ;;
+    production)
+      manager=(--production)
+      settings=(--env-file infra/backend/production.env)
+      files=(-f compose.backend.yaml -f compose.production.yaml)
+      export CSH_LOCAL_PERSONAS=false ;;
+    *) exit 2 ;;
+  esac
   umask 077
   mkdir -p "$PWD/.local"
   recovery=$(mktemp -d "$PWD/.local/recovery-XXXXXXXX")
   export COMPOSE_PROJECT_NAME="csh-restore-$(basename "$recovery" | tr '[:upper:]' '[:lower:]')"
   export CSH_BACKEND_SECRETS_DIR="$recovery/secrets"
-  export CSH_API_PORT=18080 CSH_PROMETHEUS_PORT=19090
-  ./infra/backend/manage init
-  docker compose -f compose.backend.yaml up --build --wait postgres
-  docker compose -f compose.backend.yaml run --rm --no-deps bootstrap
-  docker compose -f compose.backend.yaml exec -T postgres \
+  export CSH_BACKEND_BACKUP_DIR="$recovery/backups"
+  export CSH_API_PORT=28080 CSH_PROMETHEUS_PORT=29090
+  ./infra/backend/manage "${manager[@]}" init
+  dc() { docker compose "${settings[@]}" "${files[@]}" "$@"; }
+  dc up --build --wait postgres
+  dc run --rm --no-deps bootstrap
+  dc exec -T postgres \
     pg_restore --single-transaction --exit-on-error -U postgres -d csh < "$DUMP"
-  docker compose -f compose.backend.yaml up --build --wait
-  curl --fail http://127.0.0.1:18080/readyz
+  dc up --build --wait
+  curl --fail http://127.0.0.1:28080/readyz
   printf 'Recovery project %s, credentials in %s\n' "$COMPOSE_PROJECT_NAME" "$CSH_BACKEND_SECRETS_DIR"
 )
 ```
@@ -89,7 +133,7 @@ The first run creates two bucket keys, a dedicated PostgreSQL password and an Ed
 
 The single-node SeaweedFS volume holds the private `csh-delivery` bucket, filer metadata and storage keys. Compose exposes the S3 gateway only on the internal delivery network. Its HTTP rules permit reads and conditional creates beneath `work/`. The underlying filer, master and gRPC interfaces stay on their own network. No storage or signer port is published. The API receives its own writer credential. Only the signer receives the Ed25519 seed, its read-only S3 key and the `csh_delivery` database password. The API can read receipts. The signer can inspect its queue, schedule another check, read the recipient view and insert receipts. The database administrator applies these grants after migration, including when enabling delivery on an existing backend. [SeaweedFS S3 conditional operations](https://github.com/seaweedfs/seaweedfs/wiki/S3-Conditional-Operations)
 
-Without a configured deployment the command starts the local backend and private bucket. To run the signer, set `CSH_TESTNET_NODE`, `CSH_MARKET_INDEX`, `CSH_MARKET_SUBINDEX` and `CSH_MARKET_MODULE` to your verified deployment settings and rerun the command. The helper enables the `signing` Compose profile when the pins are present. In the normal funding flow the buyer and specialist review terms containing the delivery public key. Receipt issuance requires finalized booking and delivery state and a successful full read of the committed bytes. The ordinary background worker has independent credentials and responsibilities.
+Without a configured deployment the command starts the backend and private bucket. To run the signer, configure production wallet sign-in, the three marketplace pins and the matching verifier URL, then run `./infra/backend/manage --production --delivery up`. The helper activates the `signing` Compose profile. In the funding flow the buyer and specialist review terms containing the delivery public key. Receipt issuance requires finalized booking and delivery state and a successful full read of the committed bytes. [Deployment settings](#choose-a-deployment)
 
 ```sh
 docker compose -f compose.backend.yaml -f compose.delivery.yaml --profile signing ps -a
@@ -100,17 +144,24 @@ docker compose -f compose.backend.yaml -f compose.delivery.yaml --profile signin
 
 The helper also detects an existing delivery volume when running a standard backup or update. During backup it pauses the running application processes and signer, then stops the object store. It saves the PostgreSQL dump, the cold object volume and a checksum manifest as one recovery directory and resumes the previously running services. During update it starts the new release after the checkpoint. The first update from a database-only stack creates a recovery set containing the database alone. Archive data includes private files and storage metadata. Keep it on access-controlled, encrypted storage.
 
+When you configure `CSH_DELIVERY_PUBLIC_KEY` explicitly, the helper checks that it matches the saved signing seed before startup. This also applies to values loaded from a Compose environment file. A local deployment with no chain pins runs the store and keeps the signer stopped.
+
+If the first launch stopped immediately after Compose created both volumes, rerun the same `up` command. The helper can take a database-only checkpoint when PostgreSQL reports no entries to restore in its dump and the cold object volume contains exactly the image's empty filer directory. A retained table, schema grant or file in that directory requires a complete object archive. A failed check leaves the volumes available for recovery.
+
 ### Recover a delivery-enabled project
 
-Use an unused Compose project, different loopback ports, the matching protected copy of the full secrets directory and a trusted recovery set. Recovery checks the manifest, signing key, both archive hashes and the object archive structure before starting services. It refuses to write into a project with an existing database or object volume. It creates the signing role before restoring database grants, imports the private objects, then runs normal migrations and starts the services. Keep all parts from the same checkpoint.
+Use an unused Compose project, different loopback ports, the matching protected copy of the full secrets directory and a trusted recovery set. The current manifest records the managed profile. Restore a production set with `--production --delivery` and a base set with `--delivery`. For trusted version 1 sets, select the original profile yourself. Recovery checks the signing key, archive hashes and object archive structure before starting services. It requires fresh database and object volumes, creates the signing role, imports the private objects and database, then runs migrations and starts the services.
 
 ```sh
 export COMPOSE_PROJECT_NAME=csh-delivery-recovery
-export CSH_API_PORT=18080 CSH_PROMETHEUS_PORT=19090
+export CSH_API_PORT=28080 CSH_PROMETHEUS_PORT=29090
 export CSH_BACKEND_SECRETS_DIR=/absolute/path/to/recovered/secrets
+# For a production recovery set, also pass --production.
 ./infra/backend/manage --delivery restore /absolute/path/to/csh-backup-delivery
-curl --fail http://127.0.0.1:18080/readyz
+curl --fail http://127.0.0.1:28080/readyz
 ```
+
+To exercise the delivery stack locally, run `python3 tests/backend/compose_delivery.py`. It creates two disposable Compose projects, writes matching markers to PostgreSQL and private storage, checks overwrite protection through the internal gateway and recovers both markers from one backup. It also verifies that a second restore into a populated project is refused.
 
 ### Verify without a Docker daemon
 

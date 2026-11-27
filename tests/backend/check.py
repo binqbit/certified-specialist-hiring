@@ -25,9 +25,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Stack:
-    def __init__(self, directory):
+    def __init__(self, directory, *, delivery=False, production=False):
+        self.delivery = delivery
+        self.production = production
         external_settings = {"OPENAI_API_KEY", "OPENAI_MODEL", "CSH_TESTNET_NODE", "CSH_PUBLIC_ORIGIN", "CSH_VERIFIER_URL",
-                           "CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE"}
+                             "CSH_NETWORK", "CSH_LOCAL_PERSONAS", "CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE",
+                             "CSH_DELIVERY_PUBLIC_KEY", "COMPOSE_PROFILES", "COMPOSE_ENV_FILES"}
         self.env = {
             **{k: v for k, v in os.environ.items() if k not in external_settings},
             "COMPOSE_DISABLE_ENV_FILE": "1",
@@ -35,19 +38,28 @@ class Stack:
             "CSH_BACKEND_SECRETS_DIR": str(directory / "secrets"),
             "CSH_BACKEND_BACKUP_DIR": str(directory / "backups"),
             "CSH_API_PORT": "0",
-            "CSH_LOCAL_PERSONAS": "true",
             "CSH_PROMETHEUS_PORT": "0",
         }
+        if not production:
+            self.env["CSH_LOCAL_PERSONAS"] = "true"
 
     def compose(self, *args, **options):
+        files = ["-f", "compose.backend.yaml"]
+        if self.production:
+            files += ["-f", "compose.production.yaml", "--env-file", str(ROOT / "infra/backend/production.env")]
+        if self.delivery:
+            files += ["-f", "compose.delivery.yaml"]
         return subprocess.run(
-            ["docker", "compose", "-f", "compose.backend.yaml", *args],
+            ["docker", "compose", *files, *args],
             cwd=ROOT, env=self.env, check=options.pop("check", True), text=True, **options,
         )
 
-    def manage(self, action, **options):
+    def manage(self, *args, **options):
+        flags = ["--delivery"] if self.delivery else []
+        if self.production:
+            flags.append("--production")
         return subprocess.run(
-            [str(ROOT / "infra/backend/manage"), action],
+            [str(ROOT / "infra/backend/manage"), *flags, *args],
             cwd=ROOT, env=self.env, check=options.pop("check", True), text=True, **options,
         )
 
@@ -67,6 +79,18 @@ class Stack:
 
     def start(self, *services):
         self.compose("up", "--build", "--wait", "--wait-timeout", "180", *services)
+
+    def cleanup(self):
+        self.compose("--profile", "*", "down", "--volumes")
+        # Drop only this disposable project's built images. The delivery and
+        # archive services share an upstream image with other deployments.
+        prefix = self.env["COMPOSE_PROJECT_NAME"] + "-"
+        images = subprocess.check_output(
+            ["docker", "image", "ls", "--filter", f"reference={prefix}*", "--format", "{{.Repository}}:{{.Tag}}"],
+            env=self.env, text=True,
+        ).splitlines()
+        if images:
+            subprocess.run(["docker", "image", "rm", *images], env=self.env, check=True)
 
 
 def fetch(url):
@@ -118,6 +142,14 @@ def check_credential_preflight(stack):
     starts = server_start_ticks(stack)
     password = Path(stack.env["CSH_BACKEND_SECRETS_DIR"]) / "runtime_password"
     with tempfile.TemporaryDirectory(dir=password.parent) as tmp:
+        missing = Path(tmp) / "missing"
+        rejected = subprocess.run(
+            [str(ROOT / "infra/backend/manage"), "up"], cwd=ROOT,
+            env={**stack.env, "CSH_BACKEND_SECRETS_DIR": str(missing)},
+            capture_output=True, text=True,
+        )
+        assert rejected.returncode and "credentials for the retained PostgreSQL volume" in rejected.stderr
+        assert not missing.exists()
         original = Path(tmp) / "original"
         original.hardlink_to(password)
         invalid = Path(tmp) / "invalid"
@@ -137,7 +169,9 @@ def check_credential_preflight(stack):
 
 def exercise(source, restore):
     source.manage("init")
-    source.start()
+    # Simulate a launch interrupted after initdb, before the role bootstrap.
+    source.start("postgres")
+    source.manage("up")
     api = source.url("api", 8080)
     prom = source.url("prometheus", 9090)
     assert fetch(api + "/livez") == (200, {"status": "alive"})
@@ -217,7 +251,8 @@ def exercise(source, restore):
     assert source.sql("SELECT value FROM public.restore_check") == marker
     assert source.sql(history_sql) == history
     source.compose("down")
-    source.start()
+    source.manage("up")
+    assert fetch(source.url("api", 8080) + "/readyz")[0] == 200
     assert source.sql("SELECT value FROM public.restore_check") == marker
 
     restore.manage("init")
@@ -252,8 +287,9 @@ def main():
         finally:
             failures = []
             for stack in (source, restore):
-                result = stack.compose("down", "--volumes", "--rmi", "all", check=False)
-                if result.returncode:
+                try:
+                    stack.cleanup()
+                except subprocess.CalledProcessError:
                     failures.append(stack.env["COMPOSE_PROJECT_NAME"])
             if failures:
                 raise RuntimeError(f"Could not clean up test projects: {', '.join(failures)}")
