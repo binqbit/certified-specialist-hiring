@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { CalendarDialog } from './CalendarDialog';
 import { focusFirstInvalid } from './validation';
@@ -34,7 +34,10 @@ export function DateField({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const control = useRef<HTMLDivElement>(null);
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  const dismiss = useCallback(() => setOpener(null), []);
+  const open = !!opener && !disabled;
   const [touched, setTouched] = useState(false);
   const [draft, setDraft] = useState(value ?? defaultValue);
   const [previousValue, setPreviousValue] = useState(value);
@@ -90,15 +93,15 @@ export function DateField({
     onChange?.(parse(raw).canonical);
   }
   function close() {
-    setOpen(false);
-    trigger.current?.focus({ preventScroll: true });
+    dismiss();
+    opener?.focus({ preventScroll: true });
   }
   return (
     <div className="field date-field">
       <label id={id + '-label'} htmlFor={id}>
         {label}
       </label>
-      <div className="date-control">
+      <div ref={control} className="date-control">
         <input
           ref={input}
           id={id}
@@ -115,6 +118,7 @@ export function DateField({
             [help && id + '-help', showError && id + '-error'].filter(Boolean).join(' ') ||
             undefined
           }
+          onFocus={dismiss}
           onChange={(e) => change(e.target.value)}
           onBlur={(event) => {
             if (draft || event.relatedTarget !== trigger.current) setTouched(true);
@@ -127,7 +131,7 @@ export function DateField({
           onKeyDown={(e) => {
             if (e.altKey && e.key === 'ArrowDown') {
               e.preventDefault();
-              setOpen(true);
+              setOpener(e.currentTarget);
             }
           }}
         />
@@ -143,7 +147,8 @@ export function DateField({
           aria-describedby={id + '-label'}
           aria-haspopup="dialog"
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          aria-controls={open ? id + '-calendar' : undefined}
+          onClick={(e) => setOpener(open ? null : e.currentTarget)}
         >
           <CalendarDays size={18} aria-hidden="true" />
         </button>
@@ -154,8 +159,11 @@ export function DateField({
           {error}
         </small>
       )}
-      {open && !disabled && (
+      {open && (
         <CalendarDialog
+          id={id + '-calendar'}
+          anchor={control}
+          dismiss={dismiss}
           label={label}
           value={canonical}
           withTime={withTime}

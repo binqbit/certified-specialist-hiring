@@ -1,8 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Clock3 } from 'lucide-react';
-import { Dialog } from './ui';
+import type { KeyboardEvent, RefObject } from 'react';
+import { ChevronLeft, ChevronRight, Clock3, X } from 'lucide-react';
+import { anchorPopup, revealPopupItem } from './anchorPopup';
 import { today } from './format';
 
 const monthLabel = new Intl.DateTimeFormat('en', {
@@ -36,6 +35,9 @@ function addMonths(day: Date, n: number) {
 }
 
 interface CalendarProps {
+  id: string;
+  anchor: RefObject<HTMLDivElement | null>;
+  dismiss: () => void;
   label: string;
   value: string;
   withTime: boolean;
@@ -47,6 +49,9 @@ interface CalendarProps {
 }
 
 export function CalendarDialog({
+  id,
+  anchor,
+  dismiss,
   label,
   value,
   withTime,
@@ -57,6 +62,8 @@ export function CalendarDialog({
   close,
 }: CalendarProps) {
   const timeId = useId();
+  const popup = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const localNow = new Date();
   const currentDay = withTime
     ? [
@@ -87,10 +94,26 @@ export function CalendarDialog({
     setCursor(next);
   }
   useLayoutEffect(() => {
-    if (moveFocus.current)
-      grid.current
-        ?.querySelector<HTMLButtonElement>('button[tabindex="0"]')
-        ?.focus({ preventScroll: true });
+    const panel = popup.current;
+    if (!panel || !anchor.current || !content.current) return;
+    // The top layer escapes clipping inside workspace panels and keeps native tab order.
+    panel.showPopover?.();
+    const stop = anchorPopup(anchor.current, panel, {
+      width: () => 320,
+      alignRight: true,
+      content: content.current,
+    }, dismiss);
+    return () => {
+      stop();
+      panel.hidePopover?.();
+    };
+  }, [anchor, dismiss]);
+  useLayoutEffect(() => {
+    const active = grid.current?.querySelector<HTMLButtonElement>('button[tabindex="0"]');
+    const panel = popup.current;
+    if (!moveFocus.current || !active || !panel) return;
+    active.focus({ preventScroll: true });
+    revealPopupItem(panel, active);
   }, [cursor]);
   function navigate(e: KeyboardEvent<HTMLButtonElement>) {
     const keys: Record<string, () => Date> = {
@@ -117,14 +140,36 @@ export function CalendarDialog({
     setCursor(iso);
     setError('');
   }
+  function applyTime() {
+    const raw = (selected || cursor) + 'T' + time;
+    const invalid = validate(raw);
+    if (invalid) {
+      setError(invalid);
+      timeField.current?.focus();
+    } else choose(raw);
+  }
   const slots: (string | null)[] = [
     ...Array<string | null>(weekday(start)).fill(null),
     ...Array.from({ length: daysInMonth }, (_, index) => isoDay(addDays(start, index))),
   ];
   while (slots.length % 7) slots.push(null);
-  return createPortal(
-    <Dialog title={label} onClose={close}>
-      <div className="date-calendar">
+  return (
+    <div
+      ref={popup}
+      id={id}
+      popover="manual"
+      role="dialog"
+      aria-label={label}
+      className="calendar-popup"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+      }}
+    >
+      <div ref={content} className="date-calendar">
         <div className="calendar-month">
           <button
             type="button"
@@ -190,6 +235,12 @@ export function CalendarDialog({
               placeholder="HH:MM"
               autoComplete="off"
               maxLength={5}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  applyTime();
+                }
+              }}
               value={time}
               aria-invalid={!!error || undefined}
               aria-describedby={error ? timeId + '-error' : undefined}
@@ -214,25 +265,25 @@ export function CalendarDialog({
           >
             Today
           </button>
+          <button
+            type="button"
+            className="icon-button calendar-close"
+            aria-label="Close calendar"
+            onClick={close}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
           {withTime && (
             <button
               type="button"
               className="button primary"
-              onClick={() => {
-                const raw = (selected || cursor) + 'T' + time;
-                const invalid = validate(raw);
-                if (invalid) {
-                  setError(invalid);
-                  timeField.current?.focus();
-                } else choose(raw);
-              }}
+              onClick={applyTime}
             >
               Use date and time
             </button>
           )}
         </div>
       </div>
-    </Dialog>,
-    document.body,
+    </div>
   );
 }

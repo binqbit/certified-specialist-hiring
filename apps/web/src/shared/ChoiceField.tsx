@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { anchorPopup, revealPopupItem } from './anchorPopup';
 import { focusFirstInvalid } from './validation';
 import './ChoiceField.css';
 
@@ -131,64 +132,17 @@ export function ChoiceField({
     const popup = list.current;
     if (!open || !anchor || !popup) return;
 
-    const position = () => {
-      const rect = anchor.getBoundingClientRect();
-      const viewport = window.visualViewport;
-      const left = viewport?.offsetLeft ?? 0;
-      const top = viewport?.offsetTop ?? 0;
-      const right = left + (viewport?.width ?? document.documentElement.clientWidth);
-      const bottom = top + (viewport?.height ?? window.innerHeight);
-      if (rect.bottom <= top || rect.top >= bottom || rect.right <= left || rect.left >= right) {
-        close();
-        return;
-      }
-      const margin = 8;
-      const gap = 6;
-      const width = Math.min(Math.max(rect.width, 236), right - left - 2 * margin);
-      popup.style.width = width + 'px';
-      popup.style.left = Math.max(left + margin, Math.min(rect.left, right - margin - width)) + 'px';
-      const below = bottom - rect.bottom - gap - margin;
-      const above = rect.top - top - gap - margin;
-      const upward = below < Math.min(344, popup.scrollHeight + 2) && above > below;
-      popup.style.maxHeight = Math.max(0, Math.min(344, upward ? above : below)) + 'px';
-      popup.style.top = (upward ? rect.top - gap - popup.offsetHeight : rect.bottom + gap) + 'px';
-    };
-
-    function reposition(event: Event) {
-      if (event.target !== popup) position();
-    }
-    const dismiss = (event: Event) => {
-      const target = event.target;
-      if (target instanceof Node && !anchor.contains(target) && !popup.contains(target)) close();
-    };
-    position();
-    const observer = new ResizeObserver(position);
-    observer.observe(anchor);
-    window.addEventListener('scroll', reposition, true);
-    window.addEventListener('resize', position);
-    window.visualViewport?.addEventListener('resize', position);
-    window.visualViewport?.addEventListener('scroll', position);
-    document.addEventListener('pointerdown', dismiss, true);
-    document.addEventListener('focusin', dismiss);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('scroll', reposition, true);
-      window.removeEventListener('resize', position);
-      window.visualViewport?.removeEventListener('resize', position);
-      window.visualViewport?.removeEventListener('scroll', position);
-      document.removeEventListener('pointerdown', dismiss, true);
-      document.removeEventListener('focusin', dismiss);
-    };
+    return anchorPopup(anchor, popup, {
+      width: (anchorWidth) => Math.max(anchorWidth, 236),
+      maxHeight: 344,
+    }, close);
   }, [open, options.length]);
 
   useLayoutEffect(() => {
     const popup = list.current;
     const item = popup?.children[activeIndex];
     if (!open || !popup || !item) return;
-    const box = popup.getBoundingClientRect();
-    const row = item.getBoundingClientRect();
-    if (row.top < box.top) popup.scrollTop += row.top - box.top - 4;
-    else if (row.bottom > box.bottom) popup.scrollTop += row.bottom - box.bottom + 4;
+    revealPopupItem(popup, item);
   }, [open, activeIndex]);
 
   return (

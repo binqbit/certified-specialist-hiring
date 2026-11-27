@@ -21,8 +21,25 @@
 .calendar-grid button:hover:enabled {
   background: var(--hover);
 }
-dialog:has(.date-calendar) {
-  width: min(386px, calc(100% - 24px));
+.calendar-popup {
+  position: fixed;
+  inset: auto;
+  z-index: 12;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgb(0 10 19 / 48%);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.date-calendar {
+  padding: 8px 12px;
+}
+.calendar-close {
+  margin-inline-start: auto;
 }
 .calendar-month,
 .calendar-actions {
@@ -32,7 +49,7 @@ dialog:has(.date-calendar) {
   gap: 8px;
 }
 .calendar-month {
-  margin-block: 16px 8px;
+  margin-block: 0 8px;
 }
 .calendar-month strong {
   font-size: 16px;
