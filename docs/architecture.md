@@ -6,21 +6,24 @@ A hire has two records that answer different questions. The private workspace re
 flowchart LR
     Client[Client and specialist] --> Workspace[Marketplace workspace]
     Workspace --> API[Marketplace API]
-    API <--> Private[(Briefs, proposals and approvals)]
+    API <--> Private[(Private workspace records)]
     Agents[Internal agents] <--> Private
     Agents -->|Authorized research or dialogue| Model[Model provider]
     Index[Booking index] -->|Reconcile known requests| Market[Marketplace contract]
     Index --> Private
     Wallet[Participant wallet] -->|Credential presentation| Verifier[Web3 ID verifier]
-    Verifier -->|Check issuer and booking| Chain[Finalized chain state]
+    Verifier -->|Check pending request| Market
+    Verifier -->|Check issuer and credential| Issuer[Issuer registry]
     Verifier -->|Booking authorization| Wallet
     Wallet -->|Fund, confirm and settle| Market
-    Market -->|Current credential status| Issuer[Issuer registry]
+    Market -->|Current credential status| Issuer
     Market -->|Open case and read result| Audit[Audit contract]
     Reviewers[Assigned reviewers] -->|Vote and report commitment| Audit
     API -->|Authorized uploads and reads| Store[(Private work and evidence)]
     Signer[Delivery signer] -->|Read committed bytes| Store
-    Signer -->|Check submission and recipient| Chain
+    API -->|Read current booking| Market
+    Signer -->|Check submission and recipient| Market
+    Signer -->|Signed access receipt| Private
 ```
 
 ## Search and agreement
