@@ -77,7 +77,8 @@ def bootstrap_start_times(stack):
 def check_interrupted_start(stack):
     # Compose has allocated both volumes, but the store never started.
     stack.compose("create", "--build", "postgres", "objects-store")
-    stack.compose("start", "--wait", "postgres")
+    stack.compose("up", "--no-deps", "--no-build", "--no-recreate", "--wait",
+                  "--wait-timeout", "120", "postgres")
     archive_dir = Path(stack.env["CSH_BACKEND_BACKUP_DIR"])
 
     stack.sql("CREATE TABLE public.initialization_probe (value text)")
