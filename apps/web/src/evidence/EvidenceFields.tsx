@@ -1,3 +1,4 @@
+import { DateField } from '../shared/DateField';
 import { useState } from 'react';
 import { useWrite } from '../shared/api';
 import type { Actor } from '../accounts/model';
@@ -275,15 +276,13 @@ export function EvidenceFields({
               edit={(patch) => edit(index, patch)}
             />
           )}
-          <Field label="Date you checked the source">
-            <input
-              required
-              type="date"
-              max={today()}
-              value={item.observedOn}
-              onChange={(e) => edit(index, { observedOn: e.target.value })}
-            />
-          </Field>
+          <DateField
+            label="Date you checked the source"
+            required
+            max={today()}
+            value={item.observedOn}
+            onChange={(date) => edit(index, { observedOn: date })}
+          />
           <Field label="Your role (optional)">
             <input
               maxLength={120}

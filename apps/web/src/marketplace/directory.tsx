@@ -92,6 +92,7 @@ export function Directory({
   const byAddress = accountLookup && /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(term);
   const all = useQuery<Offer[] | AccountProfile>(byAddress ? accountPath(term) : '/offers');
   const restored = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (restored.current || !returnToOffer || !all.data) return;
     restored.current = true;
@@ -137,13 +138,15 @@ export function Directory({
     );
   const toolbar = (
     <div role="search" aria-label="Filter services" className="toolbar">
-      <label className="search">
+      <div className="search">
         <Search size={18} />
-        <span className="sr-only">
+        <label className="sr-only" htmlFor="directory-search">
           Search by service, specialist, issuer or qualification
           {accountLookup && ', or enter a Concordium account address'}
-        </span>
+        </label>
         <input
+          id="directory-search"
+          ref={searchInput}
           type="search"
           placeholder={accountLookup ? 'Search services or wallet address' : 'Search the directory'}
           value={search}
@@ -153,7 +156,16 @@ export function Directory({
               go(profilePath ?? accountPath(term));
           }}
         />
-      </label>
+        {search && (
+          <button type="button" className="search-clear" aria-label="Clear search"
+            onClick={() => {
+              filter('', specialty, sort);
+              searchInput.current?.focus();
+            }}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
+      </div>
       <ChoiceField
         compact
         className="specialty-filter"

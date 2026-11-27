@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import {
-  ChevronDown,
   LockKeyhole,
   MessagesSquare,
   type LucideIcon,
@@ -51,11 +50,6 @@ function NegotiationPanel({
         <Icon size={19} aria-hidden="true" />
         <span>{label}</span>
         {attention && <small>{attention}</small>}
-        <ChevronDown
-          className="disclosure-arrow"
-          size={17}
-          aria-hidden="true"
-        />
       </summary>
       {visited && children}
     </details>

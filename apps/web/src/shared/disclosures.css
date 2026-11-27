@@ -1,0 +1,44 @@
+details > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: center;
+  column-gap: 12px;
+  min-height: 44px;
+  padding: 8px;
+  list-style: none;
+  border-radius: 6px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+}
+details > summary::-webkit-details-marker {
+  display: none;
+}
+details > summary::after {
+  content: '';
+  grid-column: 2;
+  grid-row: 1;
+  width: 8px;
+  height: 8px;
+  margin-inline: 4px;
+  color: var(--muted);
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+details[open] > summary::after {
+  color: var(--accent);
+  transform: translateY(2px) rotate(225deg);
+}
+details > summary:focus-visible {
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  details > summary:hover {
+    background-color: var(--raised);
+  }
+  details > summary:hover::after {
+    color: var(--accent);
+  }
+}

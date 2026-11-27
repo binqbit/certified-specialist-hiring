@@ -1,3 +1,5 @@
+import { DateField } from '../shared/DateField';
+import { NumberInput } from '../shared/NumberInput';
 import { useState } from 'react';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
 import { Field } from '../shared/ui';
@@ -188,42 +190,35 @@ export function Changes({ id, actor, w, preview }: FormProps) {
               )}
               {whole('added', 'Additional minutes', 0)}
               {amt('surcharge', 'Surcharge (CCD)')}
-              <Field label="First date for remaining work (UTC)">
-                <input
-                  type="date"
-                  name="first"
-                  defaultValue={new Date().toISOString().slice(0, 10)}
-                  required
-                />
-              </Field>
-              <Field label="New deadline (UTC)">
-                <input
-                  type="date"
-                  name="deadline"
-                  defaultValue={w.deadline.slice(0, 10)}
-                  required
-                />
-              </Field>
+              <DateField
+                label="First date for remaining work (UTC)"
+                name="first"
+                defaultValue={new Date().toISOString().slice(0, 10)}
+                required
+              />
+              <DateField
+                label="New deadline (UTC)"
+                name="deadline"
+                defaultValue={w.deadline.slice(0, 10)}
+                required
+              />
             </div>
             {overtime.map((r, i) => (
               <div className="field-grid" key={r.id}>
-                <Field label={'Overtime date ' + (i + 1)}>
-                  <input
-                    type="date"
-                    value={r.date}
-                    required
-                    onChange={(e) =>
-                      setOvertime((rows) =>
-                        rows.map((v) =>
-                          v.id === r.id ? { ...v, date: e.target.value } : v,
-                        ),
-                      )
-                    }
-                  />
-                </Field>
+                <DateField
+                  label={'Overtime date ' + (i + 1)}
+                  value={r.date}
+                  required
+                  onChange={(date) =>
+                    setOvertime((rows) =>
+                      rows.map((v) =>
+                        v.id === r.id ? { ...v, date } : v,
+                      ),
+                    )
+                  }
+                />
                 <Field label={'Overtime minutes ' + (i + 1)}>
-                  <input
-                    type="number"
+                  <NumberInput
                     step="1"
                     min="1"
                     value={r.minutes}

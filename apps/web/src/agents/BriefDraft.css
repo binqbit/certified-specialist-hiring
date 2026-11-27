@@ -1,11 +1,10 @@
 .brief-draft {
   margin-bottom: 18px;
   max-width: 760px;
-  padding-block: 12px;
+  padding-block: 0;
 }
-.brief-draft > summary {
-  font-weight: 600;
-  cursor: pointer;
+.brief-draft[open] {
+  padding-bottom: 12px;
 }
 .brief-draft > .stack {
   margin-top: 14px;

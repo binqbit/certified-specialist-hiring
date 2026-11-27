@@ -1,3 +1,4 @@
+import { NumberInput } from '../shared/NumberInput';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { UserRound, UsersRound } from 'lucide-react';
@@ -180,8 +181,7 @@ function FundingForm({
         <fieldset>
           <legend>Delivery terms</legend>
           <Field label="Client review period (hours after access)">
-            <input
-              type="number"
+            <NumberInput
               name="deliveryReviewHours"
               min="1"
               max="4294967295"
@@ -190,8 +190,7 @@ function FundingForm({
             />
           </Field>
           <Field label="Included corrections (0 for none)">
-            <input
-              type="number"
+            <NumberInput
               name="maxCorrections"
               min="0"
               max="65535"
@@ -244,9 +243,8 @@ function FundingForm({
             : 'Select the panel members to see the voting threshold.'
         }
       >
-        <input
+        <NumberInput
           required
-          type="number"
           name="threshold"
           min={minimumVotes}
           max={members.length || 1}
@@ -281,10 +279,9 @@ function FundingForm({
           {['Response', 'First round', 'Repeat round', 'Fallback'].map(
             (label) => (
               <Field label={label} key={label}>
-                <input
+                <NumberInput
                   name={label}
                   required
-                  type="number"
                   min="1"
                   max="4294967295"
                 />

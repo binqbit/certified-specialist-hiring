@@ -1,3 +1,5 @@
+import { DateField } from '../shared/DateField';
+import { NumberInput } from '../shared/NumberInput';
 import type { Actor } from '../accounts/model';
 import type { BriefRequirements, DeadlineRate } from './model';
 import type { EvidenceSource } from '../evidence/model';
@@ -40,8 +42,7 @@ export function BriefMatchingFields({
         <div className="stack compact">
           <div className="field-grid">
             <Field label="Estimated effort (minutes, optional)">
-              <input
-                type="number"
+              <NumberInput
                 min="1"
                 max="2147483647"
                 value={value.estimatedMinutes ?? ''}
@@ -55,16 +56,14 @@ export function BriefMatchingFields({
                 }
               />
             </Field>
-            <Field label="Latest acceptable date (optional)">
-              <input
-                type="date"
-                min={deadline >= today() ? deadline : today()}
-                value={value.latestDeadline ?? ''}
-                onChange={(e) =>
-                  change({ ...value, latestDeadline: e.target.value || null })
-                }
-              />
-            </Field>
+            <DateField
+              label="Latest acceptable date (optional)"
+              min={deadline >= today() ? deadline : today()}
+              value={value.latestDeadline ?? ''}
+              onChange={(date) =>
+                change({ ...value, latestDeadline: date || null })
+              }
+            />
           </div>
           <Field label="Required specialty (optional)">
             <input
@@ -131,9 +130,8 @@ export function OfferMatchingFields({
           <legend>Deadline rate {index + 1}</legend>
           <div className="field-grid">
             <Field label="Due within (days, 0 for today)">
-              <input
+              <NumberInput
                 required
-                type="number"
                 min="0"
                 max="365"
                 value={r.withinDays}
@@ -149,9 +147,8 @@ export function OfferMatchingFields({
               />
             </Field>
             <Field label="Percentage of base rate">
-              <input
+              <NumberInput
                 required
-                type="number"
                 min=".01"
                 max="42949672.95"
                 step=".01"

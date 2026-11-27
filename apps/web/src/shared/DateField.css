@@ -1,0 +1,106 @@
+.date-control {
+  position: relative;
+  min-width: 0;
+}
+.date-control input[type='text'] {
+  padding-inline-end: 3rem;
+  font-variant-numeric: tabular-nums;
+}
+.date-trigger {
+  position: absolute;
+  inset: 1px 1px 1px auto;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0 6px 6px 0;
+  color: var(--accent);
+  background: var(--raised);
+}
+.date-trigger:hover:enabled,
+.calendar-grid button:hover:enabled {
+  background: var(--hover);
+}
+dialog:has(.date-calendar) {
+  width: min(386px, calc(100% - 24px));
+}
+.calendar-month,
+.calendar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.calendar-month {
+  margin-block: 16px 8px;
+}
+.calendar-month strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-grid [role='row'] {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.calendar-weekdays {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.calendar-grid button {
+  position: relative;
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--ink);
+  background: transparent;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-grid button[aria-current='date'] {
+  border-color: var(--accent);
+}
+.calendar-grid [aria-selected='true'] button,
+.calendar-grid [aria-selected='true'] button:hover:enabled {
+  color: var(--on-accent);
+  background: var(--accent);
+  font-weight: 700;
+}
+.calendar-grid button:focus-visible {
+  outline-offset: -3px;
+}
+.calendar-grid [aria-selected='true'] button:focus-visible {
+  outline-color: var(--on-accent);
+}
+.date-calendar button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+.calendar-actions,
+.calendar-time {
+  margin-top: 12px;
+}
+.calendar-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.calendar-actions button {
+  min-height: 40px;
+}
+.calendar-time label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+@media (forced-colors: active) {
+  .calendar-grid [aria-selected='true'] button {
+    border: 2px solid Highlight;
+  }
+  .calendar-grid button[aria-current='date'] {
+    text-decoration: underline;
+  }
+}

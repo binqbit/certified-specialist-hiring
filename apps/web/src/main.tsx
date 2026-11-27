@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client';
 import { ArrowRight, LockKeyhole } from 'lucide-react';
 import '@fontsource-variable/dm-sans';
 import './app/style.css';
+import './shared/form-controls.css';
+import './shared/disclosures.css';
 import { Header } from './app/header';
 import { Directory } from './marketplace/directory';
 import { ProgrammeLinks } from './qualifications/Guide';

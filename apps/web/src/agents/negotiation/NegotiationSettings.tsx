@@ -1,3 +1,5 @@
+import { DateField } from '../../shared/DateField';
+import { NumberInput } from '../../shared/NumberInput';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Actor } from '../../accounts/model';
@@ -126,24 +128,22 @@ export function NegotiationSettings({
             />
           </Field>
           <Field label="Maximum effort (minutes)">
-            <input
+            <NumberInput
               name="minutes"
-              type="number"
               min="1"
               max="2147483647"
               defaultValue={s.maxMinutes ?? ''}
               required
             />
           </Field>
-          <Field label="Latest delivery date (UTC)">
-            <input
-              name="deadline"
-              type="date"
-              min={today()}
-              defaultValue={s.latestDeadline ?? ''}
-              required
-            />
-          </Field>
+          <DateField
+            label="Latest delivery date (UTC)"
+            name="deadline"
+            min={today()}
+            defaultValue={s.latestDeadline ?? ''}
+            required
+            onChange={() => setEditedLimits(true)}
+          />
         </div>
         {active && (
           <p className="muted">
@@ -219,14 +219,13 @@ export function NegotiationSettings({
                   />{' '}
                   Share clarification questions and replies
                 </label>
-                <Field label="Permission expires (your local time)">
-                  <input
-                    required
-                    type="datetime-local"
-                    value={expiry}
-                    onChange={(e) => setExpiry(e.target.value)}
-                  />
-                </Field>
+                <DateField
+                  label="Permission expires (your local time)"
+                  required
+                  type="datetime-local"
+                  value={expiry}
+                  onChange={setExpiry}
+                />
                 <div className="form-actions">
                   <button
                     className="button secondary"

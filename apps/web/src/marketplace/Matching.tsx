@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ListChecks, Sparkles } from 'lucide-react';
+import { ListChecks, Sparkles } from 'lucide-react';
 import type { Actor } from '../accounts/model';
 import { useQuery } from '../shared/api';
 import { ccd, dateLabel } from '../shared/format';
@@ -159,7 +159,6 @@ export function BriefMatches({ id, actor }: { id: string; actor: Actor }) {
         <summary>
           <Sparkles size={18} aria-hidden="true" />
           Find specialists with AI
-          <ChevronDown size={16} aria-hidden="true" />
         </summary>
         {showAI && <CandidateAnalysis id={id} actor={actor} reasons={labels} />}
       </details>
@@ -170,7 +169,6 @@ export function BriefMatches({ id, actor }: { id: string; actor: Actor }) {
         <summary>
           <ListChecks size={18} aria-hidden="true" />
           Check offers against this brief
-          <ChevronDown size={16} aria-hidden="true" />
         </summary>
         {open && <MatchPage id={id} actor={actor} />}
       </details>

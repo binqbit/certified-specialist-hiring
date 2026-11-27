@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { Actor } from '../../accounts/model';
 import { useWrite } from '../../shared/api';
 import { ChoiceField } from '../../shared/ChoiceField';
-import { ErrorBox } from '../../shared/ui';
+import { ErrorBox, Field } from '../../shared/ui';
 import { safeSource } from '../../evidence/source-url';
 import { topics, questionChoices, type AgentContext } from './context';
 import { ClarificationReply } from './ClarificationReply';
@@ -53,15 +53,14 @@ function AskQuestion({
         onChange={setTopic}
       />
       {selected && (
-        <label className="field">
-          Question details (optional)
+        <Field label="Question details (optional)">
           <textarea
             maxLength={1200}
             rows={2}
             value={details}
             onChange={(event) => setDetails(event.target.value)}
           />
-        </label>
+        </Field>
       )}
       <button
         className="button secondary fit"

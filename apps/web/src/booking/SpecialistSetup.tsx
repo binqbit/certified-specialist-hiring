@@ -1,3 +1,5 @@
+import { DateField } from '../shared/DateField';
+import { NumberInput } from '../shared/NumberInput';
 import { ListDirectory } from '../registry/ListDirectory';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -503,24 +505,21 @@ function WalletSetup({ actor }: { actor: Actor }) {
           >
             <h3>Daily availability</h3>
             <Fields>
-              <Field label="Civil date">
-                <input
-                  type="date"
-                  required
-                  disabled={busy}
-                  value={day}
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      setDay(e.target.value);
-                      setNotice('');
-                      setError('');
-                    }
-                  }}
-                />
-              </Field>
+              <DateField
+                label="Civil date"
+                required
+                disabled={busy}
+                value={day}
+                onChange={(date) => {
+                  if (date) {
+                    setDay(date);
+                    setNotice('');
+                    setError('');
+                  }
+                }}
+              />
               <Field label="Free minutes">
-                <input
-                  type="number"
+                <NumberInput
                   required
                   name="minutes"
                   min="0"

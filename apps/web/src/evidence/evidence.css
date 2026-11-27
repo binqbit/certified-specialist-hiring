@@ -32,11 +32,8 @@
 .research-disclosure {
   padding-block: 6px;
 }
-.research-disclosure summary {
-  cursor: pointer;
-  width: fit-content;
+.research-disclosure > summary {
   font-size: 14px;
-  font-weight: 600;
 }
 .research-disclosure[open] > summary {
   margin-bottom: 10px;

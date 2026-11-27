@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import { focusFirstInvalid } from './validation';
 import './ChoiceField.css';
 
 export interface ChoiceOption {
@@ -234,9 +235,7 @@ export function ChoiceField({
           onInvalid={(event) => {
             event.preventDefault();
             setAttempted(true);
-            const field = event.currentTarget;
-            const firstInvalid = field.form?.querySelector('input:invalid,select:invalid,textarea:invalid');
-            if (field === firstInvalid) trigger.current?.focus();
+            if (trigger.current) focusFirstInvalid(event.currentTarget, trigger.current);
           }}
         >
           {!options.some((item) => item.value === '') && <option value="" />}

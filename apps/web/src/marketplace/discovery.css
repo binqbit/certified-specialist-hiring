@@ -41,28 +41,17 @@
   margin: 0;
 }
 .brief-discovery > details > summary {
-  display: flex;
-  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 9px;
-  list-style: none;
-  padding: 12px 0;
-  cursor: pointer;
+  padding-block: 12px;
   font-size: 15px;
   font-weight: 590;
 }
-.brief-discovery > details > summary::-webkit-details-marker {
-  display: none;
-}
 .brief-discovery > details > summary svg {
-  flex: none;
   color: var(--accent);
 }
-.brief-discovery > details > summary svg:last-child {
-  margin-inline-start: auto;
-  color: var(--muted);
-}
-.brief-discovery > details[open] > summary svg:last-child {
-  transform: rotate(180deg);
+.brief-discovery > details > summary::after {
+  grid-column: 3;
 }
 .brief-discovery > details[open] > :last-child {
   margin-bottom: 16px;
@@ -74,17 +63,15 @@
 }
 
 .matching-preferences {
-  padding-block: 12px;
+  padding-block: 4px;
   border-block: 1px solid var(--line);
 }
 .matching-preferences > summary {
-  cursor: pointer;
   font-size: 16px;
-  font-weight: 600;
 }
 .matching-preferences > summary small {
-  display: block;
-  margin: 3px 0 0 1.1rem;
+  grid-column: 1;
+  margin-top: 3px;
   color: var(--muted);
   font-size: 13px;
   font-weight: 450;

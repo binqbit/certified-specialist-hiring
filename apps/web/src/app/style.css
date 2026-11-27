@@ -14,6 +14,7 @@
   --line: #2c4552;
   --control-line: #607e89;
   --accent: #96e6d1;
+  --error: #ffbdb3;
   --accent-hover: #b3f5e3;
   --on-accent: #08342f;
   --radius: 14px;
@@ -21,6 +22,7 @@
   color: var(--ink);
   background: var(--bg);
   accent-color: var(--accent);
+  scrollbar-color: var(--control-line) var(--bg);
 }
 * {
   box-sizing: border-box;
@@ -67,7 +69,7 @@ button {
   border: 0;
 }
 button:disabled {
-  cursor: wait;
+  cursor: not-allowed;
   opacity: 0.65;
 }
 button:focus-visible,
@@ -1042,7 +1044,7 @@ main:has(> .form-panel) {
   line-height: 1.5;
   color: var(--muted);
 }
-.field input,
+.field input:where(:not([type=checkbox], [type=radio], [type=file])),
 .field textarea,
 .field select {
   width: 100%;
@@ -1059,6 +1061,10 @@ main:has(> .form-panel) {
   border-color: var(--accent);
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+.field textarea::-webkit-resizer {
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--control-line) 3px 4px);
+  clip-path: polygon(100% 18%, 100% 100%, 18% 100%);
 }
 .field textarea {
   resize: vertical;
@@ -1095,10 +1101,6 @@ main:has(> .form-panel) {
   padding: 13px;
   border-radius: 8px;
   background: var(--raised);
-}
-.check-box input {
-  width: 17px;
-  height: 17px;
 }
 .check-box strong,
 .check-box small {
@@ -1148,7 +1150,7 @@ main:has(> .form-panel) {
   background: var(--raised);
 }
 .error-box {
-  color: #ffbdb3;
+  color: var(--error);
   background: #422a32;
   align-items: flex-start;
 }
@@ -1502,13 +1504,6 @@ dialog::backdrop {
   border-radius: 7px;
   padding: 13px;
   margin: 0;
-}
-.handoff-section fieldset > label {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5em;
-  font-size: 14px;
-  margin: 0.45em 0;
 }
 .handoff-section fieldset legend {
   font-size: 14px;

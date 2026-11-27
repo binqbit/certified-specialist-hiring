@@ -255,16 +255,28 @@ test('new auditors choose every tariff and can explicitly publish a zero fee', a
     await expect(field).toHaveAttribute('required', '');
   }
   const terms = Buffer.from('Auditor terms v1\n');
+  const termsFile = {name: 'terms.txt', mimeType: 'text/plain', buffer: terms};
   const termsField = page.getByLabel('Published terms SHA-256');
   await page.getByText('Calculate from the published terms document', { exact: true }).click();
-  await page.getByLabel('Published terms document').setInputFiles({name: 'terms.txt', mimeType:'text/plain', buffer: terms});
+  const fileControl = page.getByLabel('Published terms document', { exact: true });
+  const picker = page.locator('label').filter({ has: fileControl });
+  const [chosen] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    picker.getByText('Choose file', { exact: true }).click(),
+  ]);
+  await chosen.setFiles(termsFile);
   await expect(termsField).toHaveValue(createHash('sha256').update(terms).digest('hex'));
   await expect(page.getByText('Calculated from terms.txt.')).toBeVisible();
-  const fileControl = page.getByLabel('Published terms document');
   await expect(fileControl).toHaveValue(/terms\.txt$/);
   await termsField.fill('55'.repeat(32));
   await expect(fileControl).toHaveValue('');
   await expect(page.getByText('Calculated from terms.txt.')).toHaveCount(0);
+  const [reopened] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    fileControl.press('Enter'),
+  ]);
+  await reopened.setFiles(termsFile);
+  await expect(termsField).toHaveValue(createHash('sha256').update(terms).digest('hex'));
   await first.fill('0');
   await repeat.fill('1.5');
   const register = page.getByRole('button', { name: 'Register as auditor in Wallet' });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
 import { message, useQuery } from '../shared/api';
 import { type Actor } from '../accounts/model';
-import { Back, Dialog, ErrorBox, Loading } from '../shared/ui';
+import { Back, Dialog, ErrorBox, Field, Loading } from '../shared/ui';
 import { finalized } from '../wallet/transactions';
 import { WalletReadError } from '../wallet/WalletReadError';
 import { useWalletAttempts, WalletAttempts } from '../wallet/WalletAttempts';
@@ -274,13 +274,12 @@ function WorkBody({
             {pending.hash ?? 'Wallet did not return a transaction hash.'}
           </p>
           {!pending.hash && (
-            <label>
-              Transaction hash from Wallet
+            <Field label="Transaction hash from Wallet">
               <input
                 value={manualHash}
                 onChange={(e) => setManualHash(e.target.value)}
               />
-            </label>
+            </Field>
           )}
           <button
             className="button secondary"

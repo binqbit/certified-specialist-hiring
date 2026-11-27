@@ -314,12 +314,6 @@ main:has(> .work-record) {
   gap: var(--gutter);
   align-items: start;
 }
-.setup-forms form > label:has(> input[type='checkbox']) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-}
 .record-controls {
   align-items: center;
 }
@@ -332,13 +326,6 @@ main:has(> .work-record) {
 }
 .workspace-form .qual-field .fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.handoff-section fieldset > label > input[type='checkbox'] {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  align-self: flex-start;
-  margin: 2px 0 0;
 }
 @media (max-width: 760px) {
   .profile-photo {
@@ -433,13 +420,15 @@ main:has(> .work-record) {
 }
 .registry-forms > details {
   border-top: 1px solid var(--line);
-  padding: 1rem 0;
+  padding: 4px 0;
 }
-.registry-forms summary, .specialist-setup summary {
-  cursor: pointer;
+.registry-forms > details[open] {
+  padding-bottom: 1rem;
 }
 .registry-forms > details > summary {
   font-weight: 650;
+}
+.registry-forms > details[open] > summary {
   margin-bottom: .6rem;
 }
 

@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { NumberInput } from '../shared/NumberInput';
+import { useId, useState } from 'react';
+import { focusFirstInvalid } from '../shared/validation';
 import { Clock, FileWarning } from 'lucide-react';
 import { AccountAddress } from '@concordium/web-sdk/types';
 import { formatCCD } from 'qualified-booking-wallet/src/booking.ts';
@@ -102,6 +104,36 @@ function tally(value: { yes: number; no: number; insufficient: number }) {
         ' insufficient'
     : null;
 }
+function CaseAnswer({ panel }: { panel: boolean }) {
+  const errorId = useId();
+  const [missing, setMissing] = useState(false);
+  const answers = [
+    ['Yes', 'Yes · uphold the claim'],
+    ['No', 'No · dismiss the claim'],
+    ...(panel ? [['Insufficient', 'Insufficient evidence']] : []),
+  ];
+  return (
+    <fieldset className="work-answers" aria-describedby={missing ? errorId : undefined}
+      onChange={() => setMissing(false)}
+      onInvalid={(event) => {
+        const input = event.target;
+        if (!(input instanceof HTMLInputElement)) return;
+        event.preventDefault();
+        setMissing(true);
+        focusFirstInvalid(input);
+      }}>
+      <legend>Answer to the case question</legend>
+      {answers.map(([value, label]) => (
+        <label key={value}>
+          <input type="radio" name="answer" value={value} required aria-invalid={missing || undefined} />
+          {label}
+        </label>
+      ))}
+      {missing && <p className="field-error" id={errorId}>Choose an answer to the case question.</p>}
+    </fieldset>
+  );
+}
+
 export function CaseActions({ w, actor, preview, id }: FormProps) {
   const c = w.case;
   if (!c) return null;
@@ -286,28 +318,7 @@ export function CaseActions({ w, actor, preview, id }: FormProps) {
             };
           }}
         >
-          <fieldset className="work-answers">
-            <legend>Answer to the case question</legend>
-            <label>
-              <input type="radio" name="answer" value="Yes" required /> Yes ·
-              uphold the claim
-            </label>
-            <label>
-              <input type="radio" name="answer" value="No" required /> No ·
-              dismiss the claim
-            </label>
-            {panel && (
-              <label>
-                <input
-                  type="radio"
-                  name="answer"
-                  value="Insufficient"
-                  required
-                />{' '}
-                Insufficient evidence
-              </label>
-            )}
-          </fieldset>
+          <CaseAnswer panel={panel} />
           <FileField label="Private audit report" name="report" />
         </WorkForm>
       )}
@@ -450,8 +461,7 @@ function Replacement({ w, actor, preview }: FormProps) {
           />
         </Field>
         <Field label="Decision window (hours)">
-          <input
-            type="number"
+          <NumberInput
             min="1"
             step="1"
             name="hours"

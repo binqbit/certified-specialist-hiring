@@ -1,3 +1,5 @@
+import { DateField } from '../../shared/DateField';
+import { NumberInput } from '../../shared/NumberInput';
 import { useState } from 'react';
 import { MessageCircleQuestion, ReceiptText } from 'lucide-react';
 import { ChoiceField } from '../../shared/ChoiceField';
@@ -150,8 +152,7 @@ function TurnForm({
                 <MoneyInput name="price" value={latest?.priceMicroCcd} />
               </Field>
               <Field label="Proposed effort (minutes)">
-                <input
-                  type="number"
+                <NumberInput
                   name="minutes"
                   min="1"
                   max="2147483647"
@@ -159,15 +160,13 @@ function TurnForm({
                   defaultValue={latest?.minutes}
                 />
               </Field>
-              <Field label="Proposed delivery date (UTC)">
-                <input
-                  type="date"
-                  name="deadline"
-                  min={today()}
-                  required
-                  defaultValue={latest?.deadline ?? ctx.shared.brief.deadline}
-                />
-              </Field>
+              <DateField
+                label="Proposed delivery date (UTC)"
+                name="deadline"
+                min={today()}
+                required
+                defaultValue={latest?.deadline ?? ctx.shared.brief.deadline}
+              />
             </div>
           )}
           <button

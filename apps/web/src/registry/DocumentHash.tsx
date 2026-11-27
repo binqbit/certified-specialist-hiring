@@ -1,5 +1,5 @@
-import '../shared/file-input.css';
 import { useRef, useState } from 'react';
+import { FileInput } from '../shared/FileInput';
 import { Field } from '../shared/ui';
 import { hex } from '../wallet/values';
 import './registry.css';
@@ -71,9 +71,7 @@ export function DocumentHash({
           label={fileLabel}
           help="The file stays in this browser. Only its SHA-256 goes into the registry."
         >
-          <input
-            className="document-file"
-            type="file"
+          <FileInput
             ref={fileInput}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];

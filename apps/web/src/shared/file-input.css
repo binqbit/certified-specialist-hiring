@@ -1,14 +1,70 @@
-.field .document-file {
-  padding: 4px;
-}
-.field .document-file::file-selector-button {
-  margin-inline-end: 10px;
-  padding: 5px 10px;
+.file-picker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 10px 4px 4px;
   border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.file-picker-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
   border-radius: 5px;
   background: var(--raised);
   color: var(--ink);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
+  line-height: 1.3;
+}
+
+.file-picker-action svg {
+  color: var(--accent);
+}
+
+.field .file-picker input[type='file'] {
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 450;
+  text-overflow: ellipsis;
+  cursor: inherit;
+}
+
+/* The native field still displays the selected filename and owns its value. */
+.file-picker input::file-selector-button {
+  display: none;
+}
+
+.file-picker:hover:not(:has(:disabled)),
+.file-picker:has(:focus-visible) {
+  border-color: var(--accent);
+}
+
+.file-picker:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.file-picker:has([aria-invalid='true']) {
+  border-color: var(--error);
+}
+
+.file-picker:has(:disabled) {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+@media (forced-colors: active) {
+  .file-picker:has(:focus-visible) {
+    outline-color: Highlight;
+  }
 }

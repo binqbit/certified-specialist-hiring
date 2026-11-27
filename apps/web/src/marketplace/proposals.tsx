@@ -1,3 +1,5 @@
+import { DateField } from '../shared/DateField';
+import { NumberInput } from '../shared/NumberInput';
 import './proposals.css';
 import { lazy, Suspense, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -144,9 +146,8 @@ function QuoteForm({
               <MoneyInput name="price" value={latest?.priceMicroCcd} />
             </Field>
             <Field label="Estimated effort (minutes)">
-              <input
+              <NumberInput
                 name="minutes"
-                type="number"
                 min="1"
                 max="2147483647"
                 required
@@ -154,15 +155,14 @@ function QuoteForm({
               />
             </Field>
           </div>
-          <Field label="Deadline (UTC)" help="Through the end of this date.">
-            <input
-              name="deadline"
-              type="date"
-              min={today()}
-              required
-              defaultValue={latest?.deadline || p.deadline}
-            />
-          </Field>
+          <DateField
+            label="Deadline (UTC)"
+            help="Through the end of this date."
+            name="deadline"
+            min={today()}
+            required
+            defaultValue={latest?.deadline || p.deadline}
+          />
         </Fields>
         {(error || change.error) && (
           <ErrorBox

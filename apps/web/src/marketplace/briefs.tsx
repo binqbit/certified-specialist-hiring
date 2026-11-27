@@ -1,3 +1,4 @@
+import { DateField } from '../shared/DateField';
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { LockKeyhole } from 'lucide-react';
@@ -239,16 +240,15 @@ export function BriefForm({
             >
               <MoneyInput name="budget" value={saved?.budgetMicroCcd} />
             </Field>
-            <Field label="Deadline (UTC)" help="Through the end of this date.">
-              <input
-                type="date"
-                name="deadline"
-                min={today()}
-                required
-                value={deadline}
-                onChange={(event) => setDeadline(event.target.value)}
-              />
-            </Field>
+            <DateField
+              label="Deadline (UTC)"
+              help="Through the end of this date."
+              name="deadline"
+              min={today()}
+              required
+              value={deadline}
+              onChange={setDeadline}
+            />
           </div>
           <BriefMatchingFields actor={actor} deadline={deadline} value={requirements} change={setRequirements} />
         </Fields>

@@ -265,7 +265,12 @@ test('assigned auditor reviews a verified financial question and cannot change t
   await page.getByRole('button', { name: 'Review auditor decision' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(uploads).toHaveLength(0);
-  await answer.check();
+  const firstAnswer = page.getByRole('radio', { name: 'Yes · uphold the claim' });
+  await expect(firstAnswer).toBeFocused();
+  await expect(page.getByText('Choose an answer to the case question.')).toBeVisible();
+  await firstAnswer.press('ArrowDown');
+  await expect(answer).toBeChecked();
+  await expect(page.getByText('Choose an answer to the case question.')).toHaveCount(0);
   await page.getByRole('button', { name: 'Review auditor decision' }).click();
   await expect(page.getByRole('dialog')).toContainText('Submit panel review');
   expect(

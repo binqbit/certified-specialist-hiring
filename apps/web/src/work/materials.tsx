@@ -1,7 +1,7 @@
-import '../shared/file-input.css';
 import { useState } from 'react';
 import { api, message } from '../shared/api';
 import { type Actor } from '../accounts/model';
+import { FileInput } from '../shared/FileInput';
 import { ErrorBox, Field } from '../shared/ui';
 import type { Material, MaterialKind, Work } from './model';
 import { hex } from './model';
@@ -39,7 +39,7 @@ export function FileField({ name, label }: { name: string; label: string }) {
       label={label}
       help="Up to 16 MiB. Reviewing shares the file with the booking parties before you sign."
     >
-      <input required className="document-file" type="file" name={name} />
+      <FileInput required name={name} />
     </Field>
   );
 }

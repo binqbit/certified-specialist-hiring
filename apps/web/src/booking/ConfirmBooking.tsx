@@ -1,3 +1,4 @@
+import { NumberInput } from '../shared/NumberInput';
 import { useState } from 'react';
 import {
   formatCCD,
@@ -101,8 +102,7 @@ export function ConfirmBooking({
               onChange={(value) => change(entry.key, 'date', value)}
             />
             <Field label={'Extra minutes ' + (i + 1)}>
-              <input
-                type="number"
+              <NumberInput
                 required
                 min={1}
                 max={booking.review!.minutes}

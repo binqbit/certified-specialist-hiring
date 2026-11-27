@@ -1,3 +1,4 @@
+import { NumberInput } from '../shared/NumberInput';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { message } from '../shared/api';
 import { type Actor } from '../accounts/model';
@@ -67,9 +68,8 @@ export function whole(
 ) {
   return (
     <Field label={label}>
-      <input
+      <NumberInput
         name={name}
-        type="number"
         step="1"
         min="0"
         max={max}

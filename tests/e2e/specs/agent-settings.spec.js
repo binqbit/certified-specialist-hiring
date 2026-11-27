@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 
+test.use({ timezoneId: 'Asia/Kathmandu' });
+
 test('specialist saves private limits, grants and revokes quote permission', async ({ page, request, baseURL }) => {
   const client = 'local:client';
   const specialist = 'local:specialist';
@@ -49,8 +51,17 @@ test('specialist saves private limits, grants and revokes quote permission', asy
   await olderTab.goto(page.url());
   await olderTab.getByText('Private agent settings and activity', { exact: true }).click();
   await olderTab.getByLabel('Permission expires (your local time)').fill(due + 'T13:00');
-  await expiry.fill(due + 'T12:00');
-  await enable.click();
+  await expiry.fill(due + 'T09:00');
+  await expiry.press('Alt+ArrowDown');
+  const calendar = page.getByRole('dialog', { name: 'Permission expires (your local time)' });
+  await calendar.getByLabel('Local time (24-hour)').fill('12:00');
+  await calendar.getByRole('button', { name: 'Use date and time' }).click();
+  await expect(expiry).toHaveValue(due + ' 12:00');
+  const [mandate] = await Promise.all([
+    page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/mandate')),
+    enable.click(),
+  ]);
+  expect(mandate.postDataJSON().expiresAt).toBe(due + 'T06:15:00.000Z');
   await expect(page.getByText(/^Enabled until /)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await olderTab.getByRole('button', { name: 'Enable selected permissions' }).click();

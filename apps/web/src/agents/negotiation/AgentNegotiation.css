@@ -1,8 +1,8 @@
 .agent-negotiation > summary {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 6px 12px;
   padding: 16px var(--record-pad);
-  cursor: pointer;
   font-size: 15px;
-  font-weight: 600;
 }
 .agent-content {
   padding: 4px var(--record-pad) var(--record-pad);
@@ -30,19 +30,6 @@
   border-inline-start: 2px solid var(--control-line);
 }
 
-.agent-negotiation > summary {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 6px 12px;
-  list-style: none;
-}
-.agent-negotiation > summary::-webkit-details-marker {
-  display: none;
-}
-.agent-negotiation > summary:hover {
-  background: var(--raised);
-}
 .agent-negotiation > summary > svg:first-child {
   color: var(--accent);
 }
@@ -51,12 +38,8 @@
   font-size: 13px;
   font-weight: 600;
 }
-.agent-negotiation .disclosure-arrow {
+.agent-negotiation > summary::after {
   grid-column: 4;
-  color: var(--muted);
-}
-.agent-negotiation[open] > summary .disclosure-arrow {
-  transform: rotate(180deg);
 }
 .agent-negotiation > .error-box,
 .agent-negotiation > .notice {
@@ -70,8 +53,7 @@
   .agent-negotiation > summary > small {
     grid-column: 2;
   }
-  .agent-negotiation .disclosure-arrow {
+  .agent-negotiation > summary::after {
     grid-column: 3;
-    grid-row: 1;
   }
 }

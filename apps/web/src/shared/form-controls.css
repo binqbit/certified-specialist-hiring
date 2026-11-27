@@ -1,0 +1,142 @@
+/* Keep native form behaviour while drawing the controls with the site palette. */
+label:has(> input:is([type='checkbox'], [type='radio'])) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 44px;
+  font-size: 14px;
+  line-height: 1.45;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+label:has(> input:is([type='checkbox'], [type='radio']):disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+input:is([type='checkbox'], [type='radio']) {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-content: center;
+  margin: 0;
+  inline-size: 20px;
+  block-size: 20px;
+  border: 1.5px solid var(--control-line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--on-accent);
+  cursor: inherit;
+}
+input[type='radio'] {
+  border-radius: 50%;
+}
+label:hover > input:is([type='checkbox'], [type='radio']):enabled {
+  border-color: var(--accent);
+}
+input:is([type='checkbox'], [type='radio']):checked,
+input[type='checkbox']:indeterminate {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+input[type='checkbox']:checked::before {
+  content: '';
+  inline-size: 10px;
+  block-size: 5px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+input[type='checkbox']:indeterminate::before {
+  content: '';
+  inline-size: 10px;
+  border-bottom: 2px solid currentColor;
+}
+input[type='radio']:checked::before {
+  content: '';
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: inherit;
+  background: currentColor;
+}
+input:is([type='checkbox'], [type='radio']):disabled {
+  opacity: 0.55;
+}
+.field input[aria-invalid='true'],
+.field textarea[aria-invalid='true'] {
+  border-color: var(--error);
+}
+.field .field-error,
+.field-error {
+  color: var(--error);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.field :is(input, textarea):disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.number-input {
+  position: relative;
+  min-width: 0;
+}
+.field .number-input input {
+  appearance: textfield;
+  padding-inline-end: 76px;
+  font-variant-numeric: tabular-nums;
+}
+.number-input input::-webkit-inner-spin-button,
+.number-input input::-webkit-outer-spin-button,
+.search input::-webkit-search-cancel-button,
+.search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.number-steps {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  display: flex;
+  align-items: center;
+  border-inline-start: 1px solid var(--line);
+}
+.number-steps button,
+.search-clear {
+  display: grid;
+  place-items: center;
+  inline-size: 32px;
+  min-block-size: 34px;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  border-radius: 5px;
+}
+.number-steps button:enabled:hover,
+.search-clear:hover {
+  background: var(--raised);
+}
+.number-steps button:disabled {
+  color: var(--muted);
+  opacity: 0.48;
+}
+.search input[type='search'] {
+  appearance: none;
+}
+.search-clear {
+  flex: none;
+}
+@media (forced-colors: active) {
+  input:is([type='checkbox'], [type='radio']) {
+    appearance: auto;
+    accent-color: auto;
+    opacity: 1;
+  }
+  input:is([type='checkbox'], [type='radio'])::before {
+    display: none;
+  }
+  .number-steps button, .search-clear {
+    color: ButtonText;
+  }
+  .number-steps button:disabled {
+    color: GrayText;
+  }
+}
