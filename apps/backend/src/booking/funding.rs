@@ -11,7 +11,7 @@ use axum::{
     Json,
 };
 use concordium_rust_sdk::contract_client::ViewError;
-use concordium_std::to_bytes;
+use concordium_std::{schema::SchemaType, to_bytes, Serial};
 use marketplace::SubmitAuditableRequest;
 use rand::{rngs::OsRng, RngCore};
 use serde_json::{json, Value};
@@ -98,18 +98,14 @@ async fn prepare_live(
         .try_into()
         .map_err(|_| unavailable("invalid stored salt"))?;
     input.request.id = terms::request_id(buyer, input.request.salt);
-    let (terms_digest, prepared) = if let Some(policy) = work_policy {
-        input
-            .request
-            .terms
-            .deadline
-            .checked_add(concordium_std::Duration::from_millis(policy.review_ms))
-            .and_then(|end| input.windows.deadline_from(end))
-            .ok_or_else(|| bad("The review and arbitration windows exceed the supported dates."))?;
-        prepare_work_response(buyer, &pricing, &sel, input, policy)
-    } else {
-        prepare_response(buyer, &pricing, &sel, &input)
-    };
+    input
+        .request
+        .terms
+        .deadline
+        .checked_add(concordium_std::Duration::from_millis(work_policy.review_ms))
+        .and_then(|end| input.windows.deadline_from(end))
+        .ok_or_else(|| bad("The review and arbitration windows exceed the supported dates."))?;
+    let (terms_digest, prepared) = prepare_work_response(buyer, &pricing, &sel, input, work_policy);
     sqlx::query(
         "INSERT INTO public.booking_reviews(proposal_id,deployment,terms_digest,review)
          VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING",
@@ -125,11 +121,12 @@ async fn prepare_live(
     Ok(prepared)
 }
 
-pub(super) fn prepare_response(
+pub(super) fn encode_funding<T: Serial + SchemaType>(
     buyer: concordium_std::AccountAddress,
     pricing: &terms::Pricing,
     selection: &terms::Selection,
     input: &SubmitAuditableRequest,
+    parameter: &T,
 ) -> ([u8; 32], Value) {
     let t = &input.request.terms;
     let digest = terms::hash(b"CSH:terms:v3", &(buyer, t));
@@ -146,12 +143,12 @@ pub(super) fn prepare_response(
     });
     let audit = pricing.config.auditor_registry;
     let response = json!({
-        "schema": schema::<SubmitAuditableRequest>(), "termsSchema": schema::<marketplace::Terms>(),
+        "schema": schema::<T>(), "termsSchema": schema::<marketplace::Terms>(),
         "quoteSchema": schema::<PanelQuote>(), "audit": {
             "index": audit.index.to_string(), "subindex": audit.subindex.to_string(),
             "module": pricing.config.auditor_registry_module.to_string()
         },
-        "parameter": hex::encode(to_bytes(input)), "review": review,
+        "parameter": hex::encode(to_bytes(parameter)), "review": review,
     });
     (digest, response)
 }
@@ -170,14 +167,16 @@ pub(super) fn prepare_work_response(
         &policy,
     ))
     .into();
-    let (digest, mut prepared) = prepare_response(buyer, pricing, selection, &funding);
-    prepared["method"] = json!("submitWorkRequest");
-    prepared["review"]["delivery"] = json!({"deliveryKey":hex::encode(policy.delivery_key.0),"reviewHours":policy.review_ms/3_600_000,"maxCorrections":policy.max_corrections});
     let work = marketplace::SubmitWorkRequest {
         funding,
         work_policy: policy,
     };
-    prepared["schema"] = json!(schema::<marketplace::SubmitWorkRequest>());
-    prepared["parameter"] = json!(hex::encode(to_bytes(&work)));
+    let (digest, mut prepared) = encode_funding(buyer, pricing, selection, &work.funding, &work);
+    prepared["method"] = json!("submitWorkRequest");
+    prepared["review"]["delivery"] = json!({
+        "deliveryKey": hex::encode(policy.delivery_key.0),
+        "reviewHours": policy.review_ms / 3_600_000,
+        "maxCorrections": policy.max_corrections,
+    });
     (digest, prepared)
 }

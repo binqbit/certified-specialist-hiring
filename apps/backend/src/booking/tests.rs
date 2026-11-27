@@ -1,4 +1,4 @@
-use super::funding::{prepare_response, prepare_work_response};
+use super::funding::{encode_funding, prepare_work_response};
 use super::*;
 use crate::booking::wasm_fixture::{Fixture, AUDITOR, BUYER, FALLBACK, FIRST_DAY, SPECIALIST};
 use auditor_interface::{AuditorQuote, PanelQuote};
@@ -42,7 +42,7 @@ fn agreed_workspace_quote_funds_the_real_contract_once() {
         now,
     };
     let input = terms::build(&proposal, &selection, &pricing, [27; 32]).unwrap();
-    let (digest, prepared) = prepare_response(BUYER, &pricing, &selection, &input);
+    let (digest, prepared) = encode_funding(BUYER, &pricing, &selection, &input, &input);
     let input: SubmitAuditableRequest =
         concordium_std::from_bytes(&hex::decode(prepared["parameter"].as_str().unwrap()).unwrap())
             .unwrap();
@@ -197,8 +197,12 @@ fn wallet_funding_vector_matches_the_preparation_endpoint() {
         "versions":[{"revision":4,"scope":"Read the dataset.","criteria":"Find missing IDs.","priceMicroCcd":9_007_199_254_735_100u64,
             "minutes":195,"deadline":"2027-05-10"}],
     });
+    // Existing wire records remain readable, but neither a legacy module nor
+    // a missing work agreement is sufficient to start a paid booking.
+    assert!(selection.work_policy(false, &pricing.config).is_err());
+    assert!(selection.work_policy(true, &pricing.config).is_err());
     let input = terms::build(&proposal, &selection, &pricing, [88; 32]).unwrap();
-    let (_, prepared) = prepare_response(BUYER, &pricing, &selection, &input);
+    let (_, prepared) = encode_funding(BUYER, &pricing, &selection, &input, &input);
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/wallet/funding-review.json"
     ))

@@ -4,11 +4,16 @@ use super::*;
 fn matches_the_original_signed_update_including_alias_amount_and_bytes() {
     use concordium_std::{OwnedParameter, OwnedReceiveName};
     let owner = AccountAddress([7; 32]);
+    let method = "marketplace.submitAuditableRequest";
+    assert!(
+        target(method).is_err(),
+        "new booking-only funding must be refused"
+    );
     let parameter = vec![4; 32];
     let mut call = UpdateContractPayload {
         amount: Amount::from_micro_ccd(1200),
         address: ContractAddress::new(4, 2),
-        receive_name: OwnedReceiveName::new("marketplace.confirmRequest".to_owned()).unwrap(),
+        receive_name: OwnedReceiveName::new(method.to_owned()).unwrap(),
         message: OwnedParameter::try_from(parameter.clone()).unwrap(),
     };
     let attempt = Pending {
@@ -17,7 +22,7 @@ fn matches_the_original_signed_update_including_alias_amount_and_bytes() {
         target_index: "4".into(),
         target_subindex: "2".into(),
         target_module: "module".into(),
-        method: "marketplace.confirmRequest".into(),
+        method: method.into(),
         amount: "1200".into(),
         parameter_digest: Sha256::digest(parameter).to_vec(),
         after_height: 100,

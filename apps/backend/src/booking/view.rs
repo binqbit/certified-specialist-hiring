@@ -96,27 +96,32 @@ async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResu
                 return Err(bad("The finalized booking does not match this agreement."));
             }
             result["request"] = request_summary(&r);
-            if r.status == marketplace::RequestStatus::Pending && p["specialistId"] == actor.id {
-                let calendar = market::matching::calendar_at(
-                    &s.head,
-                    specialist,
-                    r.terms.first_day,
-                    r.terms.last_day,
-                )
-                .await
-                .map_err(unavailable)?;
-                result["capacity"] = pending_capacity(&r.terms, s.head.time_ms, &calendar);
-            }
             result["review"]=sqlx::query_scalar::<_,Value>("SELECT review FROM public.booking_reviews WHERE proposal_id=$1 AND deployment=$2 AND terms_digest=$3")
                 .bind(id).bind(&s.key).bind(r.terms_digest.as_slice()).fetch_optional(&w.pool).await.map_err(unavailable)?.unwrap_or(Value::Null);
-            if r.status == marketplace::RequestStatus::Confirmed && !result["review"].is_null() {
-                result["workAvailable"] =
-                    json!(s.confirmed_work(request_id).await.map_err(unavailable)?);
+            let can_confirm = r.status == marketplace::RequestStatus::Pending
+                && p["specialistId"] == actor.id
+                && s.head.time_ms < r.terms.expires_at.timestamp_millis();
+            if (can_confirm || r.status == marketplace::RequestStatus::Confirmed)
+                && !result["review"].is_null()
+            {
+                let has_work = s.has_work_record(request_id).await.map_err(unavailable)?;
+                result["workAvailable"] = json!(has_work);
+                if can_confirm && has_work {
+                    let calendar = market::matching::calendar_at(
+                        &s.head,
+                        specialist,
+                        r.terms.first_day,
+                        r.terms.last_day,
+                    )
+                    .await
+                    .map_err(unavailable)?;
+                    result["capacity"] = pending_capacity(&r.terms, s.head.time_ms, &calendar);
+                }
             }
             return Ok(result);
         }
     }
-    if p["status"] == "legacyReview" {
+    if p["status"] == "legacyReview" || !s.head.supports_work {
         return Ok(result);
     }
     if std::env::var_os("CSH_VERIFIER_URL").is_none() {
@@ -124,10 +129,8 @@ async fn read_live(w: &Workspace, id: &str, p: &Value, actor: &Actor) -> ApiResu
             "Configure the Web3 ID verifier before funding a new request.",
         ));
     }
-    if s.head.supports_work {
-        result["workFunding"] =
-            json!({"deliveryKey":terms::delivery_key(&s.head.config)?.map(|k|hex::encode(k.0))});
-    }
+    result["workFunding"] =
+        json!({"deliveryKey":terms::delivery_key(&s.head.config)?.map(|k|hex::encode(k.0))});
     let qualification = terms::qualification(p)?;
     let policy = s
         .head

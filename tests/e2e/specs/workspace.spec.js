@@ -207,10 +207,11 @@ test('booking form requires an explicit fallback auditor and retains the full ad
     status: 'agreed', title: 'Reviewer choice', offerTitle: 'Data quality', deadline: '2031-02-01',
     description: 'Review records', criteria: 'Report errors', qualifications: [], versions: [],
   } }));
+  let workFunding;
   await page.route('**/api/proposals/' + id + '/booking', route => route.fulfill({ json: {
     mode: 'testnet', genesisHash: 'bd'.repeat(32), marketplace: { index: '1', subindex: '0' },
     request: null, qualification: { code: 'QA', registry: '42,0' },
-    workFunding: {deliveryKey:'39'.repeat(32)},
+    workFunding,
     list: { name: 'Reviewers', revision: '1', members: [member, fallback] },
   } }));
   const submissions = [];
@@ -220,6 +221,11 @@ test('booking form requires an explicit fallback auditor and retains the full ad
   });
   await page.setViewportSize({ width: 320, height: 650 });
   await page.goto('/proposals/' + id);
+  await expect(page.getByText(/New funding is unavailable on this marketplace/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review funding and fees' })).toHaveCount(0);
+  expect(submissions).toHaveLength(0);
+  workFunding = {deliveryKey:'39'.repeat(32)};
+  await page.getByRole('button', { name: 'Refresh finalized state' }).click();
   await page.getByRole('checkbox', { name: member }).check();
   await page.getByLabel(/Votes required/).fill('1');
   await page.getByLabel(/Dispute policy/).fill('Review both reports.');

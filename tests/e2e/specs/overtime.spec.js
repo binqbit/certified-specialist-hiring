@@ -101,7 +101,7 @@ async function wallet(page, account, genesisHash, marketplaceModule) {
             signer,
             receiveName: payload.receiveName.toString(),
             amount: payload.amount.microCcdAmount.toString(),
-            days: args.overtime.map((d) => ({
+            days: (args.overtime ?? []).map((d) => ({
               day: Number(d.day),
               minutes: Number(d.minutes),
             })),
@@ -114,11 +114,11 @@ async function wallet(page, account, genesisHash, marketplaceModule) {
   );
 }
 
-async function pending(page, attempts = []) {
+async function pending(page, attempts = [], role = 'specialist') {
   const review = structuredClone(source.review);
-  const account = review.specialist,
+  const account = role === 'client' ? review.buyer : review.specialist,
     clientId = 'wallet:testnet:' + review.buyer,
-    specialistId = 'wallet:testnet:' + account;
+    specialistId = 'wallet:testnet:' + review.specialist;
   const deadline = date(bookedDay + 1),
     quote = {
       revision: 1,
@@ -196,6 +196,8 @@ async function pending(page, attempts = []) {
     marketplaceModule,
     marketplace: { index: '123', subindex: '0' },
     confirmSchema,
+    digestSchema: 'EyAAAAAC',
+    workAvailable: true,
     review,
     capacity: {
       deadlineValid: true,
@@ -241,9 +243,14 @@ async function pending(page, attempts = []) {
     if (url.pathname === journal) {
       const req = route.request();
       if (req.method() === 'GET') return route.fulfill({json: attempts});
-      expect(req.headers()['x-csh-actor']).toBe(specialistId);
+      expect(req.headers()['x-csh-actor']).toBe('wallet:testnet:' + account);
       const intent = req.postDataJSON();
       expect(intent.targetModule).toBe(marketplaceModule);
+      if (intent.receiveName === 'marketplace.withdrawRequest' || intent.receiveName === 'marketplace.expireRequest') {
+        expect(intent.parameter).toBe(booking.requestId);
+        expect(intent.amount).toBe('0');
+        return route.fulfill({json:{id:intent.id,created:true}});
+      }
       expect(intent.receiveName).toBe('marketplace.confirmRequest');
       expect(intent.parameter.startsWith(baseBytes)).toBe(true);
       const encoded=Buffer.from(intent.parameter.slice(baseBytes.length),'hex');
@@ -263,7 +270,7 @@ async function pending(page, attempts = []) {
     }
     const values = {
       '/api/session': {
-        actor: { id: specialistId, name: 'Specialist' },
+        actor: { id: 'wallet:testnet:' + account, name: role },
         localPersonas: [],
         walletNetwork: 'testnet',
       },
@@ -377,10 +384,33 @@ test('specialist reviews dated overtime before disclosure, then the wallet recei
 
 });
 
+test('historical pending bookings keep refunds available without a saved funding review', async ({ page }) => {
+  const { booking } = await pending(page, [], 'client');
+  booking.workAvailable = false;
+  booking.review = null;
+  await page.goto(path);
+  const refund = page.getByRole('button', { name: 'Withdraw pending request in Wallet' });
+  await expect(refund).toBeVisible();
+  await refund.click();
+  await expect.poll(() => page.evaluate(() => window.walletUpdates.map(update => update.receiveName)))
+    .toEqual(['marketplace.withdrawRequest']);
+
+  booking.request.expiresAt = new Date(Date.now() - 60_000).toISOString();
+  await page.reload();
+  await page.getByRole('button', { name: 'Return expired request funds in Wallet' }).click();
+  await expect.poll(() => page.evaluate(() => window.walletUpdates.map(update => update.receiveName)))
+    .toEqual(['marketplace.expireRequest']);
+});
+
 test('the confirmed booking links to work only when that specific request has a finalized work record', async ({
   page,
 }) => {
   const { booking } = await pending(page);
+  booking.workAvailable = false;
+  await page.goto(path);
+  await expect(page.getByText('This request has no verified delivery and payout record.', {exact:false})).toBeVisible();
+  await expect(page.getByRole('button', {name:'Prove qualification in Wallet'})).toHaveCount(0);
+
   booking.request.status = 'Confirmed';
   const link = page.getByRole('link', { name: 'Open work and review' });
   for (const workAvailable of [undefined, false, true]) {

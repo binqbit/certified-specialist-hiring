@@ -19,7 +19,7 @@ impl Snapshot {
             module: deployment.module,
         })
     }
-    pub(super) async fn confirmed_work(&mut self, id: [u8; 32]) -> anyhow::Result<bool> {
+    pub(super) async fn has_work_record(&mut self, id: [u8; 32]) -> anyhow::Result<bool> {
         if !self.head.supports_work {
             return Ok(false);
         }

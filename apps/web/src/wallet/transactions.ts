@@ -64,13 +64,13 @@ export async function sendUpdate(
 ) {
   const { client, account, address, methods } = await connection(state, actor);
   if (
-    method === 'submitAuditableRequest' &&
-    methods.some(
+    method === 'submitAuditableRequest' ||
+    (method === 'submitWorkRequest' && !methods.some(
       (name) => ReceiveName.toString(name) === 'marketplace.submitWorkRequest',
-    )
+    ))
   ) {
     throw Error(
-      'This marketplace requires reviewing its delivery terms before funding.',
+      'New funding requires a marketplace with delivery and payouts.',
     );
   }
   const receiveName = ReceiveName.fromString(contractName + '.' + method);

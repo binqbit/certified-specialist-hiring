@@ -15,28 +15,17 @@ export async function submit(
   state: Booking,
   actor: Actor,
   method:
-    | 'submitAuditableRequest'
     | 'submitWorkRequest'
     | 'withdrawRequest'
     | 'expireRequest',
   prepared?: FundingEncoding,
   beforeSign?: (update: WalletCall) => Promise<void>,
 ) {
-  if (prepared) {
-    const expected = state.workFunding
-      ? 'submitWorkRequest'
-      : 'submitAuditableRequest';
-    if (
-      method !== expected ||
-      (prepared.method ?? 'submitAuditableRequest') !== expected ||
-      (state.workFunding &&
-        (!state.workFunding.deliveryKey ||
-          prepared.review.delivery?.deliveryKey !==
-            state.workFunding.deliveryKey))
-    )
-      throw Error(
-        'Refresh the booking and review its funding method and delivery key.',
-      );
+  if (method === 'submitWorkRequest' && (
+    prepared?.method !== 'submitWorkRequest' || !state.workFunding?.deliveryKey ||
+    prepared.review.delivery?.deliveryKey !== state.workFunding.deliveryKey
+  )) {
+    throw Error('Refresh the booking and review its delivery and payout terms before funding.');
   }
   const schema = prepared?.schema || state.digestSchema;
   const parameter = prepared
@@ -92,7 +81,7 @@ export async function walletUpdate(
 
 export async function prove(state: Booking, p: Proposal, actor: Actor) {
   const q = state.request;
-  if (!q || !state.requestId || !state.review)
+  if (!q || !state.requestId || !state.review || !state.workAvailable)
     throw Error('Refresh the funded request and review its terms.');
   if ((await reviewedPolicyHash(state.review)) !== q.policyHash)
     throw Error(

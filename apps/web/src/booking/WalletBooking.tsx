@@ -106,7 +106,8 @@ function FundingForm({
   const [members, setMembers] = useState<string[]>([]);
   const list = s.list!;
   const minimumVotes = Math.floor(members.length / 2) + 1;
-  if (s.workFunding && !s.workFunding.deliveryKey)
+  const deliveryKey = s.workFunding?.deliveryKey;
+  if (!deliveryKey)
     return (
       <p>
         Funding is unavailable until the operator configures the delivery
@@ -149,15 +150,11 @@ function FundingForm({
         threshold: Number(f.get('threshold')),
         fallback: f.get('fallback'),
         policy: f.get('policy'),
-        ...(s.workFunding
-          ? {
-              delivery: {
-                deliveryKey: s.workFunding.deliveryKey,
-                reviewHours: Number(f.get('deliveryReviewHours')),
-                maxCorrections: Number(f.get('maxCorrections')),
-              },
-            }
-          : {}),
+        delivery: {
+          deliveryKey,
+          reviewHours: Number(f.get('deliveryReviewHours')),
+          maxCorrections: Number(f.get('maxCorrections')),
+        },
         windowsHours: [
           'Response',
           'First round',
@@ -177,32 +174,30 @@ function FundingForm({
         Qualification · {s.qualification?.code} at registry{' '}
         {s.qualification?.registry}
       </p>
-      {s.workFunding && (
-        <fieldset>
-          <legend>Delivery terms</legend>
-          <Field label="Client review period (hours after access)">
-            <NumberInput
-              name="deliveryReviewHours"
-              min="1"
-              max="4294967295"
-              required
-              defaultValue="72"
-            />
-          </Field>
-          <Field label="Included corrections (0 for none)">
-            <NumberInput
-              name="maxCorrections"
-              min="0"
-              max="65535"
-              required
-            />
-          </Field>
-          <details>
-            <summary>Delivery signing key</summary>
-            <p className="break">{s.workFunding.deliveryKey}</p>
-          </details>
-        </fieldset>
-      )}
+      <fieldset>
+        <legend>Delivery terms</legend>
+        <Field label="Client review period (hours after access)">
+          <NumberInput
+            name="deliveryReviewHours"
+            min="1"
+            max="4294967295"
+            required
+            defaultValue="72"
+          />
+        </Field>
+        <Field label="Included corrections (0 for none)">
+          <NumberInput
+            name="maxCorrections"
+            min="0"
+            max="65535"
+            required
+          />
+        </Field>
+        <details>
+          <summary>Delivery signing key</summary>
+          <p className="break">{deliveryKey}</p>
+        </details>
+      </fieldset>
       <fieldset>
         <legend>
           Auditors from {list.name} · revision {list.revision}
@@ -529,6 +524,8 @@ export default function WalletBooking({
       ) : !r ? (
         p.status === 'legacyReview' ? (
           <p>New funding requires both owners’ approval.</p>
+        ) : !s.workFunding ? (
+          <p>New funding is unavailable on this marketplace. Use a deployment with delivery and payouts.</p>
         ) : client ? (
           <>
             {' '}
@@ -552,7 +549,7 @@ export default function WalletBooking({
                           submit(
                             s,
                             actor,
-                            plan.method ?? 'submitAuditableRequest',
+                            'submitWorkRequest',
                             plan,
                             reserve,
                           ),
@@ -589,8 +586,7 @@ export default function WalletBooking({
           </p>
         )
       ) : (
-        r.status === 'Pending' &&
-        s.review && (
+        r.status === 'Pending' && (
           <div className="stack compact">
             {Date.now() >= Date.parse(r.expiresAt) ? (
               <button
@@ -620,6 +616,13 @@ export default function WalletBooking({
               >
                 Withdraw pending request in Wallet
               </button>
+            ) : !s.review || !s.workAvailable ? (
+              <p>
+                {s.review
+                  ? 'This request has no verified delivery and payout record.'
+                  : 'The original funding review is unavailable.'}
+                {' '}The client can withdraw the pending funds. After expiry, either party can return them.
+              </p>
             ) : (
               <ConfirmBooking
                 booking={s}

@@ -108,11 +108,7 @@ fn target(method: &str) -> ApiResult<Target> {
     match (contract, entry) {
         (
             "marketplace",
-            "submitAuditableRequest"
-            | "submitWorkRequest"
-            | "confirmRequest"
-            | "withdrawRequest"
-            | "expireRequest",
+            "submitWorkRequest" | "confirmRequest" | "withdrawRequest" | "expireRequest",
         ) => Ok(Target::Booking),
         (
             "marketplace",
@@ -169,7 +165,17 @@ async fn create(
         let agreed = market::agreed(&w.pool, &proposal, &actor)
             .await
             .map_err(AccessError::Market)?;
-        let snapshot = Snapshot::finalized().await.map_err(unavailable)?;
+        let mut snapshot = Snapshot::finalized().await.map_err(unavailable)?;
+        if input.receive_name == "marketplace.submitWorkRequest"
+            && (!snapshot.head.supports_work
+                || agreed["clientId"] != actor.id
+                || agreed["status"] != "agreed")
+        {
+            return Err(bad(
+                "Only the client may fund an agreed booking with delivery and payouts.",
+            )
+            .into());
+        }
         let salt: Vec<u8> = sqlx::query_scalar(
             "SELECT salt FROM public.booking_keys WHERE proposal_id=$1 AND deployment=$2",
         )
@@ -185,6 +191,15 @@ async fn create(
             salt.try_into()
                 .map_err(|_| unavailable("invalid booking salt"))?,
         );
+        if input.receive_name == "marketplace.confirmRequest"
+            && (agreed["specialistId"] != actor.id
+                || !snapshot.has_work_record(id).await.map_err(unavailable)?)
+        {
+            return Err(bad(
+                "Only the specialist may confirm a booking with delivery and payouts.",
+            )
+            .into());
+        }
         (snapshot, id.to_vec())
     } else {
         work::wallet_resource(&w, &actor, &proposal, target == Target::Audit).await?

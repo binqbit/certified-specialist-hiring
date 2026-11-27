@@ -52,21 +52,15 @@ impl Selection {
         &self,
         supported: bool,
         config: &marketplace::Config,
-    ) -> ApiResult<Option<marketplace::WorkPolicy>> {
-        let Some(selected) = &self.delivery else {
-            return if supported {
-                Err(bad(
-                    "Review the delivery key, review period and correction limit before funding.",
-                ))
-            } else {
-                Ok(None)
-            };
-        };
+    ) -> ApiResult<marketplace::WorkPolicy> {
         if !supported {
             return Err(bad(
-                "This marketplace module does not support delivery policies.",
+                "New funding requires a marketplace with delivery and payouts.",
             ));
         }
+        let selected = self.delivery.as_ref().ok_or_else(|| {
+            bad("Review the delivery key, review period and correction limit before funding.")
+        })?;
         let key = delivery_key(config)?
             .ok_or_else(|| unavailable("delivery public key is not configured"))?;
         if hex::encode(key.0) != selected.delivery_key || selected.review_hours == 0 {
@@ -74,11 +68,11 @@ impl Selection {
                 "Refresh the delivery policy and choose a positive review period.",
             ));
         }
-        Ok(Some(marketplace::WorkPolicy {
+        Ok(marketplace::WorkPolicy {
             delivery_key: key,
             review_ms: u64::from(selected.review_hours) * 3_600_000,
             max_corrections: selected.max_corrections,
-        }))
+        })
     }
 }
 
