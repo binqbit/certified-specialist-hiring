@@ -29,6 +29,8 @@ The operator configures the public origin, a Testnet node, the contract deployme
 4. **Review delivery.** Open **Work and review**. The specialist submits the exact version. Recording the independent signer's access receipt starts the review window. The client can read the private file, accept it or request an included correction. Additional scope or fees require separate approval. Assigned reviewers find cases under **My workspace → Audit cases**.
 5. **Withdraw.** After acceptance, settlement or a final ruling, each payee can inspect their credit and request a withdrawal. Wallet shows the network fee before signing.
 
+The workspace requires a contract with delivery and payouts to fund new work or add a specialist deposit. For an older pending booking, the client can still withdraw before expiry, or a participant can trigger the refund once it expires. These actions use the finalized request even if the original funding review is missing. Existing confirmed bookings follow the rules of the contract that holds their funds.
+
 If a browser closes during signing, reopen the booking under the same account and inspect the recorded attempt. If Wallet submitted a transaction but the workspace has no hash, copy its hash from Wallet and choose **Check finalized result**. Clear an unsubmitted attempt only after checking Wallet. This avoids sending the same payment twice.
 
 ## Public registries
