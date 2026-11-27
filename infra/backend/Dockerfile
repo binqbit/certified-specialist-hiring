@@ -3,14 +3,14 @@ COPY --chmod=0555 infra/backend/postgres/bootstrap.sh /opt/csh/bootstrap.sh
 COPY --chmod=0555 infra/backend/postgres/delivery.sh /opt/csh/delivery.sh
 
 FROM prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06 AS monitoring
-COPY --chmod=0444 infra/backend/monitoring/*.yml /etc/prometheus/
+COPY --chmod=0444 infra/backend/monitoring/prometheus.yml infra/backend/monitoring/alerts.yml /etc/prometheus/
 RUN promtool check config /etc/prometheus/prometheus.yml
 
 FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS web
 WORKDIR /workspace/apps/web
 COPY packages/booking-wallet/package.json /workspace/packages/booking-wallet/
 COPY packages/booking-wallet/src/booking.ts packages/booking-wallet/src/funding.ts packages/booking-wallet/src/withdrawal.ts /workspace/packages/booking-wallet/src/
-COPY apps/web/package*.json apps/web/.npmrc ./
+COPY apps/web/package.json apps/web/package-lock.json apps/web/.npmrc ./
 RUN npm ci --no-audit --no-fund
 COPY apps/web/ ./
 RUN npm run build && chmod -R a+rX dist
