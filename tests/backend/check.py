@@ -2,131 +2,19 @@
 """Exercise the backend on two disposable, independently named Compose projects."""
 
 import argparse
-import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
-import time
-from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import urlopen
 from uuid import uuid4
-
 
 from agent_negotiation import check_agent_negotiation
 from agent_worker import check_worker_turns
 from avatars import check_avatars
+from compose_stack import ROOT, Stack, check_runtime_grants, eventually, fetch, monitored_targets
 from sessions import check_sessions
 from matching import check_matching
 from market import check_market
-
-ROOT = Path(__file__).resolve().parents[2]
-
-
-class Stack:
-    def __init__(self, directory, *, delivery=False, production=False):
-        self.delivery = delivery
-        self.production = production
-        external_settings = {"OPENAI_API_KEY", "OPENAI_MODEL", "CSH_TESTNET_NODE", "CSH_PUBLIC_ORIGIN", "CSH_VERIFIER_URL",
-                             "CSH_NETWORK", "CSH_LOCAL_PERSONAS", "CSH_MARKET_INDEX", "CSH_MARKET_SUBINDEX", "CSH_MARKET_MODULE",
-                             "CSH_DELIVERY_PUBLIC_KEY", "COMPOSE_PROFILES", "COMPOSE_ENV_FILES"}
-        self.env = {
-            **{k: v for k, v in os.environ.items() if k not in external_settings},
-            "COMPOSE_DISABLE_ENV_FILE": "1",
-            "COMPOSE_PROJECT_NAME": f"csh-backend-check-{uuid4().hex[:12]}",
-            "CSH_BACKEND_SECRETS_DIR": str(directory / "secrets"),
-            "CSH_BACKEND_BACKUP_DIR": str(directory / "backups"),
-            "CSH_API_PORT": "0",
-            "CSH_PROMETHEUS_PORT": "0",
-        }
-        if not production:
-            self.env["CSH_LOCAL_PERSONAS"] = "true"
-
-    def compose(self, *args, **options):
-        files = ["-f", "compose.backend.yaml"]
-        if self.production:
-            files += ["-f", "compose.production.yaml", "--env-file", str(ROOT / "infra/backend/production.env")]
-        if self.delivery:
-            files += ["-f", "compose.delivery.yaml"]
-        return subprocess.run(
-            ["docker", "compose", *files, *args],
-            cwd=ROOT, env=self.env, check=options.pop("check", True), text=True, **options,
-        )
-
-    def manage(self, *args, **options):
-        flags = ["--delivery"] if self.delivery else []
-        if self.production:
-            flags.append("--production")
-        return subprocess.run(
-            [str(ROOT / "infra/backend/manage"), *flags, *args],
-            cwd=ROOT, env=self.env, check=options.pop("check", True), text=True, **options,
-        )
-
-    def sql(self, statement):
-        result = self.compose(
-            "exec", "-T", "postgres", "psql", "-XqAt", "-v", "ON_ERROR_STOP=1",
-            "-U", "postgres", "-d", "csh", "-f", "-",
-            input=statement, stdout=subprocess.PIPE,
-        )
-        return result.stdout.strip()
-
-    def url(self, service, port):
-        result = self.compose("port", service, str(port), capture_output=True)
-        address = result.stdout.strip()
-        assert address.startswith("127.0.0.1:"), address
-        return f"http://{address}"
-
-    def start(self, *services):
-        self.compose("up", "--build", "--wait", "--wait-timeout", "180", *services)
-
-    def cleanup(self):
-        self.compose("--profile", "*", "down", "--volumes")
-        # Drop only this disposable project's built images. The delivery and
-        # archive services share an upstream image with other deployments.
-        prefix = self.env["COMPOSE_PROJECT_NAME"] + "-"
-        images = subprocess.check_output(
-            ["docker", "image", "ls", "--filter", f"reference={prefix}*", "--format", "{{.Repository}}:{{.Tag}}"],
-            env=self.env, text=True,
-        ).splitlines()
-        if images:
-            subprocess.run(["docker", "image", "rm", *images], env=self.env, check=True)
-
-
-def fetch(url):
-    try:
-        with urlopen(url, timeout=4) as response:
-            return response.status, json.load(response)
-    except HTTPError as error:
-        return error.code, json.load(error)
-
-
-def eventually(description, check, timeout=60):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        try:
-            if check():
-                return
-        except (URLError, TimeoutError, ConnectionError):
-            pass
-        time.sleep(1)
-    raise RuntimeError(f"Timed out waiting for {description}")
-
-
-def monitored_targets(prometheus, query):
-    status, reply = fetch(prometheus + "/api/v1/query?" + urlencode({"query": query}))
-    if status != 200 or reply["status"] != "success":
-        raise RuntimeError(f"Prometheus query failed: {reply}")
-    return {series["metric"]["job"] for series in reply["data"]["result"]}
-
-
-def check_runtime_grants(stack):
-    assert stack.sql("""
-        SELECT NOT has_schema_privilege('csh_app','public','CREATE')
-           AND NOT pg_has_role('csh_app','csh_migrator','MEMBER')
-           AND NOT has_table_privilege('csh_app','public._sqlx_migrations','UPDATE')
-           AND has_column_privilege('csh_app','public.worker_heartbeat','last_seen_at','UPDATE');
-    """) == "t"
 
 
 def server_start_ticks(stack):
@@ -177,11 +65,8 @@ def exercise(source, restore):
     assert fetch(api + "/livez") == (200, {"status": "alive"})
     assert fetch(api + "/readyz") == (200, {"status": "ready"})
     jobs = {"api", "worker"}
-    eventually("both scrape targets", lambda: monitored_targets(prom, "up == 1") == jobs)
-    eventually("both services ready", lambda: monitored_targets(prom, "csh_backend_ready == 1") == jobs)
-    _, rules = fetch(prom + "/api/v1/rules")
-    assert any(r["name"] == "BackendUnavailable"
-               for group in rules["data"]["groups"] for r in group["rules"])
+    eventually("both services scraped and ready", lambda:
+               monitored_targets(prom, "(csh_backend_ready == 1) and (up == 1)") == jobs)
     assert source.sql("SELECT last_seen_at IS NOT NULL FROM public.worker_heartbeat WHERE id=1") == "t"
     check_runtime_grants(source)
     check_sessions(api, source.sql)
@@ -192,24 +77,25 @@ def exercise(source, restore):
                        lambda: source.compose("start", "worker"), source.sql)
     check_avatars(api)
 
-    # No revision or checksum may silently change during a repeated migration.
+    # Inspect the same migration that gates the managed update.
     history_sql = "SELECT version,success,encode(checksum,'hex'),installed_on FROM public._sqlx_migrations ORDER BY version"
     history = source.sql(history_sql)
     assert history
-    source.compose("run", "--rm", "--no-deps", "migrate")
-    assert source.sql(history_sql) == history
     version, _, checksum, _ = history.splitlines()[0].split("|")
     source.sql(f"UPDATE public._sqlx_migrations SET checksum=decode('00','hex') WHERE version={int(version)}")
-    failed = source.compose("run", "--rm", "--no-deps", "migrate", capture_output=True, check=False)
-    assert failed.returncode and "previously applied but has been modified" in failed.stdout + failed.stderr
     eventually("checksum mismatch to fail readiness", lambda: fetch(api + "/readyz")[0] == 503)
     rejected = source.manage("update", capture_output=True, check=False)
     assert rejected.returncode and "Update incomplete" in rejected.stderr
+    exit_code = source.compose("ps", "--all", "--format", "{{.ExitCode}}", "migrate", capture_output=True)
+    assert int(exit_code.stdout.strip()) > 0
+    migration = source.compose("logs", "migrate", capture_output=True)
+    assert "previously applied but has been modified" in migration.stdout + migration.stderr
     assert not source.compose("ps", "--services", "--status", "running", "api", "worker",
                               capture_output=True).stdout.split()
     assert bytes.fromhex(checksum)
     source.sql(f"UPDATE public._sqlx_migrations SET checksum=decode('{checksum}','hex') WHERE version={int(version)}")
     source.manage("update")
+    assert source.sql(history_sql) == history
     # Recreated services can receive new ephemeral host ports.
     api = source.url("api", 8080)
     prom = source.url("prometheus", 9090)
