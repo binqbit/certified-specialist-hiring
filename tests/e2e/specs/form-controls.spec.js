@@ -1,14 +1,5 @@
 import { expect, test } from '@playwright/test';
 
-test('clearing directory search preserves specialty and returns focus to search', async ({ page }) => {
-  await page.goto('/?specialty=Data+quality&q=csv');
-  await page.getByRole('button', { name: 'Clear search' }).click();
-  await expect(page.getByRole('searchbox')).toHaveValue('');
-  await expect(page.getByRole('searchbox')).toBeFocused();
-  await expect(page.getByRole('combobox', { name: 'Specialty' })).toContainText('Data quality');
-  expect(new URL(page.url()).searchParams.has('q')).toBe(false);
-});
-
 test('offer controls preserve keyboard, decimal steps, bounds and field validation', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/');

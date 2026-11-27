@@ -96,11 +96,3 @@ test('visitors can find either participant by wallet address and share the canon
   ).toBeVisible();
   await expect(page.getByRole('link', { name: 'View account' })).toHaveCount(0);
 });
-
-test('local directory personas keep their demo identity', async ({ page }) => {
-  await page.goto('/');
-  await expect(
-    page.getByText('Olena Kovalenko', { exact: true }).first(),
-  ).toBeVisible();
-  await expect(page.locator('main a[href^="/accounts/"]')).toHaveCount(0);
-});

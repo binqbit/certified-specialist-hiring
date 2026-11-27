@@ -111,14 +111,23 @@ test('directory choices and their selected labels fit compact screens', async ({
 
 test('directory search, issuer sources and qualification guide are usable on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('/');
+  await page.goto('/?specialty=Data+quality&q=csv');
   await expect(page.getByRole('heading', { name: 'Specialist directory' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'CSV data quality review' })).toBeVisible();
   const search = page.getByRole('searchbox');
+  const specialty = page.getByRole('combobox', { name: 'Specialty' });
+  await expect(search).toHaveValue('csv');
+  await expect(specialty).toContainText('Data quality');
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+  await expect(specialty).toContainText('Data quality');
+  await expect(page).toHaveURL(url => !url.searchParams.has('q') && url.searchParams.get('specialty') === 'Data quality');
   await search.fill('no such service in this workspace');
   await expect(page.getByRole('heading', { name: 'No matching services' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await chooseOption(page, page.getByRole('combobox', { name: 'Specialty' }), 'Data quality');
+  await expect(page).toHaveURL('/');
+  await chooseOption(page, specialty, 'Data quality');
   await search.fill('ISTQB');
   await expect(page.getByRole('article')).toHaveCount(1);
   await noHorizontalScroll(page);

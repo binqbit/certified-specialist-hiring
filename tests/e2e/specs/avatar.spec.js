@@ -85,6 +85,8 @@ test('specialist can change a public profile photo and restore the initials', as
     await expect(editor.locator('img')).toHaveCount(0);
     restoreInitials = false;
     await visitor.goto('/');
+    await expect(card.getByText('Olena Kovalenko', { exact: true })).toBeVisible();
+    await expect(visitor.locator('main a[href^="/accounts/"]')).toHaveCount(0);
     await expect(card.getByText('OK', { exact: true })).toBeVisible();
     await card.getByRole('link', { name: title }).click();
     await expect(visitor.getByRole('main').getByText('OK', { exact: true })).toBeVisible();

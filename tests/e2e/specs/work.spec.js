@@ -164,16 +164,6 @@ async function open(page, s, files = new Map(), entryPath = '/proposals/work-che
   })).toBeVisible();
   return uploads;
 }
-test('client sees who acts next before delivery, without empty action sections', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 720 });
-  const work = snapshot('buyer');
-  await open(page, work);
-  await expect(page.getByText(/specialist is preparing the delivery/)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Delivery', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Changes to the agreement' })).toHaveCount(0);
-  await page.getByText('Agreement version 1 and reserves').click();
-  await expect(page.getByText('Agreement ' + work.agreement, { exact: true })).toBeVisible();
-});
 
 test('specialist uploads exact bytes and refuses a changed delivery schema before reaching Wallet', async ({
   page,
@@ -199,8 +189,18 @@ test('specialist uploads exact bytes and refuses a changed delivery schema befor
 test('client can review exactly the accessible delivery and an included correction', async ({
   page,
 }) => {
-  const s = snapshot('buyer'),
-    data = Buffer.from('completed report');
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 720 });
+  const s = snapshot('buyer');
+  const data = Buffer.from('completed report');
+  const olderFile = Buffer.from('previous version');
+  const uploads = await open(page, s, new Map([[hash(data), data], [hash(olderFile), olderFile]]));
+  await expect(page.getByText(/specialist is preparing the delivery/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Delivery', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Changes to the agreement' })).toHaveCount(0);
+  await page.getByText('Agreement version 1 and reserves').click();
+  await expect(page.getByText('Agreement ' + s.agreement, { exact: true })).toBeVisible();
+
   s.phase = 'Review';
   s.latestDelivery = {
     content: hash(data),
@@ -218,9 +218,9 @@ test('client can review exactly the accessible delivery and an included correcti
       createdAt: '2026-01-01T08:00:00Z',
     },
   ];
-  const olderFile = Buffer.from('previous version');
   s.materials.unshift({ ...s.materials[0], digest: hash(olderFile), bytes: olderFile.length });
-  const uploads = await open(page, s, new Map([[hash(data), data], [hash(olderFile), olderFile]]));
+  await page.setViewportSize(desktop);
+  await page.reload();
   const deliveryFile = page.getByRole('listitem').filter({has: page.getByText('Current delivery', {exact: true})});
   await expect(deliveryFile.getByText('Uploaded by ' + accounts.specialist)).toBeVisible();
   const download = page.waitForEvent('download');
@@ -245,10 +245,25 @@ test('client can review exactly the accessible delivery and an included correcti
 test('assigned auditor reviews a verified financial question and cannot change the work or sign as a party', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 320, height: 740 });
   const s = snapshot('panel');
   disputed(s);
-  const uploads = await open(page, s);
+  const uploads = await open(page, s, new Map(), '/workspace/audits');
+  const nav = page.getByRole('navigation', { name: 'Workspace', exact: true });
+  const selected = nav.getByRole('link', { name: 'Audit cases' });
+  await expect(selected).toHaveAttribute('aria-current', 'page');
+  for (const link of await nav.getByRole('link').all()) {
+    const bounds = await link.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+    expect(bounds.height).toBeGreaterThanOrEqual(44);
+  }
+  const booking = page.getByRole('link', { name: 'Review booking ' + s.requestId });
+  await booking.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Work and review' })).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.reload();
   const answer = page.getByRole('radio', { name: 'No · dismiss the claim' });
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(page.getByText('First panel review', { exact: true })).toBeVisible();
@@ -298,6 +313,13 @@ test('assigned auditor reviews a verified financial question and cannot change t
     'differ from the committed financial question',
   );
   expect(uploads).toHaveLength(1);
+
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.getByRole('link', { name: 'My audit cases' }).press('Enter');
+  await expect(booking).toBeVisible();
+  await page.route('**/api/work/assignments', route => route.fulfill({ json: { items: [] } }));
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'No assigned audit cases' })).toBeVisible();
 });
 test('both parties can recover and check the exact financial settlement preimage', async ({
   page,
@@ -472,28 +494,4 @@ test('reviewer sees the net wallet effect and a changed payout is caught before 
   await page.getByRole('button', { name: 'Review withdrawal' }).click();
   await expect(dialog).toContainText('4.997956 CCD');
   await expect(dialog).not.toContainText('The network fee exceeds your withdrawal.');
-});
-
-test('reviewer can open and return to their own audit list on a narrow screen', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 740 });
-  const work = snapshot('panel');
-  disputed(work);
-  await open(page, work, new Map(), '/workspace/audits');
-  const nav = page.getByRole('navigation', { name: 'Workspace', exact: true });
-  const selected = nav.getByRole('link', { name: 'Audit cases' });
-  await expect(selected).toHaveAttribute('aria-current', 'page');
-  for (const link of await nav.getByRole('link').all()) {
-    const bounds = await link.boundingBox();
-    expect(bounds.x).toBeGreaterThanOrEqual(0);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
-    expect(bounds.height).toBeGreaterThanOrEqual(44);
-  }
-  const booking = page.getByRole('link', { name: 'Review booking ' + work.requestId });
-  await booking.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Work and review' })).toBeVisible();
-  await page.getByRole('link', { name: 'My audit cases' }).press('Enter');
-  await expect(booking).toBeVisible();
-  await page.route('**/api/work/assignments', route => route.fulfill({ json: { items: [] } }));
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'No assigned audit cases' })).toBeVisible();
 });
