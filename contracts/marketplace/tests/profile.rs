@@ -1,5 +1,7 @@
 #[allow(dead_code)]
 mod common;
+#[path = "common/revocation.rs"]
+mod revocation;
 
 use common::*;
 use concordium_smart_contract_testing::{AccountAddress, Address, Amount, Energy, Signer};

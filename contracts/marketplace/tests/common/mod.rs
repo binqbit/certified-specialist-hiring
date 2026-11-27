@@ -31,9 +31,9 @@ pub const WORK: Amount = Amount::from_micro_ccd(320_000);
 pub const BUYER_DEPOSIT: Amount = Amount::from_micro_ccd(30_000);
 pub const SPECIALIST_DEPOSIT: Amount = Amount::from_micro_ccd(40_000);
 pub const INITIAL_PAYMENT: Amount = Amount::from_micro_ccd(350_000);
-const TX_SIGNER: Signer = Signer::with_one_key();
+pub(super) const TX_SIGNER: Signer = Signer::with_one_key();
 
-fn energy() -> Energy {
+pub(super) fn energy() -> Energy {
     Energy::from(500_000)
 }
 
@@ -146,20 +146,6 @@ struct RegisterCredential {
     metadata_url: MetadataUrl,
     #[concordium(size_length = 2)]
     auxiliary_data: Vec<u8>,
-}
-
-#[derive(Serialize)]
-struct RevokeCredential {
-    credential_id: PublicKeyEd25519,
-    reason: Option<RevocationReason>,
-    #[concordium(size_length = 2)]
-    auxiliary_data: Vec<u8>,
-}
-
-#[derive(Serialize)]
-struct RevocationReason {
-    #[concordium(size_length = 1)]
-    reason: String,
 }
 
 pub fn assert_rejected(result: ContractInvokeError, expected: ContractError) {
@@ -401,27 +387,6 @@ impl Fixture {
                 ),
             )
             .expect("issue a synthetic CIS-4 credential through the issuer");
-    }
-
-    pub fn revoke(&mut self) {
-        self.chain
-            .contract_update(
-                TX_SIGNER,
-                ISSUER,
-                Address::Account(ISSUER),
-                energy(),
-                payload(
-                    self.registry,
-                    "credential_registry.revokeCredentialIssuer",
-                    Amount::zero(),
-                    &RevokeCredential {
-                        credential_id: self.holder,
-                        reason: None,
-                        auxiliary_data: vec![],
-                    },
-                ),
-            )
-            .expect("issuer can revoke the credential");
     }
 
     pub fn set_offer(&mut self, revision: u64, enabled: bool) {

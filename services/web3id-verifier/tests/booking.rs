@@ -2,7 +2,10 @@
 // contracts and CIS-4 registration flow as the marketplace integration suite.
 #[allow(dead_code)]
 #[path = "../../../contracts/marketplace/tests/common/mod.rs"]
-mod market;
+mod common;
+#[path = "../../../contracts/marketplace/tests/common/revocation.rs"]
+mod revocation;
+use common as market;
 #[path = "common/proof_fixture.rs"]
 mod proof_fixture;
 
