@@ -89,9 +89,9 @@ function WorkBody({
     ':' +
     w.requestId;
   function stored(): LegacyPending | null {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return null;
     try {
+      const raw = localStorage.getItem(storageKey);
+      if (!raw) return null;
       const item = JSON.parse(raw);
       return item &&
         Object.hasOwn(w.schemas, item.method) &&

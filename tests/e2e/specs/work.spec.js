@@ -189,6 +189,9 @@ test('specialist uploads exact bytes and refuses a changed delivery schema befor
 test('client can review exactly the accessible delivery and an included correction', async ({
   page,
 }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+    get() { throw new DOMException('Site storage is disabled.', 'SecurityError'); },
+  }));
   const desktop = page.viewportSize();
   await page.setViewportSize({ width: 320, height: 720 });
   const s = snapshot('buyer');
