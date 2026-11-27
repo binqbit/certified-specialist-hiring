@@ -20,7 +20,11 @@ async function provider() {
 }
 export function useSession() {
   const [session, set] = useState<Session>();
-  const [checkedWallet, setCheckedWallet] = useState<string>();
+  const [walletCheck, setWalletCheck] = useState<{
+    actor: string;
+    error?: string;
+  }>();
+  const [walletAttempt, setWalletAttempt] = useState(0);
   const [error, setError] = useState('');
   const channel = useRef<BroadcastChannel | null>(null);
   const seq = useRef(0);
@@ -81,16 +85,17 @@ export function useSession() {
     : undefined;
   useEffect(() => {
     if (!walletActor) {
-      setCheckedWallet(undefined);
+      setWalletCheck(undefined);
       return;
     }
+    const actor = walletActor;
     let current = true;
     let cleanup = () => {};
     async function invalidate() {
       if (!current) return;
       current = false;
       cleanup();
-      setCheckedWallet(undefined);
+      setWalletCheck(undefined);
       set(undefined);
       seq.current++;
       try {
@@ -119,19 +124,26 @@ export function useSession() {
           api<{ genesisHash: string }>('/chain'),
           import('@concordium/web-sdk/types/AccountAddress'),
         ]);
+        if (!chain || !config.genesisHash)
+          throw Error('Wallet network information is unavailable. Try again.');
         if (
           current &&
           (!account ||
             !address.isAlias(
               address.fromBase58(account),
-              address.fromBase58(walletActor!.slice('wallet:testnet:'.length)),
+              address.fromBase58(actor.slice('wallet:testnet:'.length)),
             ) ||
-            chain?.toLowerCase() !== config.genesisHash.toLowerCase())
+            chain.toLowerCase() !== config.genesisHash.toLowerCase())
         )
           await invalidate();
-        else if (current) setCheckedWallet(walletActor);
-      } catch {
-        if (current) await invalidate();
+        else if (current) setWalletCheck({ actor });
+      } catch (e) {
+        if (current) {
+          setWalletCheck({
+            actor,
+            error: message(e) || 'Wallet verification is unavailable. Try again.',
+          });
+        }
       }
     }
     void watch();
@@ -139,11 +151,18 @@ export function useSession() {
       current = false;
       cleanup();
     };
-  }, [walletActor]);
+  }, [walletActor, walletAttempt]);
+  const checked = walletCheck?.actor === walletActor ? walletCheck : undefined;
   return {
-    session: walletActor && walletActor !== checkedWallet ? undefined : session,
-    error,
-    refresh,
+    session: walletActor && (!checked || checked.error) ? undefined : session,
+    error: error || checked?.error || '',
+    refresh: () => {
+      if (checked?.error) {
+        setWalletCheck(undefined);
+        setWalletAttempt((attempt) => attempt + 1);
+      }
+      return refresh();
+    },
     refreshProfile,
     accept,
   };

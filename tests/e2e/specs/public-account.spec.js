@@ -22,6 +22,55 @@ const offer = {
   revision: 1,
 };
 
+test('wallet verification can be retried without losing the session and signs out a different account', async ({ page }) => {
+  const genesisHash = 'ab'.repeat(32);
+  let chainAvailable = false;
+  let logouts = 0;
+  let privateReads = 0;
+  await page.addInitScript(({ specialist, genesisHash }) => {
+    window.concordium = {
+      getSelectedChain: async () => genesisHash,
+      getMostRecentlySelectedAccount: async () => sessionStorage.getItem('selected-account') ?? specialist,
+      on() {},
+      removeListener() {},
+    };
+  }, { specialist, genesisHash });
+  await page.route('**/api/session', (route) => {
+    if (route.request().method() === 'DELETE') logouts++;
+    return route.fulfill({ json: {
+      actor: logouts ? null : { id: 'wallet:testnet:' + specialist, name: specialist },
+      localPersonas: [], walletNetwork: 'testnet',
+    } });
+  });
+  await page.route('**/api/chain', (route) => chainAvailable
+    ? route.fulfill({ json: { genesisHash } })
+    : route.fulfill({ status: 503, json: { error: 'Network settings temporarily unavailable.' } }));
+  await page.route('**/api/briefs', (route) => {
+    privateReads++;
+    return route.fulfill({ json: [] });
+  });
+
+  await page.goto('/workspace/briefs');
+  const alert = page.getByRole('alert');
+  await expect.poll(async () => logouts > 0 || await alert.isVisible()).toBe(true);
+  expect(logouts).toBe(0);
+  expect(privateReads).toBe(0);
+  await expect(alert).toContainText('Network settings temporarily unavailable.');
+
+  chainAvailable = true;
+  await alert.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'No private briefs yet' })).toBeVisible();
+  expect(privateReads).toBeGreaterThan(0);
+  expect(logouts).toBe(0);
+
+  const readsBeforeSwitch = privateReads;
+  await page.evaluate((buyer) => sessionStorage.setItem('selected-account', buyer), buyer);
+  await page.reload();
+  await expect(page.getByRole('main').getByRole('button', { name: 'Open workspace' })).toBeVisible();
+  expect(logouts).toBe(1);
+  expect(privateReads).toBe(readsBeforeSwitch);
+});
+
 test('visitors can find either participant by wallet address and share the canonical profile', async ({
   page,
 }) => {
