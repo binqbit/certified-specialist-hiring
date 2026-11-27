@@ -36,6 +36,7 @@ tests/backend/**
 !tests/backend/delivery_storage.py
 !tests/backend/hiring_replay.py
 !tests/backend/rust_tests.py
+**/README.md
 **/target
 **/node_modules
 **/dist
