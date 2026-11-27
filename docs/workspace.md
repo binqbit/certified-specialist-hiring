@@ -104,7 +104,7 @@ All routes below begin with `/api`. Private reads require the session cookie. Se
 
 ```sh
 npm --prefix tests/e2e ci
-(cd tests/e2e && npx playwright install chromium)
+(cd tests/e2e && npx --no-install playwright install --only-shell chromium)
 python3 tests/backend/check.py --browser
 ```
 

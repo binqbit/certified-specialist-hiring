@@ -5,6 +5,7 @@ if (!baseURL) throw new Error('Set CSH_WEB_BASE_URL to a disposable local-person
 
 export default defineConfig({
   testDir: './specs',
+  reporter: 'list',
   workers: 1,
   use: {
     baseURL,
