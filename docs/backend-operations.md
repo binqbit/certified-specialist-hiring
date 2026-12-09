@@ -1,6 +1,6 @@
 # Deployment and recovery
 
-Use the managed commands from the repository root with Docker Compose and Python 3.11 or newer. They initialize credentials, run migrations before accepting traffic and take a checkpoint before updating a retained database. [First demo start](../README.md#run-the-demo) · [Offline contract suite](development.md#run-the-contract-suite)
+Use the managed commands from the repository root with Docker Compose and Python 3.11 or newer. Your user needs access to the Docker daemon. The first start initializes credentials and runs migrations before accepting traffic. With a retained database, `up` runs the managed update, which takes a checkpoint before applying the release. [First demo start](../README.md#run-the-demo) · [Offline contract suite](development.md#run-the-contract-suite)
 
 ## Choose a deployment
 
@@ -8,11 +8,12 @@ Use the managed commands from the repository root with Docker Compose and Python
 | --- | --- | --- |
 | Local demo | `./infra/backend/manage up` | The [demo directory](http://127.0.0.1:8080) offers five synthetic accounts and three sample services. Prometheus listens on loopback port 9090. |
 | Production configuration | `./infra/backend/manage --production up` | The [production directory](http://127.0.0.1:18080) starts empty with local impersonation disabled. Prometheus uses port 19090. |
-| Private delivery | Add `--delivery` before `up` in either command | The API gains private file storage. A configured wallet deployment also starts the access signer. |
+| Local demo with private storage | `./infra/backend/manage --delivery up` | The demo uses its usual ports and adds an internal object store. |
+| Production configuration with private storage | `./infra/backend/manage --production --delivery up` | The production configuration uses its usual ports. With the Testnet booking settings below, it also starts the access signer. |
 
 The demo reads `.env`. Production reads `infra/backend/production.env` and optional overrides in the Git-ignored `.env.production`. Exported settings take precedence. The two deployments have separate project names, ports, credentials and volumes. Keep the same project and credentials when restarting, updating or backing up. The helper checks the original mode of a retained PostgreSQL volume.
 
-- Set `CSH_API_PORT` and `CSH_PROMETHEUS_PORT` to change loopback ports. Use `COMPOSE_PROJECT_NAME` for an independent instance.
+- Set `CSH_API_PORT` and `CSH_PROMETHEUS_PORT` to change loopback ports. For an independent instance, choose a distinct `COMPOSE_PROJECT_NAME`, unused ports, and separate credentials and backup directories.
 - `CSH_BACKEND_SECRETS_DIR` and `CSH_BACKEND_BACKUP_DIR` default to directories under `.local/backend/` for the demo and `.local/production/` for production. Back up credentials separately with restricted access. Changing a password file alone does not rotate its database role.
 - For wallet sign-in, set `CSH_PUBLIC_ORIGIN` and `CSH_TESTNET_NODE` in `.env.production`. For booking, set `CSH_MARKET_INDEX`, `CSH_MARKET_SUBINDEX` and `CSH_MARKET_MODULE` to the coordinates and 64-hex module reference of the same deployed marketplace. Supply `CSH_VERIFIER_URL` as the verifier's HTTPS origin reachable from the API container. Configure that verifier with the matching deployment and its own signing key. [Verifier setup](../services/web3id-verifier/README.md) · [Public Testnet acceptance](workspace.md#public-testnet-acceptance)
 - Work-enabled contracts require private delivery. Configure a public HTTPS reverse proxy to preserve the original `Host` when forwarding to the API's loopback port. Keep Prometheus on the operator interface.
@@ -25,7 +26,10 @@ The API serves the website and marketplace. The worker processes background task
 docker compose -f compose.backend.yaml ps -a
 docker compose -f compose.backend.yaml logs --tail=100 bootstrap migrate api worker
 curl --fail http://127.0.0.1:8080/readyz
+curl --fail http://127.0.0.1:9090/-/ready
 ```
+
+The API responds with `"status":"ready"` when its configured dependencies are ready. On a demo with private storage, append `-f compose.delivery.yaml` after `-f compose.backend.yaml` for Compose status, logs and shutdown.
 
 For production, use the same settings and files on every Compose command. This Bash example shows how to inspect or stop the project while retaining its volumes.
 
@@ -33,10 +37,14 @@ For production, use the same settings and files on every Compose command. This B
 settings=(--env-file infra/backend/production.env)
 if test -f .env.production; then settings+=(--env-file .env.production); fi
 files=(-f compose.backend.yaml -f compose.production.yaml)
-# If the project uses private delivery, include its services.
-# files+=(-f compose.delivery.yaml --profile signing)
+# For a deployment with private storage, include the delivery overlay.
+# files+=(-f compose.delivery.yaml)
+# For a deployment with the Testnet signer, also include its profile.
+# files+=(--profile signing)
 docker compose "${settings[@]}" "${files[@]}" ps -a
 docker compose "${settings[@]}" "${files[@]}" logs --tail=100 api worker
+curl --fail http://127.0.0.1:18080/readyz
+curl --fail http://127.0.0.1:19090/-/ready
 ```
 
 Use the same arguments with `down` to stop, and the original managed `up` to resume. An HTTP 200 from `/livez` confirms the process is running. An HTTP 503 from `/readyz` means it cannot currently serve its configured dependencies. Inspect the dependency names in the response, then check the corresponding logs.
@@ -101,7 +109,7 @@ Bootstrap creates the roles before import. The final start validates the restore
 
 ## Private delivery
 
-Install OpenSSL and gzip alongside the deployment prerequisites. The first `--delivery up` initializes the private bucket credentials and an Ed25519 signing seed. To prepare keys before starting services, run `./infra/backend/manage --production --delivery init` using the target project's settings. The public key is recorded in `delivery_public_key` under the resolved `CSH_BACKEND_SECRETS_DIR`. The helper supplies it to Compose on each managed start. An explicit `CSH_DELIVERY_PUBLIC_KEY` must match it. Bookings bind this delivery key, which must be distinct from the Web3 ID verifier key. Protect a separate copy of the entire secrets directory.
+Install OpenSSL for private storage setup and gzip for checkpoint verification and recovery. The first `--delivery up` initializes the private bucket credentials and an Ed25519 signing seed. To prepare keys before starting services, run `./infra/backend/manage --production --delivery init` using the target project's settings. The public key is recorded in `delivery_public_key` under the resolved `CSH_BACKEND_SECRETS_DIR`. The helper supplies it to Compose on each managed start. An explicit `CSH_DELIVERY_PUBLIC_KEY` must match it. Bookings bind this delivery key, which must be distinct from the Web3 ID verifier key. Protect a separate copy of the entire secrets directory.
 
 The storage gateway is internal. The API can create private objects once and read them. The signer has a read-only storage credential and issues receipts after checking the finalized booking and reading the committed bytes. A local store without chain pins runs without a signer.
 

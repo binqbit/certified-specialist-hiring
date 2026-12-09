@@ -4,12 +4,12 @@ The directory opens at `/`. Search for a specialty, service, issuer or specialis
 
 ## Try the local journey
 
-Start the [local demo](../README.md#run-the-demo). Its sample accounts are selectable by anyone who can access the demo, so use synthetic content. Open the client and specialist in separate browser profiles to keep their sessions independent.
+Use synthetic content because anyone who can access the local demo can select its sample accounts. Open the client and specialist in separate browser profiles to keep their sessions independent. [Start the local demo](../README.md#run-the-demo)
 
-1. As **Maya Chen**, choose **Create a brief**. Describe the result, acceptance criteria, deadline and private budget. Save the brief and choose **Find a specialist**.
-2. Open **CSV data quality review**. Inspect Olena's service and the source of her listed qualification. Choose **Share a brief**, review the information that will be shared and send the invitation. Olena receives the offer and brief as they were at that revision. Maya's budget stays private.
-3. As **Olena Kovalenko**, open **My workspace → Proposals**. Open the invitation, ask a question if needed, then **Prepare quote**. Set a fixed price in CCD, effort in minutes and deadline. Sending the quote records Olena's approval of those terms.
-4. As Maya, refresh the proposal and review the quote against the remaining budget. Choose **Agree to terms** and confirm the reviewed revision. An agent-authored quote needs separate approval from both people. The demo reaches agreement here. Wallet funding and delivery require a configured Testnet deployment.
+1. Choose **Sign in → Maya Chen**, then **Create a brief**. Set the title to `Review an import CSV`, the scope to `Check 100 rows for missing IDs and duplicates`, and the acceptance criteria to `Return a CSV listing the row number and issue type`. Set the private budget limit to `100` CCD and choose a future UTC deadline. Select **Save private brief**, then **Find a specialist**.
+2. Open **CSV data quality review** and review Olena's listed qualification. Choose **Share a brief**, select the saved brief if needed and choose **Share brief**. Olena receives a snapshot of the brief and offer. Maya's budget stays private.
+3. In the other browser profile, choose **Sign in → Olena Kovalenko**, then **My workspace → Proposals**. Open the invitation and choose **Prepare quote**. Keep the brief's scope, acceptance criteria and deadline, enter `72` CCD and `60` minutes, then choose **Send quote**. Sending the quote records Olena's approval of those terms.
+4. As Maya, select **Refresh proposal**, review the quote, then choose **Agree to terms → Confirm agreement**. Both profiles show **Agreed terms** after refreshing the proposal. An agent-authored quote needs separate approval from both people. Wallet funding and delivery require a configured Testnet deployment.
 
 Both people can work manually. For optional brief drafting, candidate comparison, private research or delegated negotiation, see [Marketplace agents](agent-integration.md).
 

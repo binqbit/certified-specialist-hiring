@@ -1,6 +1,6 @@
 # Development
 
-Run commands from the repository root. For the first local marketplace start, follow the [demo quick start](../README.md#run-the-demo). For a persistent wallet deployment, use the [operations guide](backend-operations.md). The contract test environment creates fresh accounts and contracts for each scenario.
+Run commands from the repository root. The contract test environment creates fresh accounts and contracts for each scenario. [Demo quick start](../README.md#run-the-demo) · [Deployment and recovery](backend-operations.md)
 
 ## Repository map
 
@@ -34,46 +34,51 @@ Open the URL printed by Vite. Its `/api` proxy defaults to port 8080. Set `CSH_D
 
 | CI job | What it exercises |
 | --- | --- |
-| `backend` | Formatting, all-target Clippy, ordinary backend tests, database integration and dependency readiness. |
-| `workspace` | Compose configuration, authenticated HTTP and browser journeys, production restart, monitoring, managed update, backup and recovery. Each scenario starts its own projects and volumes. |
-| `test` | Offline Wasm execution, Web3 ID proofs, wallet compatibility and settlement with private delivery. |
+| `backend` | Formatting, all-target Clippy, ordinary backend tests, isolated PostgreSQL integration and dependency readiness. |
+| `workspace` | Compose profile checks, database migrations, monitoring, managed updates, authenticated browser journeys, production restart and private delivery recovery. Each scenario uses separate projects and volumes. |
+| `test` | Offline Wasm execution, Web3 ID proofs, wallet compatibility and settlement with private delivery. The command is in the next section. |
 
 For the native backend, use the toolchain in `rust-toolchain.toml` and a local PostgreSQL installation with its server utilities. The database checks initialize a temporary cluster under the current unprivileged user.
 
 ```sh
+rustup component add rustfmt clippy
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked -p backend
 python3 tests/backend/wallet_sessions.py
 ```
 
-For an end-to-end browser run, install Chromium once and run the suite with Docker Compose available. On a Linux host missing browser system libraries, Playwright's `install --with-deps --only-shell chromium` command installs them too.
+For the `workspace` job, use Python 3.11+, Node.js 24 and Docker Compose with daemon access. The delivery checks also require OpenSSL with Ed25519 support and gzip. The browser suite runs against a disposable demo that the test script starts. Add `--with-deps` to the Chromium installation command on Ubuntu if the browser's system dependencies are missing, as GitHub Actions does.
 
 ```sh
-npm --prefix tests/e2e ci
+python3 tests/backend/compose_modes.py
+npm --prefix tests/e2e ci --no-audit --no-fund
 (cd tests/e2e && npx --no-install playwright install --only-shell chromium)
 python3 tests/backend/check.py --browser
+python3 tests/backend/compose_production.py
+python3 tests/backend/compose_delivery.py
 ```
 
-For a single spec, point `CSH_WEB_BASE_URL` at a **disposable demo** and run `npm --prefix tests/e2e test -- specs/agent-turns.spec.js`. These tests write sample records. `CSH_CHROMIUM_PATH` selects an existing Chromium executable. The remaining Compose checks run with `python3 tests/backend/compose_modes.py`, `python3 tests/backend/compose_production.py` and `python3 tests/backend/compose_delivery.py`.
+`CSH_CHROMIUM_PATH` selects an existing Chromium executable in place of the Playwright download. To run one spec directly, point `CSH_WEB_BASE_URL` at a **disposable demo** and use `npm --prefix tests/e2e test -- specs/agent-turns.spec.js`. The suite creates sample records. Run `python3 tests/backend/check.py` for the deployment and database smoke checks alone. [Workspace workflow](../.github/workflows/backend.yml)
 
 ## Run the contract suite
 
-With Docker Engine and the Compose plugin, or Docker Desktop in Linux container mode, run the following command.
+With Docker Engine and the Compose plugin, or Docker Desktop in Linux container mode, run the same build and test steps as the contract workflow.
 
 ```sh
-docker compose up --build --exit-code-from test test
+docker compose -f compose.yaml build test &&
+  docker compose -f compose.yaml up --no-build --pull never --exit-code-from test test
 ```
 
-The build downloads pinned dependencies and compiles the marketplace and audit modules. The test container runs with external networking disabled. It exercises the issuer registry, an actual credential proof, private file access, both normal and disputed bookings, and final withdrawals. Neither a wallet nor a node is required for this suite. For the separate live exercise, see [public Testnet acceptance](workspace.md#public-testnet-acceptance).
+The build downloads pinned dependencies and compiles the marketplace and audit modules. The test container runs with external networking disabled. It exercises the issuer registry, proofs for synthetic credentials, the wallet SDK, private file access, both normal and disputed bookings, and final withdrawals. The suite works without a wallet or a Concordium node. [Contract workflow](../.github/workflows/contract-tests.yml) · [Public Testnet acceptance](workspace.md#public-testnet-acceptance)
 
-Run the same command after source edits. To replay an already built image offline, use `docker compose up --no-build --pull never --exit-code-from test test`. To copy the marketplace module and schema from the stopped test container before removing it, use the commands below.
+After source edits, run both commands again. Use only the second command to replay an existing image offline. When finished, run `docker compose -f compose.yaml down`. To keep the compiled marketplace module and schema, copy them from the stopped test container first.
 
 ```sh
 mkdir -p target/concordium
-docker compose cp test:/workspace/target/concordium/marketplace.wasm.v1 target/concordium/
-docker compose cp test:/workspace/target/concordium/marketplace.schema.bin target/concordium/
-docker compose down
+docker compose -f compose.yaml cp test:/workspace/target/concordium/marketplace.wasm.v1 target/concordium/
+docker compose -f compose.yaml cp test:/workspace/target/concordium/marketplace.schema.bin target/concordium/
+docker compose -f compose.yaml down
 ```
 
 The audit outputs in the same container directory are `audit.wasm.v1` and `audit.schema.bin`. Pin the module reference of the artifact you actually deploy. [Build the contracts natively](../contracts/marketplace/README.md#build-and-test-locally) · [Verify the upstream issuer fixture](../tests/fixtures/cis4/README.md#verify-the-fixture)

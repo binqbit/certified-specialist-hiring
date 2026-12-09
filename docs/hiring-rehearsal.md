@@ -7,7 +7,7 @@ Two saved agreements follow the same specialist from a request to review a 100-r
 From the repository root, run the offline contract suite. It builds the required modules, starts private storage and checks both agreements.
 
 ```sh
-docker compose up --build --exit-code-from test test
+docker compose -f compose.yaml up --build --exit-code-from test test
 ```
 
 To keep the files and receipts on the host, build the native contract artifacts and supply the SeaweedFS 4.55 `weed` binary. The output directory must be new or empty. [Contract build and test environment](development.md#run-the-contract-suite)
