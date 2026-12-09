@@ -40,7 +40,7 @@ services:
     tmpfs: [/tmp]
     secrets: [s3_identities]
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "--max-time", "3", "-o", "/dev/null", "http://127.0.0.1:8333/status", "-o", "/dev/null", "http://127.0.0.1:8888/buckets/csh-delivery/"]
+      test: ["CMD", "curl", "-fsS", "--fail-early", "--max-time", "3", "-o", "/dev/null", "http://127.0.0.1:8333/status", "-o", "/dev/null", "http://127.0.0.1:8888/buckets/csh-delivery/"]
       interval: 5s
       timeout: 4s
       retries: 20
