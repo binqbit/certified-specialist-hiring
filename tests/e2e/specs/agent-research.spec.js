@@ -589,10 +589,12 @@ test('a specialist researches the task and its sourced gaps without enabling neg
   status = 'unavailable';
   await page.reload();
   await page.getByText('Research this proposal with AI', { exact: true }).click();
+  const recheck = page.getByRole('button', { name: 'Recheck saved comparison' });
+  await expect(recheck).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run comparison again' })).toHaveCount(0);
   await expect(page.getByText('Who provides the identifier glossary?', {exact: true})).toHaveCount(0);
   status = 'completed';
-  await page.getByRole('button', { name: 'Recheck saved comparison' }).click();
+  await recheck.click();
   await expect(page.getByText('Who provides the identifier glossary?', {exact: true})).toBeVisible();
   expect(calls).toBe(3);
   expect(writes).toEqual(
